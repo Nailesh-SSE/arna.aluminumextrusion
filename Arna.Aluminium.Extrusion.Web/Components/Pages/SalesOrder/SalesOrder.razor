@@ -1,0 +1,439 @@
+@page "/salesorder"
+@page "/salesorders"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject ISalesOrderService SalesOrderService
+@inject IStatusMasterService StatusService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Share.Models
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Sales Orders - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Sales Orders" Description="Customer orders, production schedules, and extrusion order lines queued for engineering feasibility." IconClass="bi bi-receipt">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadData" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+        @if (CanCreatePage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+        {
+            <button type="button" class="btn-modern-primary" @onclick="NavigateToAdd">
+                <i class="bi bi-plus-lg"></i> New Sales Order
+            </button>
+        }
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <DataGrid TItem="SalesOrderViewModel"
+              Items="@orderList"
+              IsLoading="@isLoading"
+              ServerSide="true"
+              ServerTotalCount="@serverTotalCount"
+              OnServerQuery="HandleServerQuery"
+              SearchPlaceholder="Search by order #, PO #..."
+              DefaultPageSize="25"
+              ColSpan="@(ShouldDisplayPlantField ? 12 : 11)">
+        <HeaderContent>
+            <th class="text-center" style="width: 50px;">NO</th>
+            <DataGridColumnHeader Title="ORDER NO" PropertyName="OrderNo" Style="width: 130px;" />
+            <DataGridColumnHeader Title="CUSTOMER" PropertyName="CustomerName" Style="width: 230px;" />
+            @if (ShouldDisplayPlantField)
+            {
+                <DataGridColumnHeader Title="PLANT" PropertyName="PlantName" Style="width: 110px;" />
+            }
+            <DataGridColumnHeader Title="CUSTOMER PO" PropertyName="CustomerPONo" Style="width: 130px;" />
+            <DataGridColumnHeader Title="ORDER DATE" PropertyName="OrderDate" Class="text-center" Style="width: 110px;" />
+            <DataGridColumnHeader Title="REQUIRED DATE" PropertyName="RequiredDeliveryDate" Class="text-center" Style="width: 110px;" />
+            <th class="text-center" style="width: 65px;">LINES</th>
+            <th class="text-end" style="width: 130px;">ORDER TOTAL</th>
+            <th style="width: 140px;">REMARKS</th>
+            <th class="text-center" style="width: 150px;">TECH REVIEW</th>
+            <DataGridColumnHeader Title="STATUS" PropertyName="StatusName" Class="text-center" Style="width: 130px;" />
+            @if (CanViewPage || CanEditPage || CanDeletePage || CanApproveRejectPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+            {
+                <th class="text-center" style="width: 120px;">ACTIONS</th>
+            }
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+            <td><code class="code-badge">@row.Item.OrderNo</code></td>
+            <td>
+                <div class="d-flex flex-column text-truncate" style="max-width: 220px;" title="@row.Item.CustomerName @(!string.IsNullOrWhiteSpace(row.Item.CustomerCode) ? $"({row.Item.CustomerCode})" : "")">
+                    <span class="cell-name-bold text-truncate" style="display: block; max-width: 100%;">@row.Item.CustomerName</span>
+                    @if (!string.IsNullOrWhiteSpace(row.Item.CustomerCode))
+                    {
+                        <span class="text-muted small" style="font-size: 11px; line-height: 1.2;">@row.Item.CustomerCode</span>
+                    }
+                </div>
+            </td>
+            @if (ShouldDisplayPlantField)
+            {
+                <td><span class="badge bg-light text-dark border">@row.Item.PlantName</span></td>
+            }
+            <td>
+                <div>
+                    <span class="fw-semibold text-truncate d-inline-block" style="max-width: 120px;" title="@row.Item.CustomerPONo">
+                        @(string.IsNullOrEmpty(row.Item.CustomerPONo) ? "-" : row.Item.CustomerPONo)
+                    </span>
+                    @if (row.Item.CustomerPODate.HasValue)
+                    {
+                        <div class="text-muted small">@row.Item.CustomerPODate.Value.ToString("dd MMM yyyy")</div>
+                    }
+                </div>
+            </td>
+            <td class="text-center"><span class="text-nowrap">@row.Item.OrderDate.ToString("dd MMM yyyy")</span></td>
+            <td class="text-center">
+                @if (row.Item.RequiredDeliveryDate.HasValue)
+                {
+                    <span class="text-nowrap">@row.Item.RequiredDeliveryDate.Value.ToString("dd MMM yyyy")</span>
+                }
+                else
+                {
+                    <span class="text-muted small">-</span>
+                }
+            </td>
+            <td class="text-center"><span class="badge bg-primary-subtle text-primary border">@row.Item.Items.Count</span></td>
+            <td class="text-end">
+                <div class="fw-bold text-dark">₹@row.Item.GrandTotal.ToString("N2")</div>
+                <div class="text-muted small">Sub: ₹@row.Item.SubTotal.ToString("N2")</div>
+            </td>
+            <td>
+                @if (!string.IsNullOrWhiteSpace(row.Item.Remarks))
+                {
+                    <span class="text-truncate d-inline-block small text-muted" style="max-width: 130px;" title="@row.Item.Remarks">@row.Item.Remarks</span>
+                }
+                else
+                {
+                    <span class="text-muted small">-</span>
+                }
+            </td>
+            <td class="text-center">
+                @if (row.Item.TotalLinesCount == 0)
+                {
+                    <span class="text-muted small">No lines</span>
+                }
+                else if (row.Item.PendingReviewLinesCount > 0)
+                {
+                    <span class="badge bg-warning-subtle text-warning border border-warning-subtle text-nowrap cursor-pointer" role="button" @onclick="() => NavigateToView(row.Item.Id)" style="cursor: pointer;" title="Click to review @row.Item.PendingReviewLinesCount pending line(s)">
+                        <i class="bi bi-clock-history me-1"></i>@row.Item.PendingReviewLinesCount / @row.Item.TotalLinesCount Pending
+                    </span>
+                }
+                else if (row.Item.IsAllReviewApproved)
+                {
+                    <span class="badge bg-success-subtle text-success border border-success-subtle text-nowrap cursor-pointer" role="button" @onclick="() => NavigateToView(row.Item.Id)" style="cursor: pointer;" title="All lines approved - click to view">
+                        <i class="bi bi-check-circle-fill me-1"></i>Approved
+                    </span>
+                }
+                else
+                {
+                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle text-nowrap cursor-pointer" role="button" @onclick="() => NavigateToView(row.Item.Id)" style="cursor: pointer;" title="Click to view feasibility issues">
+                        <i class="bi bi-exclamation-triangle-fill me-1"></i>Action Needed
+                    </span>
+                }
+            </td>
+            <td class="text-center">
+                <span class="@GetStatusBadgeClass(row.Item.StatusCode)">
+                    @if (row.Item.StatusCode == "CONFIRMED" || row.Item.StatusCode == "SO_APPROVED")
+                    {
+                        <i class="bi bi-check-circle-fill me-1"></i>
+                    }
+                    else if (row.Item.StatusCode == "CANCELLED" || row.Item.StatusCode == "SO_CANCELLED")
+                    {
+                        <i class="bi bi-x-circle-fill me-1"></i>
+                    }
+                    else if (row.Item.StatusCode == "IN_PRODUCTION")
+                    {
+                        <i class="bi bi-gear-wide-connected me-1"></i>
+                    }
+                    else if (row.Item.StatusCode == "COMPLETED")
+                    {
+                        <i class="bi bi-check2-all me-1"></i>
+                    }
+                    else
+                    {
+                        <i class="bi bi-clock-history me-1"></i>
+                    }
+                    @(string.IsNullOrWhiteSpace(row.Item.StatusName) ? "Draft" : row.Item.StatusName)
+                </span>
+            </td>
+            @if (CanViewPage || CanEditPage || CanDeletePage || CanApproveRejectPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+            {
+                <td class="text-center">
+                    <div class="d-flex justify-content-center align-items-center gap-1 text-nowrap">
+                        @if (CanViewPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+                        {
+                            <button type="button" class="action-btn action-btn-view" disabled="@isActionInProgress" @onclick="() => NavigateToView(row.Item.Id)" title="View Order Details">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                        }
+                        @if ((CanEditPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin) && row.Item.CanEdit && row.Item.ApprovedReviewLinesCount == 0 && row.Item.StatusCode != "IN_PRODUCTION" && row.Item.StatusCode != "COMPLETED" && row.Item.StatusCode != "CANCELLED")
+                        {
+                            <button type="button" class="action-btn action-btn-edit" disabled="@isActionInProgress" @onclick="() => NavigateToEdit(row.Item.Id)" title="Edit Order">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                        }
+                        @if ((CanDeletePage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin) && row.Item.CanDelete && row.Item.ApprovedReviewLinesCount == 0 && row.Item.StatusCode != "IN_PRODUCTION" && row.Item.StatusCode != "COMPLETED" && row.Item.StatusCode != "CANCELLED")
+                        {
+                            <button type="button" class="action-btn action-btn-delete" disabled="@isActionInProgress" @onclick="() => ConfirmDelete(row.Item)" title="Delete Order">
+                                <i class="bi bi-trash3"></i>
+                            </button>
+                        }
+                        @if ((CanApproveRejectPage || CanEditPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin) && row.Item.StatusCode == "CONFIRMED")
+                        {
+                            <button type="button" class="action-btn text-danger border-danger" disabled="@isActionInProgress" @onclick="() => CancelOrder(row.Item)" title="Cancel Sales Order">
+                                <i class="bi bi-x-circle"></i>
+                            </button>
+                        }
+                    </div>
+                </td>
+            }
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    protected override string PagePermissionKey => "/salesorder";
+
+    private bool isLoading = true;
+    private bool isActionInProgress = false;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback;
+
+    private List<SalesOrderViewModel> orderList = new();
+    private int serverTotalCount;
+    private PagedQueryRequest currentPaging = new(1, 25);
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private Task HandleServerQuery(PagedQueryRequest paging)
+    {
+        currentPaging = paging;
+        return LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        feedbackMessage = null;
+        try
+        {
+            var paged = await SalesOrderService.GetPagedAsync(currentPaging, CurrentBranchId, CurrentPlantId ?? 0);
+            serverTotalCount = paged?.TotalCount ?? 0;
+            var dtos = paged?.Items;
+            orderList = dtos?.Select(o => new SalesOrderViewModel
+            {
+                Id = o.Id,
+                BranchId = o.BranchId,
+                BranchName = o.BranchName,
+                PlantId = o.PlantId,
+                PlantCode = o.PlantCode,
+                PlantName = o.PlantName,
+                OrderNo = o.OrderNo,
+                CustomerId = o.CustomerId,
+                CustomerCode = o.CustomerCode,
+                CustomerName = o.CustomerName,
+                ShipToAddressId = o.ShipToAddressId,
+                ShipToAddress = o.ShipToAddress,
+                CustomerPONo = o.CustomerPONo,
+                OrderDate = o.OrderDate,
+                RequiredDeliveryDate = o.RequiredDeliveryDate,
+                StatusId = o.StatusId,
+                StatusCode = o.StatusCode,
+                StatusName = o.StatusName,
+                Remarks = o.Remarks,
+                IsActive = o.IsActive,
+                CanEdit = o.CanEdit,
+                CanDelete = o.CanDelete,
+                CanToggleActive = o.CanToggleActive,
+                ActionLockReason = o.ActionLockReason,
+                SubTotal = o.SubTotal,
+                TaxAmount = o.TaxAmount,
+                GrandTotal = o.GrandTotal,
+                Items = o.Items.Select(i => new SalesOrderItemViewModel
+                {
+                    Id = i.Id,
+                    SalesOrderId = i.SalesOrderId,
+                    LineNo = i.LineNo,
+                    ItemId = i.ItemId,
+                    ItemCode = i.ItemCode,
+                    ItemName = i.ItemName,
+                    ProfileId = i.ProfileId,
+                    ProfileCode = i.ProfileCode,
+                    AlloyId = i.AlloyId,
+                    AlloyCode = i.AlloyCode,
+                    TemperId = i.TemperId,
+                    TemperCode = i.TemperCode,
+                    FinishMasterId = i.FinishMasterId,
+                    FinishCode = i.FinishCode,
+                    RequiredLengthMm = i.RequiredLengthMm,
+                    OrderQuantity = i.OrderQuantity,
+                    UomId = i.UomId,
+                    UomCode = i.UomCode,
+                    StatusId = i.StatusId,
+                    StatusCode = i.StatusCode,
+                    StatusName = i.StatusName,
+                    DrawingRevision = i.DrawingRevision,
+                    PieceCount = i.PieceCount,
+                    TheoreticalWeightPerPieceKg = i.TheoreticalWeightPerPieceKg,
+                    TotalWeightKg = i.TotalWeightKg,
+                    UnitPrice = i.UnitPrice,
+                    TaxPercent = i.TaxPercent,
+                    TaxAmount = i.TaxAmount,
+                    LineTotal = i.LineTotal,
+                    IsActive = i.IsActive,
+                    TechnicalReviewId = i.TechnicalReviewId,
+                    TechnicalReviewNo = i.TechnicalReviewNo,
+                    TechnicalReviewStatusCode = i.TechnicalReviewStatusCode
+                }).ToList()
+            }).ToList() ?? new List<SalesOrderViewModel>();
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error loading sales orders: {ex.Message}";
+            isSuccessFeedback = false;
+            orderList = new List<SalesOrderViewModel>();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/salesorder/add");
+    private void NavigateToEdit(int id) => Navigation.NavigateTo($"/salesorder/edit/{id}");
+    private void NavigateToView(int id) => Navigation.NavigateTo($"/salesorder/view/{id}");
+
+    private async Task CancelOrder(SalesOrderViewModel item)
+    {
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", $"Are you sure you want to cancel sales order '{item.OrderNo}'?");
+        if (!confirmed) return;
+
+        isActionInProgress = true;
+        feedbackMessage = null;
+        try
+        {
+            var dto = await SalesOrderService.GetByIdAsync(item.Id);
+            if (dto == null) return;
+
+            var statuses = await StatusService.GetByGroupAsync("SALES_ORDER", dto.BranchId > 0 ? dto.BranchId : CurrentBranchId);
+            var cancelledStatus = statuses.FirstOrDefault(s => s.StatusCode == "CANCELLED" || s.StatusCode == "SO_CANCELLED");
+
+            if (cancelledStatus != null)
+            {
+                var updateDto = new UpdateSalesOrderDto
+                {
+                    Id = dto.Id,
+                    BranchId = dto.BranchId,
+                    PlantId = dto.PlantId,
+                    OrderNo = dto.OrderNo,
+                    CustomerId = dto.CustomerId,
+                    ShipToAddressId = dto.ShipToAddressId,
+                    CustomerPONo = dto.CustomerPONo,
+                    OrderDate = dto.OrderDate,
+                    RequiredDeliveryDate = dto.RequiredDeliveryDate,
+                    StatusId = cancelledStatus.Id,
+                    Remarks = dto.Remarks,
+                    IsActive = true,
+                    Items = dto.Items.Select(i => new UpdateSalesOrderItemDto
+                    {
+                        Id = i.Id,
+                        LineNo = i.LineNo,
+                        ItemId = i.ItemId,
+                        ProfileId = i.ProfileId,
+                        AlloyId = i.AlloyId,
+                        TemperId = i.TemperId,
+                        FinishMasterId = i.FinishMasterId,
+                        RequiredLengthMm = i.RequiredLengthMm,
+                        OrderQuantity = i.OrderQuantity,
+                        UomId = i.UomId,
+                        StatusId = cancelledStatus.Id,
+                        DrawingRevision = i.DrawingRevision,
+                        IsActive = true
+                    }).ToList()
+                };
+
+                var success = await SalesOrderService.UpdateAsync(updateDto);
+                if (success)
+                {
+                    feedbackMessage = $"Sales order '{dto.OrderNo}' marked as Cancelled.";
+                    isSuccessFeedback = true;
+                    await LoadData();
+                }
+                else
+                {
+                    feedbackMessage = $"Failed to cancel sales order '{dto.OrderNo}'.";
+                    isSuccessFeedback = false;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error cancelling order: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+        finally
+        {
+            isActionInProgress = false;
+        }
+    }
+
+    private async Task ConfirmDelete(SalesOrderViewModel item)
+    {
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", $"Are you sure you want to delete order '{item.OrderNo}'? This action cannot be reversed.");
+        if (!confirmed) return;
+
+        try
+        {
+            var result = await SalesOrderService.DeleteAsync(item.Id);
+            if (result.IsSuccess)
+            {
+                feedbackMessage = result.Message ?? $"Sales order '{item.OrderNo}' deleted successfully.";
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+            else
+            {
+                feedbackMessage = result.Message ?? "Cannot delete order. It may have already undergone technical reviews.";
+                isSuccessFeedback = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+    }
+
+    private string GetStatusBadgeClass(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code)) return "badge bg-secondary-subtle text-secondary border";
+        return code.ToUpper() switch
+        {
+            "CONFIRMED" or "SO_CONFIRMED" or "APPROVED" or "SO_APPROVED" => "badge bg-success-subtle text-success border border-success-subtle",
+            "COMPLETED" or "SO_COMPLETED" => "badge bg-secondary-subtle text-secondary border border-secondary-subtle",
+            "IN_PRODUCTION" or "SO_IN_PRODUCTION" => "badge bg-primary-subtle text-primary border border-primary-subtle",
+            "DRAFT" or "SO_TECH_REVIEW" or "SO_PENDING_APPROVAL" => "badge bg-warning-subtle text-warning border border-warning-subtle",
+            "CANCELLED" or "SO_CANCELLED" or "REJECTED" => "badge bg-danger-subtle text-danger border border-danger-subtle",
+            _ => "badge bg-light text-dark border"
+        };
+    }
+}

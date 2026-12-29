@@ -1,0 +1,239 @@
+@namespace Arna.Aluminium.Extrusion.Web.Components.Layout
+@using Arna.Aluminium.Extrusion.Web.ViewModels.AccessControlViewModel
+@using Arna.Aluminium.Extrusion.Web.Services.AccessControl
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.AspNetCore.Components
+@inject NavigationManager NavigationManager
+@inject UserSessionStateService UserSessionState
+
+<CascadingValue Value="this">
+    <aside class="sidebar-container @(IsCollapsed ? "sidebar-collapsed" : "sidebar-expanded")">
+        <div class="sidebar-header @(IsCollapsed ? "justify-content-center px-2" : "justify-content-between px-3")">
+            @if (IsCollapsed)
+            {
+                <div class="d-flex align-items-center justify-content-center w-100 h-100 cursor-pointer py-1" @onclick="ToggleSidebar" title="Expand Sidebar">
+                    <img src="@CollapsedLogoPath" alt="Logo" style="height: 32px; width: 32px; object-fit: contain;" />
+                </div>
+            }
+            else
+            {
+                <div class="d-flex align-items-center gap-2 py-1">
+                    <img src="@LogoPath" alt="Logo" style="height: 36px; width: auto; max-width: 140px; object-fit: contain;" />
+                </div>
+                <button type="button" @onclick="ToggleSidebar" class="btn btn-sm btn-light border-0 p-1 text-secondary" style="border-radius: 6px;" title="Collapse Sidebar">
+                    <i class="bi bi-chevron-left" style="font-size: 0.85rem;"></i>
+                </button>
+            }
+        </div>
+
+        @if (!IsCollapsed)
+        {
+            <div class="border-bottom" style="padding: 8px 10px;">
+                <div class="d-flex align-items-center" style="gap: 8px;">
+                    <div class="d-flex align-items-center flex-grow-1 bg-light border rounded-pill" style="height: 34px; min-width: 0; padding: 0 12px; gap: 8px;">
+                        <i class="bi bi-search text-muted flex-shrink-0" style="font-size: 0.8rem;"></i>
+                        <input type="text"
+                               class="form-control form-control-sm border-0 bg-transparent shadow-none p-0"
+                               placeholder="Search menu..."
+                               aria-label="Search sidebar menu"
+                               style="font-size: 0.8rem; min-width: 0;"
+                               @bind="SearchQuery"
+                               @bind:event="oninput" />
+                        @if (!string.IsNullOrEmpty(SearchQuery))
+                        {
+                            <button type="button"
+                                    class="btn btn-sm border-0 bg-transparent p-0 text-muted d-inline-flex align-items-center justify-content-center flex-shrink-0"
+                                    style="line-height: 1;"
+                                    title="Clear search"
+                                    @onclick="ClearSearch">
+                                <i class="bi bi-x-circle-fill" style="font-size: 0.82rem;"></i>
+                            </button>
+                        }
+                    </div>
+
+                    @if (UserSessionState.IsGlobal)
+                    {
+                        <button type="button"
+                                class="btn btn-sm btn-light border rounded-circle d-inline-flex align-items-center justify-content-center flex-shrink-0 text-secondary"
+                                style="width: 34px; height: 34px;"
+                                @onclick="ToggleCollapseAll"
+                                title="@(AllCollapsed ? "Expand All" : "Collapse All")"
+                                aria-label="@(AllCollapsed ? "Expand All" : "Collapse All")">
+                            <i class="bi @(AllCollapsed ? "bi-arrows-expand" : "bi-arrows-collapse")" style="font-size: 0.82rem;"></i>
+                        </button>
+                    }
+                </div>
+            </div>
+        }
+
+        <div class="sidebar-content">
+            @{
+                var displayGroups = FilteredGroups;
+            }
+            @if (displayGroups.Any())
+            {
+                @foreach (var group in displayGroups)
+                {
+                    <div class="d-flex flex-column mb-2">
+                        @if (!string.IsNullOrEmpty(group.Label) && !IsCollapsed)
+                        {
+                            <div class="sidebar-group-header">
+                                @group.Label
+                            </div>
+                        }
+                        <SidebarMenu Items="@group.Items" IsTopLevel="true" />
+                    </div>
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(SearchQuery) && !IsCollapsed)
+            {
+                <div class="text-center text-muted small py-4 px-2">
+                    <i class="bi bi-search d-block fs-5 mb-1 opacity-50"></i>
+                    <span>No matching pages</span>
+                </div>
+            }
+        </div>
+
+        <div class="sidebar-footer">
+            @if (IsCollapsed)
+            {
+                <div class="d-flex flex-column align-items-center justify-content-center w-100">
+                    <div class="rounded-3 bg-primary-subtle text-primary fw-bold d-flex align-items-center justify-content-center border cursor-pointer" style="width: 36px; height: 36px; font-size: 13px;" title="@UserName (@UserEmail)">
+                        @UserAvatar
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="d-flex align-items-center justify-content-between gap-2">
+                    <div class="d-flex align-items-center gap-2 overflow-hidden" style="min-width: 0;">
+                        <div class="rounded-3 bg-primary-subtle text-primary fw-bold d-flex align-items-center justify-content-center border flex-shrink-0" style="width: 36px; height: 36px; font-size: 13px;">
+                            @UserAvatar
+                        </div>
+                        <div class="d-flex flex-column overflow-hidden" style="min-width: 0;">
+                            <span class="fw-semibold text-dark text-truncate" style="font-size: 13px; line-height: 1.2;">@UserName</span>
+                            <span class="text-muted text-truncate" style="font-size: 11px;">@UserEmail</span>
+                        </div>
+                    </div>
+                    <button type="button" @onclick="HandleLogout" class="btn btn-sm btn-outline-danger border-0 p-1.5 flex-shrink-0" title="Logout" style="border-radius: 6px;">
+                        <i class="bi bi-box-arrow-right fs-6"></i>
+                    </button>
+                </div>
+            }
+        </div>
+    </aside>
+</CascadingValue>
+
+@code {
+    [Parameter] public List<SidebarGroupModel> Groups { get; set; } = new();
+    [Parameter] public bool IsCollapsed { get; set; }
+    [Parameter] public EventCallback OnToggle { get; set; }
+
+    [Parameter] public string LogoPath { get; set; } = "images/ArnaLogoV2.PNG";
+    [Parameter] public string CollapsedLogoPath { get; set; } = "images/ArnaLogoV1.PNG";
+    public string UserName => UserSessionState.UserName;
+    public string UserEmail => $"{UserSessionState.RoleName}";
+    public string UserAvatar => string.IsNullOrWhiteSpace(UserSessionState.UserName) ? "SA" : UserSessionState.UserName.Substring(0, Math.Min(2, UserSessionState.UserName.Length)).ToUpper();
+    [Parameter] public EventCallback OnLogout { get; set; }
+
+    public string SearchQuery { get; private set; } = string.Empty;
+    public bool IsSearching => !string.IsNullOrWhiteSpace(SearchQuery);
+    public bool AllCollapsed { get; private set; } = false;
+    public int ExpandCollapseVersion { get; private set; } = 0;
+
+    private void ClearSearch()
+    {
+        SearchQuery = string.Empty;
+    }
+
+    private void ToggleCollapseAll()
+    {
+        if (!UserSessionState.IsGlobal) return;
+        AllCollapsed = !AllCollapsed;
+        ExpandCollapseVersion++;
+    }
+
+    private List<SidebarGroupModel> FilteredGroups
+    {
+        get
+        {
+            var term = SearchQuery?.Trim();
+            if (string.IsNullOrEmpty(term))
+                return Groups;
+
+            var result = new List<SidebarGroupModel>();
+            foreach (var group in Groups)
+            {
+                var matchedItems = FilterItems(group.Items, term);
+                if (matchedItems.Any())
+                {
+                    result.Add(new SidebarGroupModel
+                    {
+                        Label = group.Label,
+                        Items = matchedItems
+                    });
+                }
+            }
+            return result;
+        }
+    }
+
+    private static List<SidebarMenuModel> FilterItems(List<SidebarMenuModel>? items, string term)
+    {
+        var result = new List<SidebarMenuModel>();
+        if (items == null) return result;
+
+        foreach (var item in items)
+        {
+            if (!item.IsVisible) continue;
+
+            bool titleMatches = !string.IsNullOrEmpty(item.Title) &&
+                                item.Title.Contains(term, StringComparison.OrdinalIgnoreCase);
+
+            if (titleMatches)
+            {
+                result.Add(item);
+                continue;
+            }
+
+            if (item.HasChildren)
+            {
+                var matchedChildren = FilterItems(item.Children, term);
+                if (matchedChildren.Any())
+                {
+                    result.Add(new SidebarMenuModel
+                    {
+                        Id = item.Id,
+                        ParentId = item.ParentId,
+                        Title = item.Title,
+                        Route = item.Route,
+                        Icon = item.Icon,
+                        Order = item.Order,
+                        IsVisible = item.IsVisible,
+                        IsEnabled = item.IsEnabled,
+                        Children = matchedChildren
+                    });
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private async Task ToggleSidebar()
+    {
+        await OnToggle.InvokeAsync();
+    }
+
+    private async Task HandleLogout()
+    {
+        if (OnLogout.HasDelegate)
+        {
+            await OnLogout.InvokeAsync();
+        }
+        else
+        {
+            NavigationManager.NavigateTo("/", true);
+        }
+    }
+}

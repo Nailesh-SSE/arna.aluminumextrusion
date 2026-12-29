@@ -1,0 +1,32 @@
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+@if (Visible)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(15, 23, 42, 0.55);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-arrow-right-circle text-primary me-2"></i>@Title</h5>
+                    <button type="button" class="btn-close" @onclick="OnCancel"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-0">@Message</p>
+                </div>
+                <div class="modal-footer">
+                    <FormButton Variant="clear" OnClick="OnCancel">@CancelText</FormButton>
+                    <FormButton Variant="save" OnClick="OnConfirm" IconClass="bi bi-play-fill">@ConfirmText</FormButton>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public string Title { get; set; } = "Proceed to Next Stage";
+    [Parameter] public string Message { get; set; } = string.Empty;
+    [Parameter] public string ConfirmText { get; set; } = "Start Next Stage";
+    [Parameter] public string CancelText { get; set; } = "Later";
+    [Parameter] public EventCallback OnConfirm { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+}

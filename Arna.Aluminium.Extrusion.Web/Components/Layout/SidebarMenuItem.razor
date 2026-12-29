@@ -1,0 +1,225 @@
+@namespace Arna.Aluminium.Extrusion.Web.Components.Layout
+@using Arna.Aluminium.Extrusion.Web.Components.Common
+@using Arna.Aluminium.Extrusion.Web.ViewModels.AccessControlViewModel
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.AspNetCore.Components
+@inject NavigationManager NavigationManager
+@implements IDisposable
+
+@if (MenuItem != null && MenuItem.IsVisible)
+{
+    if (IsCollapsed && Depth == 0)
+    {
+        @* ── COLLAPSED MODE (icon-only sidebar) ── *@
+        <div class="position-relative w-100 d-flex justify-content-center my-1">
+            @if (MenuItem.HasChildren)
+            {
+                <button type="button"
+                        @onclick="ToggleFlyout"
+                        @onclick:stopPropagation="true"
+                        title="@MenuItem.Title"
+                        class="btn btn-sm btn-light border-0 d-flex align-items-center justify-content-center p-2 rounded-3 text-dark"
+                        style="width: 44px; height: 44px;">
+                    <i class="@EffectiveIconClass fs-5 text-primary"></i>
+                </button>
+            }
+            else
+            {
+                <NavLink href="@MenuItem.Route" title="@MenuItem.Title"
+                         class="@(IsActiveLink ? "btn btn-sm bg-primary-subtle border-0 d-flex align-items-center justify-content-center p-2 rounded-3 text-primary" : "btn btn-sm btn-light border-0 d-flex align-items-center justify-content-center p-2 rounded-3 text-secondary")"
+                         style="width: 44px; height: 44px; text-decoration: none !important;"
+                         Match="NavLinkMatch.All">
+                    <i class="@EffectiveIconClass fs-5 text-primary"></i>
+                </NavLink>
+            }
+
+            @if (MenuItem.HasChildren && IsFlyoutOpen)
+            {
+                <div class="position-fixed top-0 start-0 w-100 h-100 z-3" @onclick="CloseFlyout"></div>
+                <div class="position-absolute start-100 top-0 ms-2 z-3 bg-white border rounded-3 shadow-lg p-2"
+                     style="width: 220px;"
+                     @onclick:stopPropagation="true">
+                    <div class="px-3 py-1.5 small fw-bold text-uppercase text-muted border-bottom mb-1" style="font-size: 11px;">
+                        @MenuItem.Title
+                    </div>
+                    <SidebarMenu Items="@MenuItem.Children" IsTopLevel="false" Depth="1" />
+                </div>
+            }
+        </div>
+    }
+    else if (!IsCollapsed)
+    {
+        @* ── EXPANDED MODE ── *@
+        if (Depth == 0)
+        {
+            @* TOP LEVEL *@
+            if (MenuItem.HasChildren)
+            {
+                <div class="w-100 mb-1">
+                    <button type="button"
+                            class="sidebar-parent-btn @(IsOpen ? "open" : "")"
+                            @onclick="ToggleExpand">
+                        <div class="d-flex align-items-center gap-2 overflow-hidden flex-grow-1 pe-2" style="min-width: 0;">
+                            <i class="@EffectiveIconClass sidebar-icon flex-shrink-0"></i>
+                            <span class="sidebar-label text-truncate" title="@MenuItem.Title">@MenuItem.Title</span>
+                        </div>
+                        <i class="bi bi-chevron-down sidebar-chevron flex-shrink-0 @(IsOpen ? "open" : "")"></i>
+                    </button>
+
+                    @if (IsOpen)
+                    {
+                        <div class="sidebar-child-container">
+                            @foreach (var subChild in MenuItem.Children.Where(c => c.IsVisible))
+                            {
+                                <SidebarMenuItem MenuItem="@subChild" IsTopLevel="false" Depth="@(Depth + 1)" />
+                            }
+                        </div>
+                    }
+                </div>
+            }
+            else
+            {
+                <NavLink class="@(IsActiveLink ? "sidebar-nav-item active" : "sidebar-nav-item")"
+                         href="@MenuItem.Route"
+                         Match="NavLinkMatch.All">
+                    <i class="@EffectiveIconClass sidebar-icon"></i>
+                    <span class="sidebar-label" title="@MenuItem.Title">@MenuItem.Title</span>
+                </NavLink>
+            }
+        }
+        else
+        {
+            @* SUB-LEVEL (Depth >= 1) *@
+            if (MenuItem.HasChildren)
+            {
+                <div class="w-100">
+                    <button type="button"
+                            class="sidebar-sub-item @(IsOpen ? "open" : "")"
+                            @onclick="ToggleExpand">
+                        <div class="d-flex align-items-center gap-2 overflow-hidden flex-grow-1 pe-2" style="min-width: 0;">
+                            <i class="@EffectiveIconClass sidebar-sub-icon flex-shrink-0"></i>
+                            <span class="sidebar-sub-label text-truncate" title="@MenuItem.Title">@MenuItem.Title</span>
+                        </div>
+                        <i class="bi bi-chevron-down sidebar-chevron flex-shrink-0 @(IsOpen ? "open" : "")" style="font-size: 0.7rem;"></i>
+                    </button>
+
+                    @if (IsOpen)
+                    {
+                        <div class="sidebar-child-container">
+                            @foreach (var subChild in MenuItem.Children.Where(c => c.IsVisible))
+                            {
+                                <SidebarMenuItem MenuItem="@subChild" IsTopLevel="false" Depth="@(Depth + 1)" />
+                            }
+                        </div>
+                    }
+                </div>
+            }
+            else
+            {
+                <NavLink class="@(IsActiveLink ? "sidebar-sub-item active" : "sidebar-sub-item")"
+                         href="@MenuItem.Route"
+                         Match="NavLinkMatch.All">
+                    <i class="@EffectiveIconClass sidebar-sub-icon"></i>
+                    <span class="sidebar-sub-label" title="@MenuItem.Title">@MenuItem.Title</span>
+                </NavLink>
+            }
+        }
+    }
+}
+
+@code {
+    [Parameter] public SidebarMenuModel? MenuItem { get; set; }
+    [Parameter] public bool IsTopLevel { get; set; }
+    [Parameter] public int Depth { get; set; } = 0;
+
+    [CascadingParameter] public Sidebar? ParentSidebar { get; set; }
+    private bool IsCollapsed => ParentSidebar?.IsCollapsed ?? false;
+
+    private bool IsOpen { get; set; } = true;
+    private bool IsFlyoutOpen { get; set; } = false;
+    private int _lastExpandCollapseVersion = 0;
+
+    protected override void OnParametersSet()
+    {
+        if (ParentSidebar != null)
+        {
+            if (ParentSidebar.IsSearching)
+            {
+                IsOpen = true;
+            }
+            else if (ParentSidebar.ExpandCollapseVersion != _lastExpandCollapseVersion)
+            {
+                _lastExpandCollapseVersion = ParentSidebar.ExpandCollapseVersion;
+                IsOpen = !ParentSidebar.AllCollapsed;
+            }
+        }
+    }
+
+    private void ToggleExpand()
+    {
+        IsOpen = !IsOpen;
+    }
+
+    private void ToggleFlyout() => IsFlyoutOpen = !IsFlyoutOpen;
+    private void CloseFlyout() => IsFlyoutOpen = false;
+
+    protected override void OnInitialized()
+    {
+        NavigationManager.LocationChanged += OnLocationChanged;
+        CheckIfActiveChild();
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        CheckIfActiveChild();
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void CheckIfActiveChild()
+    {
+        if (MenuItem != null && MenuItem.HasChildren)
+        {
+            if (HasAnyActiveChild(MenuItem))
+            {
+                IsOpen = true;
+            }
+        }
+    }
+
+    private bool HasAnyActiveChild(SidebarMenuModel item)
+    {
+        if (item.Children == null || !item.Children.Any())
+            return false;
+
+        foreach (var child in item.Children)
+        {
+            if (IsRouteMatch(child.Route) || HasAnyActiveChild(child))
+                return true;
+        }
+
+        return false;
+    }
+
+    public void Dispose()
+    {
+        NavigationManager.LocationChanged -= OnLocationChanged;
+    }
+
+    private string EffectiveIconClass => BootstrapIcons.FormatClass(MenuItem?.Icon);
+
+    private bool IsActiveLink => IsRouteMatch(MenuItem?.Route);
+
+    private bool IsRouteMatch(string? route)
+    {
+        if (string.IsNullOrEmpty(route) || route == "#")
+            return false;
+
+        var relativeUri = NavigationManager.ToBaseRelativePath(NavigationManager.Uri).Trim('/').ToLowerInvariant();
+        var targetRoute = route.Trim('/').ToLowerInvariant();
+
+        if (targetRoute == "home" && string.IsNullOrEmpty(relativeUri))
+            return true;
+
+        return relativeUri == targetRoute || relativeUri.StartsWith(targetRoute + "/");
+    }
+}

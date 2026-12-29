@@ -1,0 +1,340 @@
+/* ==========================================================================
+   Modern Clean Enterprise Authentication Layout (White & Light-Blue Palette)
+   ========================================================================== */
+
+/* Left Form Container */
+.erp-auth-left-panel {
+    background-color: #ffffff;
+    height: 100vh;
+    max-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 2.25rem 3rem;
+    position: relative;
+    z-index: 10;
+    overflow-y: auto;
+}
+
+@media (max-width: 576px) {
+    .erp-auth-left-panel {
+        padding: 1.5rem 1.25rem;
+    }
+}
+
+.erp-auth-form-container {
+    max-width: 400px;
+    width: 100%;
+    margin-inline: auto;
+    margin-block: auto;
+}
+
+/* Header Status Pill */
+.erp-login-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.3rem 0.75rem;
+    background-color: #f0f7ff;
+    border: 1px solid #bae0fd;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #0066ff;
+}
+
+.erp-login-pulse {
+    width: 7px;
+    height: 7px;
+    background-color: #10b981;
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.25);
+    display: inline-block;
+    animation: erpPulse 2s infinite;
+}
+
+@keyframes erpPulse {
+    0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.5); }
+    70% { transform: scale(1); box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
+    100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+}
+
+/* Form Title Section */
+.erp-auth-header-wrapper {
+    margin-bottom: 1.75rem;
+}
+
+.erp-auth-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #0066ff;
+    margin-bottom: 0.45rem;
+}
+
+.erp-auth-title {
+    font-size: 1.75rem;
+    font-weight: 800;
+    color: #0f172a;
+    letter-spacing: -0.025em;
+    line-height: 1.2;
+    margin-bottom: 0.35rem;
+}
+
+.erp-auth-subtitle {
+    font-size: 0.85rem;
+    color: #64748b;
+    line-height: 1.45;
+    margin-bottom: 0;
+}
+
+/* Input Fields */
+.erp-login-field-wrapper {
+    margin-bottom: 1.15rem;
+}
+
+.erp-login-label {
+    display: block;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: #334155;
+    margin-bottom: 0.45rem;
+}
+
+.erp-login-input-group {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+}
+
+.erp-login-input-icon {
+    position: absolute;
+    left: 14px;
+    color: #94a3b8;
+    font-size: 1.05rem;
+    pointer-events: none;
+    transition: color 0.15s ease-in-out;
+}
+
+.erp-login-input {
+    width: 100%;
+    height: 46px;
+    padding: 0.65rem 1rem 0.65rem 2.65rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: #0f172a;
+    background-color: #ffffff;
+    border: 1.5px solid #e2e8f0;
+    border-radius: 10px;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.erp-login-input:focus {
+    border-color: #0066ff;
+    background-color: #ffffff;
+    box-shadow: 0 0 0 4px rgba(0, 102, 255, 0.12);
+    outline: none;
+}
+
+.erp-login-input-group:focus-within .erp-login-input-icon {
+    color: #0066ff;
+}
+
+.erp-login-toggle-btn {
+    position: absolute;
+    right: 12px;
+    background: transparent;
+    border: none;
+    color: #94a3b8;
+    padding: 6px;
+    cursor: pointer;
+    font-size: 0.95rem;
+    transition: color 0.15s ease-in-out;
+}
+
+.erp-login-toggle-btn:hover {
+    color: #0f172a;
+}
+
+/* Primary Button */
+.btn-erp-login {
+    width: 100%;
+    height: 46px;
+    background: linear-gradient(135deg, #0066ff 0%, #0052cc 100%);
+    color: #ffffff;
+    border: none;
+    border-radius: 10px;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    box-shadow: 0 4px 14px rgba(0, 102, 255, 0.28);
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    cursor: pointer;
+}
+
+.btn-erp-login:hover:not(:disabled) {
+    background: linear-gradient(135deg, #0052cc 0%, #003d99 100%);
+    transform: translateY(-1px);
+    box-shadow: 0 6px 20px rgba(0, 102, 255, 0.38);
+    color: #ffffff;
+}
+
+.btn-erp-login:active:not(:disabled) {
+    transform: translateY(0);
+}
+
+.btn-erp-login:disabled {
+    opacity: 0.7;
+    cursor: not-allowed;
+}
+
+.btn-erp-login i {
+    transition: transform 0.2s ease;
+}
+
+.btn-erp-login:hover:not(:disabled) i {
+    transform: translateX(3px);
+}
+
+/* Right Showcase Panel */
+.erp-auth-right-panel {
+    background: radial-gradient(circle at top right, #e8f4fe 0%, #f0f7ff 50%, #e1effe 100%);
+    height: 100vh;
+    max-height: 100vh;
+    padding: 3rem 4.5rem;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    border-left: 1px solid #dbeafe;
+}
+
+@media (max-width: 992px) {
+    .erp-auth-right-panel {
+        padding: 2rem;
+    }
+}
+
+.erp-hero-mesh {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-image: radial-gradient(rgba(0, 102, 255, 0.08) 1px, transparent 1px);
+    background-size: 24px 24px;
+    pointer-events: none;
+    opacity: 0.7;
+}
+
+.erp-hero-glow-1 {
+    position: absolute;
+    width: 450px;
+    height: 450px;
+    top: -100px;
+    right: -100px;
+    background: radial-gradient(circle, rgba(0, 102, 255, 0.12) 0%, rgba(255, 255, 255, 0) 70%);
+    border-radius: 50%;
+    pointer-events: none;
+}
+
+.erp-hero-glow-2 {
+    position: absolute;
+    width: 400px;
+    height: 400px;
+    bottom: -80px;
+    left: 20%;
+    background: radial-gradient(circle, rgba(14, 165, 233, 0.1) 0%, rgba(255, 255, 255, 0) 70%);
+    border-radius: 50%;
+    pointer-events: none;
+}
+
+.erp-hero-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.35rem 0.85rem;
+    background: #ffffff;
+    border: 1px solid #bfdbfe;
+    border-radius: 9999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #0066ff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+.erp-hero-title {
+    font-size: 2.25rem;
+    font-weight: 800;
+    line-height: 1.2;
+    color: #0f172a;
+    letter-spacing: -0.02em;
+    margin-bottom: 0.85rem;
+}
+
+.erp-hero-highlight {
+    background: linear-gradient(135deg, #0066ff 0%, #0284c7 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+.erp-hero-desc {
+    font-size: 0.9375rem;
+    color: #475569;
+    line-height: 1.55;
+    max-width: 520px;
+    margin-bottom: 1.5rem;
+}
+
+/* Card-Free Minimal Feature List */
+.erp-feature-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1.15rem;
+    max-width: 520px;
+    margin-top: 1.5rem;
+}
+
+.erp-feature-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.85rem;
+}
+
+.erp-feature-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    background-color: #ffffff;
+    border: 1px solid #bfdbfe;
+    color: #0066ff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.1rem;
+    flex-shrink: 0;
+    box-shadow: 0 1px 2px rgba(0, 102, 255, 0.06);
+}
+
+.erp-feature-title {
+    font-size: 0.9375rem;
+    font-weight: 700;
+    color: #0f172a;
+    margin-bottom: 0.15rem;
+}
+
+.erp-feature-text {
+    font-size: 0.8125rem;
+    color: #64748b;
+    line-height: 1.45;
+    margin-bottom: 0;
+}

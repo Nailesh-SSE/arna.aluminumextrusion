@@ -1,0 +1,191 @@
+@page "/warehouse"
+@page "/warehouses"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IWarehouseService WarehouseService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Warehouses - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Warehouses" Description="Physical storage facilities for raw billets, extrusion WIP, finished profiles, and packing goods." IconClass="bi bi-box-seam">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadData" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+        @if (CanCreatePage)
+        {
+            <button type="button" class="btn-modern-primary" @onclick="NavigateToAdd">
+                <i class="bi bi-plus-lg"></i> Add Warehouse
+            </button>
+        }
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <DataGrid TItem="WarehouseViewModel"
+              Items="@warehouseList"
+              IsLoading="@isLoading"
+              SearchPlaceholder="Search by warehouse code, name, type, plant..."
+              SearchPredicate="@((w, term) =>
+                  (!string.IsNullOrEmpty(w.WarehouseCode) && w.WarehouseCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(w.WarehouseName) && w.WarehouseName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(w.WarehouseType) && w.WarehouseType.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(w.PlantName) && w.PlantName.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+              DefaultPageSize="10"
+              ColSpan="@(ShouldDisplayPlantField ? 8 : 7)">
+        <HeaderContent>
+            <th class="text-center" style="width: 60px;">NO</th>
+            <DataGridColumnHeader Title="WAREHOUSE CODE" PropertyName="WarehouseCode" Style="width: 160px;" />
+            <DataGridColumnHeader Title="WAREHOUSE NAME" PropertyName="WarehouseName" />
+            @if (ShouldDisplayPlantField)
+            {
+                <DataGridColumnHeader Title="PLANT" PropertyName="PlantName" Style="width: 160px;" />
+            }
+            <DataGridColumnHeader Title="TYPE" PropertyName="WarehouseType" Style="width: 150px;" />
+            <DataGridColumnHeader Title="LOCATIONS" PropertyName="LocationCount" Class="text-center" Style="width: 140px;" />
+            <th class="text-center" style="width: 110px;">STATUS</th>
+            @if (CanEditPage || CanDeletePage)
+            {
+                <th class="text-center" style="width: 130px;">ACTIONS</th>
+            }
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+            <td><code class="code-badge">@row.Item.WarehouseCode</code></td>
+            <td>
+                <div class="d-flex align-items-center gap-2">
+                    <div class="header-icon-badge" style="width: 28px; height: 28px; font-size: 13px;">
+                        <i class="bi bi-box-seam text-primary" style="font-size: 14px !important;"></i>
+                    </div>
+                    <span class="cell-name-bold">@row.Item.WarehouseName</span>
+                </div>
+            </td>
+            @if (ShouldDisplayPlantField)
+            {
+                <td><span class="cell-desc-text">@row.Item.PlantName</span></td>
+            }
+            <td><span class="badge bg-secondary-subtle text-secondary border">@row.Item.WarehouseType</span></td>
+            <td class="text-center">
+                <span class="badge bg-primary-subtle text-primary border px-2 py-1">
+                    <i class="bi bi-geo-alt me-1"></i>@row.Item.LocationCount Location@(row.Item.LocationCount == 1 ? "" : "s")
+                </span>
+            </td>
+            <td class="text-center">
+                <FormBadge Variant="@(row.Item.IsActive ? "active" : "inactive")" />
+            </td>
+            @if (CanEditPage || CanDeletePage)
+            {
+                <td class="text-center">
+                    <div class="action-buttons-group justify-content-center">
+                        @if (CanEditPage)
+                        {
+                            <button type="button" class="action-btn action-btn-edit" title="Edit Warehouse & Locations" @onclick="() => NavigateToEdit(row.Item.Id)">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                        }
+                        @if (CanDeletePage)
+                        {
+                            <button type="button" class="action-btn action-btn-delete" title="Delete Warehouse" @onclick="() => DeleteItem(row.Item.Id)">
+                                <i class="bi bi-trash3"></i>
+                            </button>
+                        }
+                    </div>
+                </td>
+            }
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    private bool isLoading = true;
+    private List<WarehouseViewModel> warehouseList = new();
+    private string? feedbackMessage;
+    private bool isSuccessFeedback = true;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        try
+        {
+            isLoading = true;
+            feedbackMessage = null;
+            var targetBranchId = ShouldDisplayBranchField ? 0 : UserSessionState.BranchId;
+            var targetPlantId = ShouldDisplayPlantField ? 0 : (UserSessionState.PlantId ?? 0);
+            var dtos = await WarehouseService.GetAllAsync(targetBranchId, targetPlantId);
+            warehouseList = dtos?.Select(w => new WarehouseViewModel
+            {
+                Id = w.Id,
+                BranchId = w.BranchId,
+                BranchName = w.BranchName,
+                PlantId = w.PlantId,
+                PlantName = w.PlantName,
+                WarehouseCode = w.WarehouseCode,
+                WarehouseName = w.WarehouseName,
+                WarehouseType = w.WarehouseType,
+                IsActive = w.IsActive,
+                LocationCount = w.LocationCount
+            }).ToList() ?? new List<WarehouseViewModel>();
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error loading warehouses: {ex.Message}";
+            isSuccessFeedback = false;
+            warehouseList = new List<WarehouseViewModel>();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task DeleteItem(int id)
+    {
+        bool confirm = await JS.InvokeAsync<bool>("confirm", "Are you sure you want to delete this warehouse?");
+        if (!confirm) return;
+
+        try
+        {
+            var success = await WarehouseService.DeleteAsync(id);
+            if (success)
+            {
+                feedbackMessage = "Warehouse deleted successfully.";
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+            else
+            {
+                feedbackMessage = "Failed to delete warehouse. Make sure no bins or locations are assigned.";
+                isSuccessFeedback = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error deleting warehouse: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+    }
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/warehouse/add");
+    private void NavigateToEdit(int id) => Navigation.NavigateTo($"/warehouse/edit/{id}");
+    private void NavigateToLocations(int id) => Navigation.NavigateTo($"/warehouselocation?warehouseId={id}");
+}

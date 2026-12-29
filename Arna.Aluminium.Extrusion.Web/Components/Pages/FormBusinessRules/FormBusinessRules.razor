@@ -1,0 +1,181 @@
+@page "/form-business-rules"
+@page "/formbusinessrules"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IFormBusinessRulesService FormBusinessRulesService
+@inject IFormService FormService
+@inject IPermissionService PermissionService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.ViewModels.AccessControlViewModel
+@using BlazorBootstrap
+
+<PageTitle>Form Business Rules - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <!-- Page Header Card -->
+    <PageHeader Title="Form Business Rules"
+                Description="Define and enforce dynamic operational rules and UI behavior across application screens."
+                IconClass="bi bi-ui-checks-grid">
+        @if (CanViewPage)
+        {
+            <button type="button" class="btn-modern-secondary" @onclick="LoadRules" disabled="@isLoading" title="Refresh Rules">
+                <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+            </button>
+        }
+        @if (CanCreatePage)
+        {
+            <button type="button" class="btn-modern-primary" @onclick="NavigateToAdd">
+                <i class="bi bi-plus-lg"></i> Add Rule
+            </button>
+        }
+    </PageHeader>
+
+    @if (CanViewPage)
+    {
+        @if (!string.IsNullOrEmpty(alertMessage))
+        {
+            <div class="alert @(isAlertError ? "alert-danger" : "alert-success") alert-dismissible fade show shadow-xs mb-3" role="alert">
+                <div class="d-flex align-items-center gap-2">
+                    <i class="bi @(isAlertError ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill") fs-6"></i>
+                    <span class="small fw-semibold">@alertMessage</span>
+                </div>
+                <button type="button" class="btn-close" @onclick="() => alertMessage = string.Empty" aria-label="Close"></button>
+            </div>
+        }
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center min-vh-50 py-5">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading rules...</span>
+                </div>
+            </div>
+        }
+        else
+        {
+        <DataGrid TItem="FormBusinessRulesViewModel"
+                  Items="@rulesList"
+                  IsLoading="@isLoading"
+                  SearchPlaceholder="Search target form, rule title, rule code..."
+                  SearchPredicate="@((r, term) =>
+                      (!string.IsNullOrEmpty(r.FormName) && r.FormName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                      (!string.IsNullOrEmpty(r.Rules) && r.Rules.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                      (!string.IsNullOrEmpty(r.RulesCode) && r.RulesCode.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+                  DefaultPageSize="10"
+                  ColSpan="6">
+            <HeaderContent>
+                <th class="text-center" style="width: 60px;">NO</th>
+                <DataGridColumnHeader Title="TARGET FORM" PropertyName="FormName" Style="width: 220px;" />
+                <DataGridColumnHeader Title="RULE TITLE / DESCRIPTION" PropertyName="Rules" />
+                <DataGridColumnHeader Title="RULE CODE" PropertyName="RulesCode" Style="width: 180px;" />
+                <th class="text-center" style="width: 130px;">DEFAULT STATE</th>
+                @if (CanEditPage || CanDeletePage)
+                {
+                    <th class="text-center" style="width: 110px;">ACTIONS</th>
+                }
+            </HeaderContent>
+            <RowTemplate Context="row">
+                <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+                <td><span class="cell-name-bold">@row.Item.FormName</span></td>
+                <td><span class="text-dark" style="font-size: 13px;">@row.Item.Rules</span></td>
+                <td><FormBadge Variant="code">@row.Item.RulesCode</FormBadge></td>
+                <td class="text-center">
+                    <FormBadge Variant="@(row.Item.RulesValue ? "active" : "inactive")">@(row.Item.RulesValue ? "Enabled" : "Disabled")</FormBadge>
+                </td>
+                @if (CanEditPage || CanDeletePage)
+                {
+                    <td class="text-center">
+                        <div class="action-buttons-group justify-content-center">
+                            @if (CanEditPage)
+                            {
+                                <button type="button" class="action-btn action-btn-edit" @onclick="() => NavigateToEdit(row.Item.Id)" title="Edit Business Rule">
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                            }
+                            @if (CanDeletePage)
+                            {
+                                <button type="button" class="action-btn action-btn-delete" @onclick="() => DeleteRule(row.Item.Id)" title="Delete Business Rule">
+                                    <i class="bi bi-trash3"></i>
+                                </button>
+                            }
+                        </div>
+                    </td>
+                }
+            </RowTemplate>
+        </DataGrid>
+        }
+    }
+}
+
+@code {
+    private bool isLoading = true;
+    private List<FormBusinessRulesViewModel> rulesList = new();
+    private string alertMessage = string.Empty;
+    private bool isAlertError = false;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadRules();
+    }
+
+    private async Task LoadRules()
+    {
+        isLoading = true;
+        try
+        {
+            var dtos = await FormBusinessRulesService.GetAllAsync();
+            rulesList = dtos?.Select(d => new FormBusinessRulesViewModel
+            {
+                Id = d.Id,
+                FormId = d.FormId,
+                FormName = d.FormName,
+                Rules = d.Rules,
+                RulesCode = d.RulesCode,
+                RulesValue = d.RulesValue,
+                IsActive = d.IsActive
+            }).ToList() ?? new List<FormBusinessRulesViewModel>();
+        }
+        catch (Exception ex)
+        {
+            alertMessage = ex.Message;
+            isAlertError = true;
+            rulesList = new List<FormBusinessRulesViewModel>();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task DeleteRule(int id)
+    {
+        bool confirm = await JS.InvokeAsync<bool>("confirm", "Are you sure you want to delete this business rule?");
+        if (confirm)
+        {
+            try
+            {
+                await FormBusinessRulesService.DeleteAsync(id);
+                await UserSessionState.RefreshMenuFormsAsync(FormService, PermissionService, SessionPersistence);
+                alertMessage = "Business rule successfully deleted.";
+                isAlertError = false;
+                await LoadRules();
+            }
+            catch (Exception ex)
+            {
+                alertMessage = $"Failed to delete rule: {ex.Message}";
+                isAlertError = true;
+            }
+        }
+    }
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/form-business-rules/add");
+    private void NavigateToEdit(int id) => Navigation.NavigateTo($"/form-business-rules/edit/{id}");
+}

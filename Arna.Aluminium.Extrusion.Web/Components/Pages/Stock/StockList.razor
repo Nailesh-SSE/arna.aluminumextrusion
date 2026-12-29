@@ -1,0 +1,452 @@
+@page "/stock"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IStockBalanceService StockBalanceService
+@inject IWarehouseService WarehouseService
+@inject IItemMasterService ItemService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Arna.Aluminium.Extrusion.Web.Components.Common
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Stock Balances - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Stock Balances" Description="Live balance of raw billets, alloys, profiles, and finished items across factory warehouses." IconClass="bi bi-layers">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadData" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <DataGrid TItem="StockBalanceViewModel"
+              Items="@stockList"
+              IsLoading="@isLoading"
+              SearchPlaceholder="Search Item, Warehouse, Location, Lot #, Heat #..."
+              SearchPredicate="@((s, term) =>
+                  (!string.IsNullOrEmpty(s.ItemCode) && s.ItemCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(s.ItemName) && s.ItemName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(s.WarehouseName) && s.WarehouseName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(s.WarehouseLocationCode) && s.WarehouseLocationCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(s.LotNumber) && s.LotNumber.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(s.HeatNumber) && s.HeatNumber.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+              DefaultPageSize="15"
+              ColSpan="8">
+        <FilterToolbarContent>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <div style="min-width: 180px;">
+                    <SearchableSelect TValue="int"
+                                      Value="@filterWarehouseId"
+                                      ValueChanged="OnWarehouseFilterChanged"
+                                      Options="@warehouseOptions"
+                                      Placeholder="All Warehouses"
+                                      AllowClear="true" />
+                </div>
+                <div class="erp-filter-segmented d-flex" role="tablist">
+                    <button type="button"
+                            class="erp-filter-tab @(selectedTab == "ALL" ? "active" : "")"
+                            @onclick='@(() => SetTab("ALL"))'>
+                        <span>All</span>
+                        <span class="erp-filter-badge">@allStock.Count</span>
+                    </button>
+                    <button type="button"
+                            class="erp-filter-tab @(selectedTab == "AVAILABLE" ? "active" : "")"
+                            @onclick='@(() => SetTab("AVAILABLE"))'>
+                        <span class="text-success fw-medium">Available</span>
+                        <span class="erp-filter-badge bg-success-subtle text-success">@AvailableStockCount</span>
+                    </button>
+                    <button type="button"
+                            class="erp-filter-tab @(selectedTab == "RESERVED" ? "active" : "")"
+                            @onclick='@(() => SetTab("RESERVED"))'>
+                        <span>Reserved</span>
+                        <span class="erp-filter-badge">@ReservedStockCount</span>
+                    </button>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ResetFilters" title="Reset all filters">
+                    <i class="bi bi-arrow-counterclockwise"></i> Reset
+                </button>
+            </div>
+        </FilterToolbarContent>
+        <HeaderContent>
+            <th class="text-center" style="width: 50px;">#</th>
+            <DataGridColumnHeader Title="ITEM CODE & NAME" PropertyName="ItemName" Style="width: 260px;" />
+            <DataGridColumnHeader Title="WAREHOUSE & LOCATION" PropertyName="WarehouseName" Style="width: 200px;" />
+            <DataGridColumnHeader Title="HEAT / LOT NUMBER" PropertyName="LotNumber" Style="width: 190px;" />
+            <DataGridColumnHeader Title="TOTAL ON HAND" PropertyName="Quantity" Class="text-end" Style="width: 140px;" />
+            <DataGridColumnHeader Title="RESERVED" PropertyName="ReservedQuantity" Class="text-end" Style="width: 130px;" />
+            <DataGridColumnHeader Title="AVAILABLE TO USE" PropertyName="AvailableQuantity" Class="text-end" Style="width: 140px;" />
+            <DataGridColumnHeader Title="LAST MOVEMENT" PropertyName="LastMovementDate" Class="text-center" Style="width: 140px;" />
+            @if (CanEditPage)
+            {
+                <th class="text-center" style="width: 90px;">ACTIONS</th>
+            }
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+            <td>
+                <div class="d-flex flex-column">
+                    <span class="cell-name-regular text-dark fw-medium text-truncate" style="max-width: 250px;" title="@row.Item.ItemName">
+                        @(string.IsNullOrWhiteSpace(row.Item.ItemName) ? row.Item.ItemCode : row.Item.ItemName)
+                    </span>
+                    <div class="d-flex align-items-center gap-1 mt-1">
+                        <span class="badge bg-light text-secondary border font-mono" style="font-size: 0.75rem;">@row.Item.ItemCode</span>
+                        <span class="text-muted small">ID: @row.Item.ItemId</span>
+                    </div>
+                </div>
+            </td>
+            <td>
+                <div class="d-flex flex-column">
+                    <span class="cell-name-regular text-dark fw-medium">
+                        <i class="bi bi-building text-muted me-1"></i>@row.Item.WarehouseName
+                    </span>
+                    <span class="text-muted small mt-1">
+                        <i class="bi bi-geo-alt text-secondary me-1"></i>@(string.IsNullOrWhiteSpace(row.Item.WarehouseLocationCode) ? "General Floor" : $"Location: {row.Item.WarehouseLocationCode}")
+                    </span>
+                </div>
+            </td>
+            <td>
+                @if (!string.IsNullOrWhiteSpace(row.Item.LotNumber))
+                {
+                    <div class="d-flex flex-column align-items-start">
+                        <span class="badge bg-light text-primary border font-mono fw-semibold" style="font-size: 0.85rem;">@row.Item.LotNumber</span>
+                        <div class="text-muted small mt-1 font-mono">
+                            <i class="bi bi-fire text-danger me-1"></i>Heat: @(string.IsNullOrWhiteSpace(row.Item.HeatNumber) ? "—" : row.Item.HeatNumber)
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(row.Item.LotStatusCode) && row.Item.LotStatusCode != "ACTIVE")
+                        {
+                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle mt-1" style="font-size: 0.7rem;">
+                                @row.Item.LotStatusName
+                            </span>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <span class="badge bg-light text-muted border">Standard Stock</span>
+                }
+            </td>
+            <td class="text-end">
+                <div class="d-flex flex-column">
+                    <span class="fw-semibold text-dark">@row.Item.Quantity.ToString("N2") @row.Item.UomCode</span>
+                    @if (row.Item.WeightKg.HasValue)
+                    {
+                        <small class="text-muted" style="font-size: 0.8rem;">@row.Item.WeightKg.Value.ToString("N2") kg</small>
+                    }
+                </div>
+            </td>
+            <td class="text-end">
+                <div class="d-flex flex-column">
+                    <span class="@(row.Item.ReservedQuantity > 0 ? "text-warning fw-semibold" : "text-muted")">
+                        @row.Item.ReservedQuantity.ToString("N2") @row.Item.UomCode
+                    </span>
+                    @if (row.Item.ReservedWeightKg.HasValue && row.Item.ReservedWeightKg.Value > 0)
+                    {
+                        <small class="text-muted" style="font-size: 0.8rem;">@row.Item.ReservedWeightKg.Value.ToString("N2") kg</small>
+                    }
+                </div>
+            </td>
+            <td class="text-end">
+                <div class="d-flex flex-column">
+                    <span class="fw-bold @(row.Item.AvailableQuantity > 0 ? "text-success" : "text-danger")">
+                        @row.Item.AvailableQuantity.ToString("N2") @row.Item.UomCode
+                    </span>
+                    @if (row.Item.AvailableWeightKg.HasValue)
+                    {
+                        <small class="text-muted fw-medium" style="font-size: 0.8rem;">@row.Item.AvailableWeightKg.Value.ToString("N2") kg</small>
+                    }
+                </div>
+            </td>
+            <td class="text-center">
+                <span class="text-secondary small">@row.Item.LastMovementDate.ToString("dd-MMM-yyyy HH:mm")</span>
+            </td>
+            @if (CanEditPage)
+            {
+                var isLockedLot = row.Item.LotStatusCode == "HOLD" || row.Item.LotStatusCode == "RETURNED" || row.Item.LotStatusCode == "SCRAPPED";
+                <td class="text-center">
+                    <button type="button" class="btn btn-sm btn-outline-primary px-2 py-1"
+                            disabled="@isLockedLot"
+                            @onclick="() => OpenAdjustmentModal(row.Item)"
+                            title="@(isLockedLot ? "Blocked while Lot is on Quality Hold / Returned" : "Adjust Physical Count")">
+                        <i class="bi bi-sliders me-1"></i>Adjust
+                    </button>
+                </td>
+            }
+        </RowTemplate>
+    </DataGrid>
+}
+
+<!-- Stock Adjustment Modal -->
+@if (isAdjustmentModalOpen && selectedStock != null)
+{
+    <div class="modal fade show d-block" style="background-color: rgba(0,0,0,0.5); z-index: 1055;" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow">
+                <div class="modal-header bg-light py-2 px-3 border-bottom">
+                    <div class="d-flex align-items-center gap-2">
+                        <div class="header-icon-badge">
+                            <i class="bi bi-sliders text-primary"></i>
+                        </div>
+                        <h5 class="modal-title fw-bold text-dark fs-6 m-0">Physical Stock Adjustment</h5>
+                    </div>
+                    <button type="button" class="btn-close" @onclick="CloseAdjustmentModal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <div class="p-3 bg-light rounded mb-3 small border">
+                        <div><strong>Item:</strong> @selectedStock.ItemCode - @selectedStock.ItemName</div>
+                        <div><strong>Warehouse:</strong> @selectedStock.WarehouseName</div>
+                        @if (!string.IsNullOrWhiteSpace(selectedStock.LotNumber))
+                        {
+                            <div><strong>Lot Number:</strong> <span class="badge bg-light text-primary border font-mono">@selectedStock.LotNumber</span></div>
+                        }
+                        <div><strong>Current Balance:</strong> <span class="fw-bold text-dark">@selectedStock.Quantity.ToString("N2") @selectedStock.UomCode</span> @(selectedStock.WeightKg.HasValue ? $"({selectedStock.WeightKg.Value:N2} kg)" : "")</div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-medium">Adjusted Physical Quantity <span class="text-danger">*</span></label>
+                        <input type="number" step="0.01" class="form-control" @bind="adjustmentModel.AdjustedQuantity" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-medium">Adjusted Weight (kg)</label>
+                        <input type="number" step="0.01" class="form-control" @bind="adjustmentModel.AdjustedWeightKg" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-medium">Adjustment Reason / Notes <span class="text-danger">*</span></label>
+                        <textarea class="form-control" rows="3" placeholder="Provide audit reason for physical inventory discrepancy..." @bind="adjustmentModel.Reason"></textarea>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(modalErrorMessage))
+                    {
+                        <div class="alert alert-danger small py-2 mb-0">
+                            @modalErrorMessage
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer py-2 px-3 border-top bg-light">
+                    <button type="button" class="btn btn-sm btn-secondary" @onclick="CloseAdjustmentModal" disabled="@isSubmittingAdjustment">Cancel</button>
+                    <button type="button" class="btn btn-sm btn-primary" @onclick="SaveAdjustment" disabled="@isSubmittingAdjustment">
+                        @if (isSubmittingAdjustment)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                            <span>Saving...</span>
+                        }
+                        else
+                        {
+                            <i class="bi bi-check-circle me-1"></i>
+                            <span>Save Adjustment</span>
+                        }
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    protected override string PagePermissionKey => "/stock";
+
+    private bool isLoading = true;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback = true;
+
+    private List<StockBalanceViewModel> allStock = new();
+    private List<StockBalanceViewModel> stockList = new();
+
+    private string selectedTab = "ALL";
+    private int filterWarehouseId;
+
+    private List<SelectOption<int>> warehouseOptions = new();
+
+    private bool isAdjustmentModalOpen;
+    private bool isSubmittingAdjustment;
+    private string? modalErrorMessage;
+    private StockBalanceViewModel? selectedStock;
+    private StockAdjustmentDto adjustmentModel = new();
+
+    private int AvailableStockCount => allStock.Count(s => s.AvailableQuantity > 0);
+    private int ReservedStockCount => allStock.Count(s => s.ReservedQuantity > 0);
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadDropdowns();
+        await LoadData();
+    }
+
+    private async Task LoadDropdowns()
+    {
+        try
+        {
+            var warehouses = await WarehouseService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0);
+            warehouseOptions = warehouses?.Select(w => new SelectOption<int>(w.Id, w.WarehouseName)).ToList() ?? new();
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error loading filters: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        feedbackMessage = null;
+        try
+        {
+            var dtos = await StockBalanceService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0, 0, 0);
+            allStock = dtos?.Select(s => new StockBalanceViewModel
+            {
+                Id = s.Id,
+                BranchId = s.BranchId,
+                BranchName = s.BranchName,
+                PlantId = s.PlantId,
+                PlantCode = s.PlantCode,
+                WarehouseId = s.WarehouseId,
+                WarehouseName = s.WarehouseName,
+                WarehouseLocationId = s.WarehouseLocationId,
+                WarehouseLocationCode = s.WarehouseLocationCode,
+                ItemId = s.ItemId,
+                ItemCode = s.ItemCode,
+                ItemName = s.ItemName,
+                RawMaterialLotId = s.RawMaterialLotId,
+                LotNumber = s.LotNumber,
+                HeatNumber = s.HeatNumber,
+                LotStatusCode = s.LotStatusCode,
+                LotStatusName = s.LotStatusName,
+                Quantity = s.Quantity,
+                WeightKg = s.WeightKg,
+                ReservedQuantity = s.ReservedQuantity,
+                ReservedWeightKg = s.ReservedWeightKg,
+                UomId = s.UomId,
+                UomCode = s.UomCode,
+                LastMovementDate = s.LastMovementDate,
+                IsActive = s.IsActive
+            }).ToList() ?? new List<StockBalanceViewModel>();
+
+            ApplyFilters();
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error loading stock balance: {ex.Message}";
+            isSuccessFeedback = false;
+            allStock = new List<StockBalanceViewModel>();
+            stockList = new List<StockBalanceViewModel>();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void SetTab(string tab)
+    {
+        selectedTab = tab;
+        ApplyFilters();
+    }
+
+    private void OnWarehouseFilterChanged(int warehouseId)
+    {
+        filterWarehouseId = warehouseId;
+        ApplyFilters();
+    }
+
+    private void ApplyFilters()
+    {
+        var filtered = allStock.AsEnumerable();
+
+        if (filterWarehouseId > 0)
+            filtered = filtered.Where(s => s.WarehouseId == filterWarehouseId);
+
+        if (selectedTab == "AVAILABLE")
+            filtered = filtered.Where(s => s.AvailableQuantity > 0);
+        else if (selectedTab == "RESERVED")
+            filtered = filtered.Where(s => s.ReservedQuantity > 0);
+
+        stockList = filtered.ToList();
+    }
+
+    private void ResetFilters()
+    {
+        filterWarehouseId = 0;
+        selectedTab = "ALL";
+        ApplyFilters();
+    }
+
+    private void OpenAdjustmentModal(StockBalanceViewModel stock)
+    {
+        selectedStock = stock;
+        adjustmentModel = new StockAdjustmentDto
+        {
+            Id = stock.Id,
+            AdjustedQuantity = stock.Quantity,
+            AdjustedWeightKg = stock.WeightKg,
+            Reason = string.Empty,
+            UpdatedBy = CurrentUserId
+        };
+        modalErrorMessage = null;
+        isAdjustmentModalOpen = true;
+    }
+
+    private void CloseAdjustmentModal()
+    {
+        isAdjustmentModalOpen = false;
+        selectedStock = null;
+    }
+
+    private async Task SaveAdjustment()
+    {
+        if (string.IsNullOrWhiteSpace(adjustmentModel.Reason))
+        {
+            modalErrorMessage = "Adjustment reason is required.";
+            return;
+        }
+
+        if (adjustmentModel.AdjustedQuantity < 0)
+        {
+            modalErrorMessage = "Stock quantity cannot be negative.";
+            return;
+        }
+
+        isSubmittingAdjustment = true;
+        modalErrorMessage = null;
+        try
+        {
+            adjustmentModel.UpdatedBy = CurrentUserId;
+            var success = await StockBalanceService.AdjustAsync(adjustmentModel);
+            if (success)
+            {
+                feedbackMessage = "Stock balance successfully adjusted.";
+                isSuccessFeedback = true;
+                CloseAdjustmentModal();
+                await LoadData();
+            }
+            else
+            {
+                modalErrorMessage = "Failed to adjust stock. Please try again.";
+            }
+        }
+        catch (Exception ex)
+        {
+            modalErrorMessage = $"Error updating stock: {ex.Message}";
+        }
+        finally
+        {
+            isSubmittingAdjustment = false;
+        }
+    }
+}

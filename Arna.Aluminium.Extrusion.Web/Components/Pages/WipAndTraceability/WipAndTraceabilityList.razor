@@ -1,0 +1,150 @@
+@page "/wip-traceability"
+
+<PageTitle>WIP Overview - Arna Aluminium ERP</PageTitle>
+@inherits SecuredPageBase
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@inject IWipAndTraceabilityService WipService
+
+<div class="container-fluid py-3">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h4 class="mb-0">WIP Overview</h4>
+            <small class="text-muted">Manage WIP batches, inter-process transfers, splits, scrap recovery, and lineage.</small>
+        </div>
+        <button class="btn btn-outline-primary btn-sm" @onclick="LoadDataAsync">
+            <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+        </button>
+    </div>
+
+    @if (!string.IsNullOrEmpty(_message))
+    {
+        <div class="alert @(_isError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2" role="alert">
+            @_message
+            <button type="button" class="btn-close" @onclick="() => _message = null"></button>
+        </div>
+    }
+
+    <ul class="nav nav-tabs mb-3">
+        <li class="nav-item">
+            <button class="nav-link @(_tab == "batches" ? "active" : "")" @onclick='() => _tab = "batches"'>WIP Batches (@_batches.Count)</button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link @(_tab == "transfers" ? "active" : "")" @onclick='() => _tab = "transfers"'>Transfers (@_transfers.Count)</button>
+        </li>
+    </ul>
+
+    @if (_loading)
+    {
+        <div class="text-center py-4"><div class="spinner-border text-primary"></div></div>
+    }
+    else if (_tab == "batches")
+    {
+        <div class="card shadow-sm">
+            <div class="table-responsive">
+                <table class="table table-hover table-sm align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>WIP Batch No</th>
+                            <th>Production Batch</th>
+                            <th>Process</th>
+                            <th class="text-end">Qty</th>
+                            <th class="text-end">Weight (kg)</th>
+                            <th>Status</th>
+                            <th>Received</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (_batches.Count == 0)
+                        {
+                            <tr><td colspan="7" class="text-center text-muted py-4">No WIP batches found in the active scope.</td></tr>
+                        }
+                        @foreach (var b in _batches)
+                        {
+                            <tr>
+                                <td class="fw-semibold">@b.WIPBatchNo</td>
+                                <td>@b.ProductionBatchNo</td>
+                                <td>@b.ProcessName</td>
+                                <td class="text-end">@b.Quantity.ToString("N2")</td>
+                                <td class="text-end">@b.Weight.ToString("N2")</td>
+                                <td><span class="badge bg-secondary">@b.StatusCode</span></td>
+                                <td>@b.ReceivedDateTime.ToLocalTime().ToString("dd-MMM-yyyy HH:mm")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="card shadow-sm">
+            <div class="table-responsive">
+                <table class="table table-hover table-sm align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Transfer No</th>
+                            <th>WIP Batch</th>
+                            <th class="text-end">Planned Qty</th>
+                            <th class="text-end">Received Qty</th>
+                            <th>Status</th>
+                            <th class="text-end">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (_transfers.Count == 0)
+                        {
+                            <tr><td colspan="6" class="text-center text-muted py-4">No WIP transfers found in the active scope.</td></tr>
+                        }
+                        @foreach (var t in _transfers)
+                        {
+                            <tr>
+                                <td class="fw-semibold">@t.TransferNo</td>
+                                <td>#@t.SourceWIPBatchId</td>
+                                <td class="text-end">@t.TransferQuantity.ToString("N2")</td>
+                                <td class="text-end">@t.ReceivedQuantity.ToString("N2")</td>
+                                <td><span class="badge bg-info text-dark">@t.StatusCode</span></td>
+                                <td class="text-end">
+                                    @if (t.StatusCode == "DRAFT" || t.StatusCode == "PENDING")
+                                    {
+                                        <button class="btn btn-primary btn-sm" @onclick="() => DispatchAsync(t.Id)">Dispatch</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private string _tab = "batches";
+    private bool _loading;
+    private bool _isError;
+    private string? _message;
+    private List<WipBatchDto> _batches = new();
+    private List<WipTransferDto> _transfers = new();
+
+    protected override async Task OnInitializedAsync() => await LoadDataAsync();
+
+    private async Task LoadDataAsync()
+    {
+        _loading = true;
+        try
+        {
+            _batches = await WipService.GetBatchesAsync();
+            _transfers = await WipService.GetTransfersAsync();
+        }
+        finally { _loading = false; }
+    }
+
+    private async Task DispatchAsync(int transferId)
+    {
+        var res = await WipService.DispatchTransferAsync(transferId);
+        _isError = !res.IsSuccess;
+        _message = res.Message;
+        if (res.IsSuccess) await LoadDataAsync();
+    }
+}

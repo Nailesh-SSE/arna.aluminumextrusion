@@ -1,0 +1,175 @@
+@page "/inwardreturn"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IInwardReturnService InwardReturnService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Supplier Returns - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Supplier Returns" Description="Manage non-conforming materials and dies rejected by QA for return dispatch or supplier replacement." IconClass="bi bi-arrow-return-left">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadData" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3">
+            @feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <DataGrid TItem="InwardReturnDto"
+              Items="@FilteredReturns"
+              IsLoading="@isLoading"
+              SearchPlaceholder="Search Return #, QA Check #, Supplier, Gate Pass, Status..."
+              SearchPredicate="@((r, term) =>
+                  (!string.IsNullOrEmpty(r.ReturnNo) && r.ReturnNo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(r.CheckNo) && r.CheckNo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(r.SupplierName) && r.SupplierName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(r.StatusName) && r.StatusName.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+              DefaultPageSize="10"
+              ColSpan="8">
+        <FilterToolbarContent>
+            <div class="erp-filter-segmented d-flex flex-wrap gap-1" role="tablist" aria-label="Inward return queue filters">
+                <button type="button"
+                        class="erp-filter-tab erp-filter-tab-pending @(selectedStatusCode == "DRAFT" ? "active" : "")"
+                        @onclick="@(() => SetStatusFilter("DRAFT"))">
+                    <span class="erp-filter-dot dot-pending"></span>
+                    <span>Pending Approval (Draft)</span>
+                    <span class="erp-filter-badge erp-filter-badge-pending">@DraftCount</span>
+                </button>
+                <button type="button"
+                        class="erp-filter-tab @(selectedStatusCode == "APPROVED" ? "active" : "")"
+                        @onclick="@(() => SetStatusFilter("APPROVED"))">
+                    <span class="erp-filter-dot dot-approved"></span>
+                    <span>Approved</span>
+                    <span class="erp-filter-badge bg-info-subtle text-info">@ApprovedCount</span>
+                </button>
+                <button type="button"
+                        class="erp-filter-tab @(selectedStatusCode == "DISPATCHED" ? "active" : "")"
+                        @onclick="@(() => SetStatusFilter("DISPATCHED"))">
+                    <span class="erp-filter-dot" style="background-color: var(--bs-primary, #0d6efd);"></span>
+                    <span>Dispatched</span>
+                    <span class="erp-filter-badge bg-primary-subtle text-primary">@DispatchedCount</span>
+                </button>
+                <button type="button"
+                        class="erp-filter-tab @(selectedStatusCode == "REPLACED" ? "active" : "")"
+                        @onclick="@(() => SetStatusFilter("REPLACED"))">
+                    <span class="erp-filter-dot" style="background-color: var(--bs-success, #198754);"></span>
+                    <span>Replaced</span>
+                    <span class="erp-filter-badge bg-success-subtle text-success">@ReplacedCount</span>
+                </button>
+                <button type="button"
+                        class="erp-filter-tab erp-filter-tab-all @(string.IsNullOrEmpty(selectedStatusCode) ? "active" : "")"
+                        @onclick="@(() => SetStatusFilter(null))">
+                    <span>All Returns</span>
+                    <span class="erp-filter-badge erp-filter-badge-all">@AllCount</span>
+                </button>
+            </div>
+        </FilterToolbarContent>
+        <HeaderContent>
+            <th class="text-center" style="width: 50px;">NO</th>
+            <DataGridColumnHeader Title="RETURN #" PropertyName="ReturnNo" Style="width: 170px;" />
+            <DataGridColumnHeader Title="TYPE" PropertyName="ReturnType" Style="width: 140px;" />
+            <DataGridColumnHeader Title="QA CHECK / GRN" PropertyName="CheckNo" Style="width: 170px;" />
+            <DataGridColumnHeader Title="SUPPLIER" PropertyName="SupplierName" Style="width: 180px;" />
+            <DataGridColumnHeader Title="RETURN DATE" PropertyName="ReturnDate" Class="text-center" Style="width: 130px;" />
+            <DataGridColumnHeader Title="STATUS" PropertyName="StatusName" Class="text-center" Style="width: 140px;" />
+            <th class="text-center" style="width: 120px;">ACTIONS</th>
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted fw-semibold">@row.Index</td>
+            <td>
+                <span class="badge bg-light text-dark border fw-bold">@row.Item.ReturnNo</span>
+                <div class="text-muted" style="font-size: 0.72rem;">@row.Item.PlantName</div>
+            </td>
+            <td><span class="badge bg-warning-subtle text-warning border border-warning-subtle">@row.Item.ReturnType</span></td>
+            <td>
+                @if (row.Item.QualityCheckId.HasValue)
+                {
+                    <a href="/qacheck/view/@row.Item.QualityCheckId" class="text-decoration-none fw-semibold">@row.Item.CheckNo</a>
+                }
+                <div class="text-muted" style="font-size: 0.72rem;">GRN: @(row.Item.GrnNo ?? "—")</div>
+            </td>
+            <td>@row.Item.SupplierName</td>
+            <td class="text-center">@row.Item.ReturnDate.ToString("dd-MMM-yyyy")</td>
+            <td class="text-center">
+                <span class="badge @GetBadgeClass(row.Item.StatusCode)">@row.Item.StatusName</span>
+            </td>
+            <td class="text-center">
+                <button type="button" class="action-btn action-btn-view" @onclick="@(() => Navigation.NavigateTo($"/inwardreturn/view/{row.Item.Id}"))" title="View / Process Return">
+                    <i class="bi bi-eye"></i>
+                </button>
+            </td>
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    protected override string PagePermissionKey => "/inwardreturn";
+
+    private List<InwardReturnDto> allReturns = new();
+    private bool isLoading = true;
+    private string? selectedStatusCode = "DRAFT";
+    private string? feedbackMessage;
+    private bool isSuccessFeedback;
+
+    private int DraftCount => allReturns.Count(r => r.StatusCode == "DRAFT");
+    private int ApprovedCount => allReturns.Count(r => r.StatusCode == "APPROVED");
+    private int DispatchedCount => allReturns.Count(r => r.StatusCode == "DISPATCHED");
+    private int ReplacedCount => allReturns.Count(r => r.StatusCode == "REPLACED");
+    private int AllCount => allReturns.Count;
+
+    private IEnumerable<InwardReturnDto> FilteredReturns =>
+        string.IsNullOrEmpty(selectedStatusCode)
+            ? allReturns
+            : allReturns.Where(r => string.Equals(r.StatusCode, selectedStatusCode, StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            allReturns = await InwardReturnService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0) ?? new List<InwardReturnDto>();
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error loading inward returns: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void SetStatusFilter(string? statusCode)
+    {
+        selectedStatusCode = statusCode;
+    }
+
+    private static string GetBadgeClass(string? code) => code switch
+    {
+        "REPLACED" => "bg-success-subtle text-success border border-success-subtle",
+        "DISPATCHED" => "bg-primary-subtle text-primary border border-primary-subtle",
+        "APPROVED" => "bg-info-subtle text-info border border-info-subtle",
+        "CANCELLED" => "bg-secondary-subtle text-secondary border border-secondary-subtle",
+        _ => "bg-warning-subtle text-warning border border-warning-subtle"
+    };
+}

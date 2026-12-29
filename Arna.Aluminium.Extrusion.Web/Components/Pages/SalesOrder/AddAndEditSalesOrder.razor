@@ -1,0 +1,1720 @@
+@page "/salesorder/add"
+@page "/salesorder/edit/{Id:int}"
+@page "/salesorders/add"
+@page "/salesorders/edit/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject ISalesOrderService SalesOrderService
+@inject ICustomerService CustomerService
+@inject IPlantService PlantService
+@inject IBranchService BranchService
+@inject IItemMasterService ItemService
+@inject IProfileMasterService ProfileService
+@inject IAlloyService AlloyService
+@inject ITemperService TemperService
+@inject IFinishMasterService FinishService
+@inject IUomService UomService
+@inject IStatusMasterService StatusService
+@inject NavigationManager Navigation
+@inject IWebHostEnvironment Env
+@inject IFileUploadHelper FileUploadHelper
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Arna.Aluminium.Extrusion.Web.Components.Common
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>@(IsViewMode ? "View Sales Order" : (IsEdit ? "Edit Sales Order" : "New Sales Order")) - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (IsCreate && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/salesorder" ButtonText="Back to Orders" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-receipt"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">
+                        @(IsViewMode ? $"View Sales Order: {model.OrderNo}" : (IsEdit ? $"Edit Sales Order: {model.OrderNo}" : "Create New Sales Order"))
+                    </h3>
+                    <p class="erp-header-subtitle">
+                        @(IsViewMode ? "Read-only commercial order, customer destination, and production item lines." : (IsEdit ? "Modify commercial delivery dates, shipping address, or order items." : "Capture customer purchase order details and production requirements."))
+                    </p>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                @if (IsViewMode && CanEditPage && model.StatusCode is not ("COMPLETED" or "CANCELLED" or "SO_CANCELLED" or "IN_PRODUCTION"))
+                {
+                    <button type="button" class="btn-modern-primary" @onclick="@(() => Navigation.NavigateTo($"/salesorder/edit/{Id}"))">
+                        <i class="bi bi-pencil"></i> Edit Order
+                    </button>
+                }
+                <button type="button" class="btn-erp-back" @onclick="Back">
+                    <i class="bi bi-arrow-left"></i> Back to Orders
+                </button>
+            </div>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading sales order details...</span>
+                </div>
+            </div>
+        }
+        else if (notFound)
+        {
+            <div class="p-4 text-center flex-grow-1">
+                <div class="alert alert-warning d-inline-block shadow-sm">
+                    <h5 class="fw-bold">Order Not Found</h5>
+                    <p class="mb-3">The requested sales order could not be located.</p>
+                    <button type="button" class="btn-modern-primary" @onclick="Back">Back to Orders</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                    <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+                </div>
+            }
+
+            <EditForm Model="@model" OnValidSubmit="SaveAsync" autocomplete="off" class="erp-form-flex-container">
+                <DataAnnotationsValidator />
+
+                <div class="erp-form-scrollable-body">
+                    <!-- Order Header Card -->
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-card-heading text-primary"></i>
+                                <span>Commercial Order Header</span>
+                            </div>
+                            @if (IsViewMode)
+                            {
+                                <span class="badge bg-secondary-subtle text-secondary border">Read-Only Mode</span>
+                            }
+                        </div>
+
+                        <div class="row g-3">
+                            @if (ShouldDisplayBranchField)
+                            {
+                                <div class="col-md-3">
+                                    <label class="form-label erp-field-label">Branch <span class="text-danger">*</span></label>
+                                    <SearchableSelect TValue="int" Value="@model.BranchId" ValueChanged="OnBranchSelectedAsync" For="@(() => model.BranchId)" Options="@branchOptions" Placeholder="-- Select Branch --" Disabled="@IsViewMode" />
+                                    <ValidationMessage For="@(() => model.BranchId)" class="text-danger small" />
+                                </div>
+                            }
+
+                            <div class="col-md-3">
+                                <label class="form-label erp-field-label">Manufacturing Plant <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int" @bind-Value="model.PlantId" For="@(() => model.PlantId)" Options="@plantOptions" Placeholder="-- Select Plant --" Disabled="@IsViewMode" />
+                                <ValidationMessage For="@(() => model.PlantId)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-md-3">
+                                <FormInput Label="Sales Order No" Required="true" FilterMode="InputFilterMode.Code" AutoUpperCase="true" MaxLength="50" Placeholder="e.g. SO-2026-001" @bind-Value="model.OrderNo" For="@(() => model.OrderNo)" Disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label erp-field-label">Customer <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int" Value="@model.CustomerId" ValueChanged="OnCustomerSelectedAsync" For="@(() => model.CustomerId)" Options="@customerOptions" Placeholder="-- Select Customer --" Disabled="@IsViewMode" />
+                                <ValidationMessage For="@(() => model.CustomerId)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-md-6">
+                                <label class="form-label erp-field-label">Shipping Destination <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int" @bind-Value="model.ShipToAddressId" For="@(() => model.ShipToAddressId)" Options="@addressOptions" Placeholder="-- Select Delivery Destination --" Disabled="@(IsViewMode || !addressOptions.Any())" />
+                                <ValidationMessage For="@(() => model.ShipToAddressId)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-md-3">
+                                <FormInput Label="Customer PO Number" FilterMode="InputFilterMode.Code" AutoUpperCase="true" MaxLength="50" Placeholder="Client PO Ref" @bind-Value="model.CustomerPONo" For="@(() => model.CustomerPONo)" Disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label erp-field-label">Customer PO Date</label>
+                                <InputDate class="form-control form-control-modern" @bind-Value="model.CustomerPODate" disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label erp-field-label">Order Date <span class="text-danger">*</span></label>
+                                <InputDate class="form-control form-control-modern" @bind-Value="model.OrderDate" min="@(!IsEdit ? minDateString : null)" disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label erp-field-label">Required Delivery Date</label>
+                                <InputDate class="form-control form-control-modern" @bind-Value="model.RequiredDeliveryDate" min="@(!IsEdit ? (model.OrderDate >= DateTime.Today ? model.OrderDate.ToString("yyyy-MM-dd") : minDateString) : null)" disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-md-3">
+                                <FormInput Label="Payment Terms" FilterMode="InputFilterMode.None" MaxLength="100" Placeholder="e.g. Net 30, 50% Advance" @bind-Value="model.PaymentTerms" For="@(() => model.PaymentTerms)" Disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-md-3">
+                                <FormInput Label="Delivery Terms" FilterMode="InputFilterMode.None" MaxLength="100" Placeholder="e.g. Ex-Works, FOB, Door" @bind-Value="model.DeliveryTerms" For="@(() => model.DeliveryTerms)" Disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label erp-field-label">Tolerance % (Cut / Weight)</label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-light text-muted">±</span>
+                                    <input type="number" step="0.1" min="0" max="100" class="form-control form-control-modern" @bind="model.TolerancePercent" disabled="@IsViewMode" placeholder="5.0" />
+                                    <span class="input-group-text bg-light text-muted">%</span>
+                                </div>
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label erp-field-label">Order Status <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int" @bind-Value="model.StatusId" For="@(() => model.StatusId)" Options="@statusOptions" Placeholder="-- Select Order Status --" Disabled="@(IsViewMode || IsEdit)" />
+                                <ValidationMessage For="@(() => model.StatusId)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-md-12">
+                                <FormInput Label="Order Remarks / Commercial Terms" FilterMode="InputFilterMode.None" MaxLength="500" Placeholder="Special delivery instructions, packaging conditions..." @bind-Value="model.Remarks" For="@(() => model.Remarks)" Disabled="@IsViewMode" />
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Order Lines Grid Section -->
+                    <div class="erp-section-card mt-3">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-list-check text-primary"></i>
+                                <span>Order Item Lines & Technical Specifications</span>
+                                <span class="badge bg-primary-subtle text-primary border ms-2">@model.Items.Count</span>
+                            </div>
+                            @if (!IsViewMode)
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="AddNewItemLine">
+                                    <i class="bi bi-plus-lg me-1"></i> Add Order Line
+                                </button>
+                            }
+                        </div>
+
+                        @if (!model.Items.Any())
+                        {
+                            <div class="alert alert-light border text-center py-4 text-muted">
+                                <i class="bi bi-box text-secondary fs-3 d-block mb-2"></i>
+                                No order lines added. At least one line is required to place a sales order.
+                                @if (!IsViewMode)
+                                {
+                                    <div class="mt-2">
+                                        <button type="button" class="btn btn-sm btn-primary" @onclick="AddNewItemLine">
+                                            <i class="bi bi-plus-lg me-1"></i> Add First Order Line
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="table-responsive border rounded shadow-xs table-container-card" style="overflow-x: auto; -webkit-overflow-scrolling: touch;">
+                                <table class="table table-bordered table-sm align-middle m-0 modern-grid-table sales-items-table" style="min-width: 1950px; table-layout: fixed;">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th style="width: 40px;" class="text-center">#</th>
+                                            <th style="width: 250px;">Item / Product <span class="text-danger">*</span></th>
+                                            <th style="width: 250px;">Profile Section</th>
+                                            <th style="width: 130px;">Alloy</th>
+                                            <th style="width: 120px;">Temper</th>
+                                            <th style="width: 140px;">Finish</th>
+                                            <th style="width: 95px;">Length (mm)</th>
+                                            <th style="width: 90px;">Quantity <span class="text-danger">*</span></th>
+                                            <th style="width: 100px;">UOM <span class="text-danger">*</span></th>
+                                            <th style="width: 85px;">Pieces</th>
+                                            <th style="width: 105px;">Est. Wt (Kg)</th>
+                                            <th style="width: 95px;">Unit Rate</th>
+                                            <th style="width: 80px;">Tax %</th>
+                                            <th style="width: 105px;">Line Total</th>
+                                            <th style="width: 95px;">Drawing Rev</th>
+                                            <th style="width: 150px;" class="text-center">Drawing Image</th>
+                                            <th style="width: 150px;">Specification</th>
+                                            <th style="width: 150px;">Remarks</th>
+                                            <th style="width: 105px;" class="text-center">Tech Review</th>
+                                            @if (!IsViewMode)
+                                            {
+                                                <th style="width: 50px;" class="text-center">Action</th>
+                                            }
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var item in model.Items)
+                                        {
+                                            <tr>
+                                                <td class="text-center text-muted">
+                                                    @item.LineNo
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <div><span>@item.ItemCode</span> - @item.ItemName</div>
+                                                    }
+                                                    else
+                                                    {
+                                                        <SearchableSelect TValue="int"
+                                                                          Class="searchable-select-sm"
+                                                                          @bind-Value="item.ItemId"
+                                                                          OnChange="(val) => OnItemChanged(item, val)"
+                                                                          Options="@itemOptions"
+                                                                          Placeholder="-- Select Item --"
+                                                                          AllowClear="true" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@(string.IsNullOrEmpty(item.ProfileCode) ? "-" : $"{item.ProfileCode} - {item.ProfileName}")</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <SearchableSelect TValue="int?"
+                                                                          Class="searchable-select-sm"
+                                                                          @bind-Value="item.ProfileId"
+                                                                          OnChange="(val) => OnProfileChanged(item, val)"
+                                                                          Options="@profileOptions"
+                                                                          Placeholder="-- Profile Section --"
+                                                                          AllowClear="true" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@(string.IsNullOrEmpty(item.AlloyCode) ? "-" : item.AlloyCode)</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <SearchableSelect TValue="int?"
+                                                                          Class="searchable-select-sm"
+                                                                          @bind-Value="item.AlloyId"
+                                                                          OnChange="(val) => OnAlloyChanged(item, val)"
+                                                                          Options="@alloyOptions"
+                                                                          Placeholder="-- Alloy --"
+                                                                          AllowClear="true" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@(string.IsNullOrEmpty(item.TemperCode) ? "-" : item.TemperCode)</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <SearchableSelect TValue="int?"
+                                                                          Class="searchable-select-sm"
+                                                                          @bind-Value="item.TemperId"
+                                                                          OnChange="(val) => OnTemperChanged(item, val)"
+                                                                          Options="@temperOptions"
+                                                                          Placeholder="-- Temper --"
+                                                                          AllowClear="true" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@(string.IsNullOrEmpty(item.FinishCode) ? "-" : item.FinishCode)</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <SearchableSelect TValue="int?"
+                                                                          Class="searchable-select-sm"
+                                                                          @bind-Value="item.FinishMasterId"
+                                                                          OnChange="(val) => OnFinishChanged(item, val)"
+                                                                          Options="@finishOptions"
+                                                                          Placeholder="-- Finish --"
+                                                                          AllowClear="true" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@(item.RequiredLengthMm?.ToString("N0") ?? "-")</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="number" step="1" class="form-control form-control-sm text-end"
+                                                               @bind="item.RequiredLengthMm"
+                                                               @bind:after="() => { RecalculateLine(item); StateHasChanged(); }"
+                                                               placeholder="6000" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@item.OrderQuantity.ToString("N2")</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="number" step="1" class="form-control form-control-sm text-end"
+                                                               @bind="item.OrderQuantity"
+                                                               @bind:after="() => { RecalculateLine(item); StateHasChanged(); }" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@item.UomCode</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <SearchableSelect TValue="int"
+                                                                          Class="searchable-select-sm"
+                                                                          @bind-Value="item.UomId"
+                                                                          OnChange="(val) => OnUomChanged(item, val)"
+                                                                          Options="@uomOptions"
+                                                                          Placeholder="-- UOM --" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@(item.PieceCount?.ToString("N0") ?? "-")</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="number" step="1" min="1" class="form-control form-control-sm text-end"
+                                                               @bind="item.PieceCount"
+                                                               @bind:after="() => { RecalculateLine(item); StateHasChanged(); }"
+                                                               placeholder="Pcs" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@(item.TotalWeightKg?.ToString("N2") ?? "-")</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="number" step="0.01" class="form-control form-control-sm text-end"
+                                                               @bind="item.TotalWeightKg"
+                                                               placeholder="Kg" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@item.UnitPrice.ToString("N2")</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="number" step="0.01" class="form-control form-control-sm text-end"
+                                                               @bind="item.UnitPrice"
+                                                               @bind:after="() => { RecalculateLine(item); StateHasChanged(); }"
+                                                               placeholder="0.00" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@item.TaxPercent.ToString("N0")%</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="number" step="1" class="form-control form-control-sm text-end"
+                                                               @bind="item.TaxPercent"
+                                                               @bind:after="() => { RecalculateLine(item); StateHasChanged(); }"
+                                                               placeholder="18%" />
+                                                    }
+                                                </td>
+                                                <td class="text-end fw-semibold">
+                                                    @item.LineTotal.ToString("N2")
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@(string.IsNullOrEmpty(item.DrawingRevision) ? "-" : item.DrawingRevision)</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="text" class="form-control form-control-sm" @bind="item.DrawingRevision" placeholder="e.g. REV-B" />
+                                                    }
+                                                </td>
+                                                <td class="text-center">
+                                                    <div class="d-flex align-items-center justify-content-center gap-1">
+                                                        @if (!string.IsNullOrWhiteSpace(item.DrawingDocumentPath))
+                                                        {
+                                                            @if (IsPdfFile(item.DrawingDocumentPath))
+                                                            {
+                                                                <a href="@item.DrawingDocumentPath" target="_blank" class="btn btn-xs btn-outline-danger py-0 px-2" title="Open Drawing PDF">
+                                                                    <i class="bi bi-file-earmark-pdf me-1"></i>PDF
+                                                                </a>
+                                                            }
+                                                            else
+                                                            {
+                                                                <button type="button" class="btn p-0 border rounded overflow-hidden bg-light" style="width: 34px; height: 34px;" @onclick="() => OpenDrawingModal(item)" title="Click to preview drawing">
+                                                                    <img src="@item.DrawingDocumentPath" alt="Drawing" style="width: 100%; height: 100%; object-fit: cover;" />
+                                                                </button>
+                                                            }
+                                                        }
+                                                        else if (IsViewMode)
+                                                        {
+                                                            <span class="text-muted small">-</span>
+                                                        }
+
+                                                        @if (!IsViewMode)
+                                                        {
+                                                            var fileInputId = $"soDrawingFile_{item.LineNo}";
+                                                            <InputFile @key="@($"file_{item.LineNo}_{item.DrawingDocumentPath}")" id="@fileInputId" OnChange="e => OnDrawingFileSelected(e, item)" accept="image/png,image/jpeg,image/jpg,image/webp,image/svg+xml,.pdf" class="d-none" disabled="@(uploadingLineNo == item.LineNo)" />
+                                                            @if (uploadingLineNo == item.LineNo)
+                                                            {
+                                                                <span class="spinner-border spinner-border-sm text-primary" role="status"></span>
+                                                            }
+                                                            else
+                                                            {
+                                                                <label for="@fileInputId" class="btn btn-xs @(string.IsNullOrWhiteSpace(item.DrawingDocumentPath) ? "btn-outline-primary" : "btn-outline-secondary") mb-0 py-1 px-2" style="cursor: pointer; font-size: 0.72rem;" title="@(string.IsNullOrWhiteSpace(item.DrawingDocumentPath) ? "Upload Drawing Image (PNG, JPG, WEBP, SVG, PDF)" : "Replace Drawing Image")">
+                                                                    <i class="bi @(string.IsNullOrWhiteSpace(item.DrawingDocumentPath) ? "bi-cloud-arrow-up me-1" : "bi-arrow-repeat")"></i>@(string.IsNullOrWhiteSpace(item.DrawingDocumentPath) ? "Upload" : "")
+                                                                </label>
+                                                                @if (!string.IsNullOrWhiteSpace(item.DrawingDocumentPath))
+                                                                {
+                                                                    <button type="button" class="btn btn-xs btn-outline-danger py-1 px-1" style="font-size: 0.72rem;" @onclick="() => RemoveDrawingImage(item)" title="Remove Drawing Image">
+                                                                        <i class="bi bi-x-lg"></i>
+                                                                    </button>
+                                                                }
+                                                            }
+                                                        }
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span class="small text-muted">@item.CustomerSpecification</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="text" class="form-control form-control-sm" @bind="item.CustomerSpecification" placeholder="Spec / Drawing details" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span class="small text-muted">@(string.IsNullOrWhiteSpace(item.Remarks) ? "-" : item.Remarks)</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="text" class="form-control form-control-sm" @bind="item.Remarks" maxlength="500" placeholder="Line remarks..." />
+                                                    }
+                                                </td>
+                                                <td class="text-center">
+                                                    @if (item.Id > 0)
+                                                    {
+                                                        @if (item.TechnicalReviewId.HasValue)
+                                                        {
+                                                            <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none" @onclick="@(() => Navigation.NavigateTo($"/techreview/view/{item.TechnicalReviewId}"))">
+                                                                <span class="@GetReviewStatusBadgeClass(item.TechnicalReviewStatusCode)">@item.TechnicalReviewStatusCode</span>
+                                                            </button>
+                                                        }
+                                                        else
+                                                        {
+                                                            <button type="button" class="btn btn-xs btn-outline-primary" @onclick="@(() => Navigation.NavigateTo($"/techreview/add?orderItemId={item.Id}"))">
+                                                                <i class="bi bi-clipboard-plus"></i> Review
+                                                            </button>
+                                                        }
+                                                    }
+                                                    else
+                                                    {
+                                                        <span class="text-muted small">Pending Save</span>
+                                                    }
+                                                </td>
+                                                @if (!IsViewMode)
+                                                {
+                                                    <td class="text-center">
+                                                        <button type="button" class="btn btn-sm btn-link text-danger p-0" @onclick="() => RemoveItemLine(item)" title="Remove Line">
+                                                            <i class="bi bi-trash"></i>
+                                                        </button>
+                                                    </td>
+                                                }
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <div class="d-flex flex-wrap align-items-center justify-content-between p-3 mt-2 bg-light rounded border">
+                                <div class="d-flex align-items-center gap-3">
+                                    <span class="badge bg-primary px-3 py-2 fs-7 shadow-xs">
+                                        <i class="bi bi-calculator me-1"></i> Total Weight: <strong>@GetTotalOrderWeightKg().ToString("N2") Kg</strong>
+                                    </span>
+                                    <span class="badge bg-secondary-subtle text-secondary border px-2 py-2 fs-7">
+                                        Total Pieces: <strong>@model.Items.Where(i => !i.IsDelete).Sum(i => i.PieceCount ?? 0).ToString("N0")</strong>
+                                    </span>
+                                    <span class="badge bg-light text-dark border px-2 py-2 fs-7">
+                                        Total Lines: <strong>@model.Items.Count(i => !i.IsDelete)</strong>
+                                    </span>
+                                </div>
+                                <div class="d-flex align-items-center gap-4">
+                                    <div class="text-end">
+                                        <span class="text-muted small d-block">SubTotal</span>
+                                        <span class="fw-bold">@model.SubTotal.ToString("N2")</span>
+                                    </div>
+                                    <div class="text-end">
+                                        <span class="text-muted small d-block">Tax Amount</span>
+                                        <span class="fw-bold text-secondary">@model.TaxAmount.ToString("N2")</span>
+                                    </div>
+                                    <div class="text-end border-start ps-3">
+                                        <span class="text-muted small d-block text-uppercase fw-semibold">Grand Total</span>
+                                        <span class="fs-5 fw-bold text-primary">@model.GrandTotal.ToString("N2")</span>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <div class="erp-section-card mt-3">
+                    <FormSwitch @bind-Value="model.IsActive" Label="Active" Disabled="@IsViewMode" />
+                </div>
+
+                @if (Id > 0)
+                {
+                    <EntityRemarksPanel ModuleName="SalesOrder" EntityName="SalesOrder" EntityId="@Id" BranchId="@model.BranchId" PlantId="@model.PlantId" CurrentRemark="@model.Remarks" ReadOnly="@(IsViewMode || !CanEditPage)" />
+                }
+
+                <!-- Footer Bar -->
+                <div class="erp-form-footer">
+                    @if (IsViewMode)
+                    {
+                        @if (CanEditPage && model.CanEdit)
+                        {
+                            <FormButton Variant="save" OnClick="@(() => Navigation.NavigateTo($"/salesorder/edit/{Id}"))" IconClass="bi bi-pencil">
+                                Edit Order
+                            </FormButton>
+                        }
+                        <FormButton Variant="clear" OnClick="Back" IconClass="bi bi-x-circle">
+                            Close
+                        </FormButton>
+                    }
+                    else
+                    {
+                        <FormButton Variant="clear" OnClick="Back" IconClass="bi bi-x-circle" Disabled="@isSaving">
+                            Cancel
+                        </FormButton>
+                        <FormButton Variant="save" Type="submit" Loading="@isSaving" Disabled="@(IsEdit && !model.CanEdit)" IconClass="bi bi-check-circle">
+                            @(IsEdit ? "Update Order" : "Submit Order")
+                        </FormButton>
+                    }
+                </div>
+            </EditForm>
+        }
+
+        @if (showDrawingModal && !string.IsNullOrWhiteSpace(previewDrawingPath))
+        {
+            <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.65); z-index: 1060;" @onclick="CloseDrawingModal">
+                <div class="modal-dialog modal-dialog-centered modal-lg" @onclick:stopPropagation="true">
+                    <div class="modal-content shadow-lg border-0">
+                        <div class="modal-header py-2 px-3 bg-light border-bottom">
+                            <div class="d-flex align-items-center gap-2">
+                                <i class="bi bi-file-earmark-image text-primary fs-5"></i>
+                                <h6 class="modal-title fw-bold mb-0">@previewDrawingTitle</h6>
+                                @if (!string.IsNullOrWhiteSpace(previewDrawingRev))
+                                {
+                                    <span class="badge bg-secondary">@previewDrawingRev</span>
+                                }
+                            </div>
+                            <button type="button" class="btn-close" @onclick="CloseDrawingModal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body p-3 text-center bg-white" style="max-height: 75vh; overflow: auto;">
+                            <img src="@previewDrawingPath" alt="Order Drawing Preview" class="img-fluid rounded border shadow-sm" style="max-height: 65vh; object-fit: contain;" />
+                        </div>
+                        <div class="modal-footer py-2 px-3 bg-light border-top d-flex justify-content-between align-items-center">
+                            <a href="@previewDrawingPath" target="_blank" class="btn btn-outline-primary btn-sm">
+                                <i class="bi bi-box-arrow-up-right me-1"></i> Open Full Size
+                            </a>
+                            <button type="button" class="btn btn-secondary btn-sm" @onclick="CloseDrawingModal">Close</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    #region Route Parameters & Permissions
+    [Parameter] public int Id { get; set; }
+
+    protected override string PagePermissionKey => "/salesorder";
+
+    private bool IsEdit => Id > 0 && Navigation.Uri.Contains("/edit", StringComparison.OrdinalIgnoreCase);
+    private bool IsViewMode => Id > 0 && (Navigation.Uri.Contains("/view", StringComparison.OrdinalIgnoreCase) || Navigation.Uri.Contains("/details", StringComparison.OrdinalIgnoreCase));
+    private bool IsCreate => Id == 0;
+    #endregion
+
+    #region UI & Modal State
+    private bool isLoading = true;
+    private bool isSaving = false;
+    private bool notFound = false;
+    private string? errorMessage;
+    private int? uploadingLineNo;
+    private bool showDrawingModal = false;
+    private string? previewDrawingPath;
+    private string? previewDrawingTitle;
+    private string? previewDrawingRev;
+    #endregion
+
+    #region Form Model & Master Data Collections
+    private SalesOrderViewModel model = new();
+    private string minDateString = DateTime.Today.ToString("yyyy-MM-dd");
+    private List<BranchDto> branchList = new();
+    private List<PlantDto> plantList = new();
+    private List<CustomerDto> customerList = new();
+    private List<CustomerDeliveryAddressDto> customerAddresses = new();
+    private List<ItemMasterDto> itemList = new();
+    private List<ProfileMasterDto> profileList = new();
+    private List<AlloyDto> alloyList = new();
+    private List<TemperDto> temperList = new();
+    private List<FinishMasterDto> finishList = new();
+    private List<UomDto> uomList = new();
+    private List<StatusMasterDto> orderStatusList = new();
+    #endregion
+
+    #region Searchable Select Options
+    private List<SelectOption<int>> branchOptions = new();
+    private List<SelectOption<int>> plantOptions = new();
+    private List<SelectOption<int>> customerOptions = new();
+    private List<SelectOption<int>> addressOptions = new();
+    private List<SelectOption<int>> statusOptions = new();
+    private List<SelectOption<int>> itemOptions = new();
+    private List<SelectOption<int?>> profileOptions = new();
+    private List<SelectOption<int?>> alloyOptions = new();
+    private List<SelectOption<int?>> temperOptions = new();
+    private List<SelectOption<int?>> finishOptions = new();
+    private List<SelectOption<int>> uomOptions = new();
+    #endregion
+
+    #region Lifecycle Methods
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+
+        if (Id > 0)
+        {
+            await LoadOrderAsync();
+            if (!notFound)
+            {
+                await LoadDropdownsAsync();
+            }
+            isLoading = false;
+        }
+        else
+        {
+            branchList = ((await BranchService.GetAllBranchesAsync()) ?? new List<BranchDto>())
+                .Where(c => c.IsActive)
+                .ToList();
+
+            var defaultBranchId = CurrentBranchId > 0 ? CurrentBranchId : (branchList.FirstOrDefault()?.Id ?? 1);
+            model = new SalesOrderViewModel
+            {
+                BranchId = defaultBranchId,
+                OrderDate = DateTime.Today,
+                OrderNo = $"SO-{DateTime.Now:yyyyMMdd}-{new Random().Next(100, 999)}",
+                IsActive = true
+            };
+
+            await LoadDropdownsAsync();
+
+            model.PlantId = (CurrentPlantId.HasValue && CurrentPlantId.Value > 0 && plantList.Any(p => p.Id == CurrentPlantId.Value))
+                ? CurrentPlantId.Value
+                : (plantList.FirstOrDefault()?.Id ?? 1);
+
+            if (orderStatusList.Any() && model.StatusId <= 0)
+            {
+                model.StatusId = orderStatusList.FirstOrDefault(s => s.StatusCode.Equals("DRAFT", StringComparison.OrdinalIgnoreCase) || s.StatusCode.Equals("SO_NEW", StringComparison.OrdinalIgnoreCase))?.Id ?? orderStatusList.First().Id;
+            }
+            if (customerList.Any())
+            {
+                await OnCustomerSelectedAsync(customerList.First().Id);
+            }
+            AddNewItemLine();
+            isLoading = false;
+        }
+    }
+    #endregion
+
+    #region Master Data Loading
+    private async Task LoadDropdownsAsync()
+    {
+        try
+        {
+            var targetBranchId = model.BranchId > 0 ? model.BranchId : (CurrentBranchId > 0 ? CurrentBranchId : 0);
+            var branchTask = BranchService.GetAllBranchesAsync();
+            var plantTask = PlantService.GetAllPlantsAsync(targetBranchId);
+            var customerTask = CustomerService.GetAllAsync(targetBranchId);
+            var itemTask = ItemService.GetAllAsync(targetBranchId);
+            var profileTask = ProfileService.GetAllAsync(targetBranchId);
+            var alloyTask = AlloyService.GetAllAsync(targetBranchId);
+            var temperTask = TemperService.GetAllAsync(targetBranchId);
+            var finishTask = FinishService.GetAllAsync(targetBranchId);
+            var uomTask = UomService.GetAllAsync(targetBranchId);
+            var statusTask = StatusService.GetByGroupAsync("SALES_ORDER", targetBranchId);
+
+            await Task.WhenAll(branchTask, plantTask, customerTask, itemTask, profileTask, alloyTask, temperTask, finishTask, uomTask, statusTask);
+
+            branchList = ((await branchTask) ?? new List<BranchDto>())
+                .Where(c => c.IsActive)
+                .ToList();
+
+            plantList = ((await plantTask) ?? new List<PlantDto>())
+                .Where(p => p.IsActive)
+                .ToList();
+            if (!plantList.Any())
+            {
+                plantList = (await PlantService.GetAllPlantsAsync(0) ?? new List<PlantDto>())
+                    .Where(p => p.IsActive)
+                    .ToList();
+            }
+
+            customerList = ((await customerTask) ?? new List<CustomerDto>())
+                .Where(c => c.IsActive)
+                .ToList();
+            if (!customerList.Any())
+            {
+                customerList = (await CustomerService.GetAllAsync(0) ?? new List<CustomerDto>())
+                    .Where(c => c.IsActive)
+                    .ToList();
+            }
+
+            itemList = ((await itemTask) ?? new List<ItemMasterDto>())
+                .Where(i => i.IsActive)
+                .ToList();
+            if (!itemList.Any())
+            {
+                itemList = (await ItemService.GetAllAsync(0) ?? new List<ItemMasterDto>())
+                    .Where(i => i.IsActive)
+                    .ToList();
+            }
+
+            profileList = ((await profileTask) ?? new List<ProfileMasterDto>())
+                .Where(p => p.IsActive)
+                .ToList();
+            if (!profileList.Any())
+            {
+                profileList = (await ProfileService.GetAllAsync(0) ?? new List<ProfileMasterDto>())
+                    .Where(p => p.IsActive)
+                    .ToList();
+            }
+
+            alloyList = ((await alloyTask) ?? new List<AlloyDto>())
+                .Where(a => a.IsActive)
+                .ToList();
+            if (!alloyList.Any())
+            {
+                alloyList = (await AlloyService.GetAllAsync(0) ?? new List<AlloyDto>())
+                    .Where(a => a.IsActive)
+                    .ToList();
+            }
+
+            temperList = ((await temperTask) ?? new List<TemperDto>())
+                .Where(t => t.IsActive)
+                .ToList();
+            if (!temperList.Any())
+            {
+                temperList = (await TemperService.GetAllAsync(0) ?? new List<TemperDto>())
+                    .Where(t => t.IsActive)
+                    .ToList();
+            }
+
+            finishList = ((await finishTask) ?? new List<FinishMasterDto>())
+                .Where(f => f.IsActive)
+                .ToList();
+            if (!finishList.Any())
+            {
+                finishList = (await FinishService.GetAllAsync(0) ?? new List<FinishMasterDto>())
+                    .Where(f => f.IsActive)
+                    .ToList();
+            }
+
+            uomList = ((await uomTask) ?? new List<UomDto>())
+                .Where(u => u.IsActive)
+                .ToList();
+            if (!uomList.Any())
+            {
+                uomList = (await UomService.GetAllAsync(0) ?? new List<UomDto>())
+                    .Where(u => u.IsActive)
+                    .ToList();
+            }
+
+            orderStatusList = ((await statusTask) ?? new List<StatusMasterDto>())
+                .Where(s => s.IsActive)
+                .ToList();
+            if (!orderStatusList.Any())
+            {
+                orderStatusList = (await StatusService.GetByGroupAsync("SALES_ORDER", 0) ?? new List<StatusMasterDto>())
+                    .Where(s => s.IsActive)
+                    .ToList();
+            }
+            orderStatusList = orderStatusList
+                .GroupBy(s => s.StatusCode, StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.FirstOrDefault(s => s.BranchId == targetBranchId) ?? g.First())
+                .OrderBy(s => s.StatusName)
+                .ToList();
+
+            // Build Options for Searchable Select (displaying only Active items)
+            branchOptions = branchList.Where(c => c.IsActive).Select(c => new SelectOption<int>(c.Id, c.Name)).ToList();
+            plantOptions = plantList.Where(p => p.IsActive).Select(p => new SelectOption<int>(p.Id, $"{p.PlantName} ({p.PlantCode})")).ToList();
+            customerOptions = customerList.Where(c => c.IsActive).Select(c => new SelectOption<int>(c.Id, c.BusinessName, c.CustomerCode)).ToList();
+            statusOptions = orderStatusList.Where(s => s.IsActive).Select(s => new SelectOption<int>(s.Id, s.StatusName, s.StatusCode)).ToList();
+
+            itemOptions = itemList.Where(i => i.IsActive).Select(i => new SelectOption<int>(i.Id, i.ItemCode, i.ItemName)).ToList();
+            profileOptions = profileList.Where(p => p.IsActive).Select(p => new SelectOption<int?>(p.Id, p.ProfileCode, p.ProfileName)).ToList();
+            alloyOptions = alloyList.Where(a => a.IsActive).Select(a => new SelectOption<int?>(a.Id, a.AlloyCode, a.AlloyName)).ToList();
+            temperOptions = temperList.Where(t => t.IsActive).Select(t => new SelectOption<int?>(t.Id, t.TemperCode, t.TemperName)).ToList();
+            finishOptions = finishList.Where(f => f.IsActive).Select(f => new SelectOption<int?>(f.Id, f.FinishCode, f.FinishName)).ToList();
+            uomOptions = uomList.Where(u => u.IsActive).Select(u => new SelectOption<int>(u.Id, u.UomCode, u.UomName)).ToList();
+
+            if (orderStatusList.Any() && !orderStatusList.Any(s => s.Id == model.StatusId))
+            {
+                model.StatusId = orderStatusList.FirstOrDefault(s => s.StatusCode.Equals("DRAFT", StringComparison.OrdinalIgnoreCase) || s.StatusCode.Equals("SO_NEW", StringComparison.OrdinalIgnoreCase))?.Id ?? orderStatusList.First().Id;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading master data: {ex.Message}";
+        }
+    }
+    #endregion
+
+    #region Order Loading
+    private async Task LoadOrderAsync()
+    {
+        isLoading = true;
+        notFound = false;
+        errorMessage = null;
+
+        try
+        {
+            var dto = await SalesOrderService.GetByIdAsync(Id);
+            if (dto == null)
+            {
+                notFound = true;
+                return;
+            }
+
+            model = new SalesOrderViewModel
+            {
+                Id = dto.Id,
+                BranchId = dto.BranchId,
+                BranchName = dto.BranchName,
+                PlantId = dto.PlantId,
+                PlantCode = dto.PlantCode,
+                PlantName = dto.PlantName,
+                OrderNo = dto.OrderNo,
+                CustomerId = dto.CustomerId,
+                CustomerCode = dto.CustomerCode,
+                CustomerName = dto.CustomerName,
+                ShipToAddressId = dto.ShipToAddressId,
+                ShipToAddress = dto.ShipToAddress,
+                CustomerPONo = dto.CustomerPONo,
+                CustomerPODate = dto.CustomerPODate,
+                PaymentTerms = dto.PaymentTerms,
+                DeliveryTerms = dto.DeliveryTerms,
+                TolerancePercent = dto.TolerancePercent,
+                OrderDate = dto.OrderDate,
+                RequiredDeliveryDate = dto.RequiredDeliveryDate,
+                StatusId = dto.StatusId,
+                StatusCode = dto.StatusCode,
+                StatusName = dto.StatusName,
+                Remarks = dto.Remarks,
+                IsActive = dto.IsActive,
+                CanEdit = dto.CanEdit,
+                CanDelete = dto.CanDelete,
+                CanToggleActive = dto.CanToggleActive,
+                ActionLockReason = dto.ActionLockReason,
+                Items = dto.Items.Select(i => new SalesOrderItemViewModel
+                {
+                    Id = i.Id,
+                    SalesOrderId = i.SalesOrderId,
+                    LineNo = i.LineNo,
+                    ItemId = i.ItemId,
+                    ItemCode = i.ItemCode,
+                    ItemName = i.ItemName,
+                    ProfileId = i.ProfileId,
+                    ProfileCode = i.ProfileCode,
+                    ProfileName = i.ProfileDescription,
+                    AlloyId = i.AlloyId,
+                    AlloyCode = i.AlloyCode,
+                    TemperId = i.TemperId,
+                    TemperCode = i.TemperCode,
+                    FinishMasterId = i.FinishMasterId,
+                    FinishCode = i.FinishCode,
+                    RequiredLengthMm = i.RequiredLengthMm,
+                    OrderQuantity = i.OrderQuantity,
+                    UomId = i.UomId,
+                    UomCode = i.UomCode,
+                    CustomerSpecification = i.CustomerSpecification,
+                    Remarks = i.Remarks,
+                    StatusId = i.StatusId,
+                    StatusCode = i.StatusCode,
+                    StatusName = i.StatusName,
+                    DrawingRevision = i.DrawingRevision,
+                    DrawingDocumentPath = i.DrawingDocumentPath,
+                    PieceCount = i.PieceCount,
+                    TheoreticalWeightPerPieceKg = i.TheoreticalWeightPerPieceKg,
+                    TotalWeightKg = i.TotalWeightKg,
+                    UnitPrice = i.UnitPrice,
+                    TaxPercent = i.TaxPercent,
+                    TaxAmount = i.TaxAmount,
+                    LineTotal = i.LineTotal,
+                    IsActive = i.IsActive,
+                    TechnicalReviewId = i.TechnicalReviewId,
+                    TechnicalReviewNo = i.TechnicalReviewNo,
+                    TechnicalReviewStatusCode = i.TechnicalReviewStatusCode
+                }).ToList()
+            };
+
+            if (model.CustomerId > 0)
+            {
+                customerAddresses = await CustomerService.GetAddressesAsync(model.CustomerId) ?? new List<CustomerDeliveryAddressDto>();
+                customerAddresses = customerAddresses.Where(a => a.IsActive || a.Id == model.ShipToAddressId).ToList();
+                UpdateAddressOptions();
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading sales order: {ex.Message}";
+        }
+    }
+    #endregion
+
+    #region Selection & Change Handlers
+    private async Task OnCustomerSelectedAsync(int customerId)
+    {
+        model.CustomerId = customerId;
+        var cust = customerList.FirstOrDefault(c => c.Id == customerId);
+        if (cust != null)
+        {
+            model.CustomerCode = cust.CustomerCode;
+            model.CustomerName = cust.BusinessName;
+        }
+
+        if (customerId > 0)
+        {
+            customerAddresses = await CustomerService.GetAddressesAsync(customerId) ?? new List<CustomerDeliveryAddressDto>();
+            customerAddresses = customerAddresses.Where(a => a.IsActive).ToList();
+            UpdateAddressOptions();
+
+            var def = customerAddresses.FirstOrDefault(a => a.IsActive && a.IsDefault) ?? customerAddresses.FirstOrDefault(a => a.IsActive);
+            if (def != null)
+            {
+                model.ShipToAddressId = def.Id;
+                model.ShipToAddress = $"[{def.AddressType}] {def.Address}, {def.City} ({def.Pincode})";
+            }
+            else
+            {
+                model.ShipToAddressId = 0;
+                model.ShipToAddress = string.Empty;
+            }
+        }
+        else
+        {
+            customerAddresses.Clear();
+            addressOptions.Clear();
+            model.ShipToAddressId = 0;
+            model.ShipToAddress = string.Empty;
+        }
+        StateHasChanged();
+    }
+
+    private void UpdateAddressOptions()
+    {
+        addressOptions = customerAddresses
+            .Where(a => a.IsActive)
+            .Select(a => new SelectOption<int>(
+                a.Id,
+                $"[{a.AddressType}] {a.Address}, {a.City} ({a.Pincode})",
+                a.IsDefault ? "(Default)" : null
+            )).ToList();
+    }
+
+    private async Task OnBranchSelectedAsync(int branchId)
+    {
+        var previousStatusCode = orderStatusList.FirstOrDefault(s => s.Id == model.StatusId)?.StatusCode;
+        model.BranchId = branchId;
+        model.PlantId = 0;
+        model.CustomerId = 0;
+        model.ShipToAddressId = 0;
+        model.StatusId = 0;
+        customerAddresses.Clear();
+        addressOptions.Clear();
+
+        await LoadDropdownsAsync();
+
+        if (!string.IsNullOrWhiteSpace(previousStatusCode) && orderStatusList.Any())
+        {
+            var matchedStatus = orderStatusList.FirstOrDefault(s => s.StatusCode.Equals(previousStatusCode, StringComparison.OrdinalIgnoreCase));
+            if (matchedStatus != null)
+            {
+                model.StatusId = matchedStatus.Id;
+            }
+        }
+
+        if (customerList.Any())
+        {
+            await OnCustomerSelectedAsync(customerList.First().Id);
+        }
+
+        var firstProfile = profileList.FirstOrDefault();
+        var matchingItem = firstProfile != null ? itemList.FirstOrDefault(i => i.Id == firstProfile.ItemId) : itemList.FirstOrDefault();
+        foreach (var item in model.Items)
+        {
+            item.ProfileId = firstProfile?.Id;
+            item.ProfileCode = firstProfile?.ProfileCode;
+            item.ProfileName = firstProfile?.ProfileName;
+            item.ItemId = matchingItem?.Id ?? 0;
+            item.ItemCode = matchingItem?.ItemCode ?? string.Empty;
+            item.ItemName = matchingItem?.ItemName ?? string.Empty;
+            RecalculateLine(item);
+        }
+
+        StateHasChanged();
+    }
+
+    private void OnItemChanged(SalesOrderItemViewModel item, int itemId)
+    {
+        item.ItemId = itemId;
+        var foundItem = itemList.FirstOrDefault(i => i.Id == itemId);
+        if (foundItem != null)
+        {
+            item.ItemCode = foundItem.ItemCode;
+            item.ItemName = foundItem.ItemName;
+            if (foundItem.UomId > 0 && item.UomId <= 0)
+            {
+                item.UomId = foundItem.UomId;
+                var uom = uomList.FirstOrDefault(u => u.Id == foundItem.UomId);
+                if (uom != null) item.UomCode = uom.UomCode;
+            }
+
+            // Sync with profile if matching
+            var matchingProfile = profileList.FirstOrDefault(p => p.ItemId == itemId);
+            if (matchingProfile != null && (item.ProfileId == null || item.ProfileId == 0))
+            {
+                item.ProfileId = matchingProfile.Id;
+                item.ProfileCode = matchingProfile.ProfileCode;
+                item.ProfileName = matchingProfile.ProfileName;
+
+                if (matchingProfile.AlloyId > 0 && !item.AlloyId.HasValue)
+                {
+                    item.AlloyId = matchingProfile.AlloyId;
+                    var al = alloyList.FirstOrDefault(a => a.Id == matchingProfile.AlloyId);
+                    if (al != null) item.AlloyCode = al.AlloyCode;
+                }
+
+                if (matchingProfile.TemperId.HasValue && matchingProfile.TemperId.Value > 0 && !item.TemperId.HasValue)
+                {
+                    item.TemperId = matchingProfile.TemperId;
+                    var tm = temperList.FirstOrDefault(t => t.Id == matchingProfile.TemperId.Value);
+                    if (tm != null) item.TemperCode = tm.TemperCode;
+                }
+
+                if (matchingProfile.StandardLengthMm.HasValue && (!item.RequiredLengthMm.HasValue || item.RequiredLengthMm.Value == 0))
+                {
+                    item.RequiredLengthMm = matchingProfile.StandardLengthMm.Value;
+                }
+
+                if (!string.IsNullOrEmpty(matchingProfile.DrawingNumber) && string.IsNullOrEmpty(item.CustomerSpecification))
+                {
+                    item.CustomerSpecification = $"Drawing Ref: {matchingProfile.DrawingNumber}";
+                }
+            }
+        }
+        else
+        {
+            item.ItemCode = string.Empty;
+            item.ItemName = string.Empty;
+            item.ProfileId = null;
+            item.ProfileCode = null;
+            item.ProfileName = null;
+        }
+
+        RecalculateLine(item);
+        StateHasChanged();
+    }
+
+    private void OnProfileChanged(SalesOrderItemViewModel item, int? profileId)
+    {
+        item.ProfileId = profileId;
+        if (profileId.HasValue && profileId.Value > 0)
+        {
+            var foundProfile = profileList.FirstOrDefault(p => p.Id == profileId.Value);
+            if (foundProfile != null)
+            {
+                item.ProfileCode = foundProfile.ProfileCode;
+                item.ProfileName = foundProfile.ProfileName;
+
+                if (foundProfile.ItemId > 0)
+                {
+                    item.ItemId = foundProfile.ItemId;
+                    var itm = itemList.FirstOrDefault(i => i.Id == foundProfile.ItemId);
+                    if (itm != null)
+                    {
+                        item.ItemCode = itm.ItemCode;
+                        item.ItemName = itm.ItemName;
+                        if (itm.UomId > 0 && item.UomId <= 0)
+                        {
+                            item.UomId = itm.UomId;
+                            var uom = uomList.FirstOrDefault(u => u.Id == itm.UomId);
+                            if (uom != null) item.UomCode = uom.UomCode;
+                        }
+                    }
+                }
+                if (foundProfile.AlloyId > 0)
+                {
+                    item.AlloyId = foundProfile.AlloyId;
+                    var al = alloyList.FirstOrDefault(a => a.Id == foundProfile.AlloyId);
+                    if (al != null) item.AlloyCode = al.AlloyCode;
+                }
+                if (foundProfile.TemperId.HasValue && foundProfile.TemperId.Value > 0)
+                {
+                    item.TemperId = foundProfile.TemperId;
+                    var tm = temperList.FirstOrDefault(t => t.Id == foundProfile.TemperId.Value);
+                    if (tm != null) item.TemperCode = tm.TemperCode;
+                }
+                if (foundProfile.StandardLengthMm.HasValue && foundProfile.StandardLengthMm.Value > 0)
+                {
+                    item.RequiredLengthMm = foundProfile.StandardLengthMm.Value;
+                }
+                if (!string.IsNullOrEmpty(foundProfile.DrawingNumber))
+                {
+                    item.CustomerSpecification = $"Drawing Ref: {foundProfile.DrawingNumber}";
+                }
+            }
+        }
+        else
+        {
+            item.ProfileCode = null;
+            item.ProfileName = null;
+        }
+
+        RecalculateLine(item);
+        StateHasChanged();
+    }
+
+    private void OnAlloyChanged(SalesOrderItemViewModel item, int? alloyId)
+    {
+        item.AlloyId = alloyId;
+        var al = alloyList.FirstOrDefault(a => a.Id == alloyId);
+        item.AlloyCode = al?.AlloyCode;
+        RecalculateLine(item);
+        StateHasChanged();
+    }
+
+    private void OnTemperChanged(SalesOrderItemViewModel item, int? temperId)
+    {
+        item.TemperId = temperId;
+        var tm = temperList.FirstOrDefault(t => t.Id == temperId);
+        item.TemperCode = tm?.TemperCode;
+        StateHasChanged();
+    }
+
+    private void OnFinishChanged(SalesOrderItemViewModel item, int? finishId)
+    {
+        item.FinishMasterId = finishId;
+        var fn = finishList.FirstOrDefault(f => f.Id == finishId);
+        item.FinishCode = fn?.FinishCode;
+        StateHasChanged();
+    }
+
+    private void OnUomChanged(SalesOrderItemViewModel item, int uomId)
+    {
+        item.UomId = uomId;
+        var u = uomList.FirstOrDefault(u => u.Id == uomId);
+        item.UomCode = u?.UomCode ?? string.Empty;
+        RecalculateLine(item);
+        StateHasChanged();
+    }
+    #endregion
+
+    #region Line Item Operations & Pricing Calculations
+    private decimal GetEstimatedLineWeightKg(SalesOrderItemViewModel item)
+    {
+        if (item.TotalWeightKg.HasValue && item.TotalWeightKg.Value > 0)
+        {
+            return item.TotalWeightKg.Value;
+        }
+
+        if (item.ProfileId.HasValue && item.ProfileId.Value > 0)
+        {
+            var profile = profileList.FirstOrDefault(p => p.Id == item.ProfileId.Value);
+            if (profile != null && profile.NominalWeightPerMeterKg.HasValue && profile.NominalWeightPerMeterKg.Value > 0)
+            {
+                decimal lengthM = (item.RequiredLengthMm.HasValue && item.RequiredLengthMm.Value > 0)
+                    ? (item.RequiredLengthMm.Value / 1000m)
+                    : 1m;
+                return item.OrderQuantity * lengthM * profile.NominalWeightPerMeterKg.Value;
+            }
+        }
+        return 0m;
+    }
+
+    private decimal GetTotalOrderWeightKg()
+    {
+        return model.Items.Sum(i => GetEstimatedLineWeightKg(i));
+    }
+
+    private void AddNewItemLine()
+    {
+        var nextLine = model.Items.Any() ? model.Items.Max(i => i.LineNo) + 1 : 1;
+        var defaultUom = uomList.FirstOrDefault(u => u.UomCode.Equals("PCS", StringComparison.OrdinalIgnoreCase)) ?? uomList.FirstOrDefault();
+        var defaultAlloy = alloyList.FirstOrDefault();
+        var defaultTemper = temperList.FirstOrDefault(t => t.TemperCode.Equals("T6", StringComparison.OrdinalIgnoreCase)) ?? temperList.FirstOrDefault();
+        var defaultFinish = finishList.FirstOrDefault();
+
+        var firstProfile = profileList.FirstOrDefault();
+        var matchingItem = firstProfile != null ? itemList.FirstOrDefault(i => i.Id == firstProfile.ItemId) : itemList.FirstOrDefault();
+
+        var newItem = new SalesOrderItemViewModel
+        {
+            SalesOrderId = model.Id,
+            LineNo = nextLine,
+            ItemId = matchingItem?.Id ?? 0,
+            ItemCode = matchingItem?.ItemCode ?? string.Empty,
+            ItemName = matchingItem?.ItemName ?? string.Empty,
+            ProfileId = firstProfile?.Id,
+            ProfileCode = firstProfile?.ProfileCode,
+            ProfileName = firstProfile?.ProfileName,
+            AlloyId = (firstProfile != null && firstProfile.AlloyId > 0) ? firstProfile.AlloyId : defaultAlloy?.Id,
+            AlloyCode = (firstProfile != null && !string.IsNullOrEmpty(firstProfile.AlloyCode)) ? firstProfile.AlloyCode : defaultAlloy?.AlloyCode,
+            TemperId = (firstProfile != null && firstProfile.TemperId.HasValue && firstProfile.TemperId.Value > 0) ? firstProfile.TemperId : defaultTemper?.Id,
+            TemperCode = (firstProfile != null && !string.IsNullOrEmpty(firstProfile.TemperCode)) ? firstProfile.TemperCode : defaultTemper?.TemperCode,
+            FinishMasterId = defaultFinish?.Id,
+            FinishCode = defaultFinish?.FinishCode,
+            RequiredLengthMm = (firstProfile?.StandardLengthMm ?? 6000m),
+            OrderQuantity = 100m,
+            PieceCount = 100,
+            UomId = defaultUom?.Id ?? 0,
+            UomCode = defaultUom?.UomCode ?? string.Empty,
+            DrawingRevision = "REV-A",
+            CustomerSpecification = firstProfile != null && !string.IsNullOrEmpty(firstProfile.DrawingNumber) ? $"Drawing Ref: {firstProfile.DrawingNumber}" : string.Empty,
+            UnitPrice = 250m,
+            TaxPercent = 18m,
+            IsActive = true
+        };
+
+        RecalculateLine(newItem);
+        model.Items.Add(newItem);
+    }
+
+    private void RemoveItemLine(SalesOrderItemViewModel item)
+    {
+        model.Items.Remove(item);
+        int line = 1;
+        foreach (var i in model.Items)
+        {
+            i.LineNo = line++;
+        }
+    }
+
+    private void RecalculateLine(SalesOrderItemViewModel item)
+    {
+        var uom = uomList.FirstOrDefault(u => u.Id == item.UomId);
+        bool isPcs = uom != null && uom.UomCode.Equals("PCS", StringComparison.OrdinalIgnoreCase);
+        if (isPcs && item.OrderQuantity > 0 && (!item.PieceCount.HasValue || item.PieceCount.Value <= 0))
+        {
+            item.PieceCount = (int)Math.Round(item.OrderQuantity);
+        }
+
+        if (item.ProfileId.HasValue && item.ProfileId.Value > 0 && item.RequiredLengthMm.HasValue && item.RequiredLengthMm.Value > 0)
+        {
+            var profile = profileList.FirstOrDefault(p => p.Id == item.ProfileId.Value);
+            if (profile != null && profile.NominalWeightPerMeterKg.HasValue && profile.NominalWeightPerMeterKg.Value > 0)
+            {
+                var lengthM = item.RequiredLengthMm.Value / 1000m;
+                var weightPerPiece = lengthM * profile.NominalWeightPerMeterKg.Value;
+                item.TheoreticalWeightPerPieceKg = Math.Round(weightPerPiece, 3);
+
+                int pieces = item.PieceCount ?? (int)Math.Max(1, Math.Round(item.OrderQuantity));
+                item.TotalWeightKg = Math.Round(weightPerPiece * pieces, 2);
+            }
+            else
+            {
+                item.TheoreticalWeightPerPieceKg = null;
+                item.TotalWeightKg = null;
+            }
+        }
+        else
+        {
+            item.TheoreticalWeightPerPieceKg = null;
+            item.TotalWeightKg = null;
+        }
+
+        var taxable = Math.Max(0, item.OrderQuantity * item.UnitPrice);
+        item.TaxAmount = Math.Round(taxable * (item.TaxPercent / 100m), 2);
+        item.LineTotal = Math.Round(taxable + item.TaxAmount, 2);
+
+        CalculateOrderTotals();
+    }
+
+    private void CalculateOrderTotals()
+    {
+        var activeItems = model.Items.Where(i => !i.IsDelete).ToList();
+        var subTotal = 0m;
+        var taxAmount = 0m;
+        var grandTotal = 0m;
+
+        foreach (var item in activeItems)
+        {
+            var taxable = Math.Max(0, item.OrderQuantity * item.UnitPrice);
+            subTotal += taxable;
+            taxAmount += item.TaxAmount;
+            grandTotal += item.LineTotal;
+        }
+
+        model.SubTotal = Math.Round(subTotal, 2);
+        model.TaxAmount = Math.Round(taxAmount, 2);
+        model.GrandTotal = Math.Round(grandTotal, 2);
+    }
+    #endregion
+
+    #region Form Submission & Actions
+    private async Task SaveAsync()
+    {
+        if (IsViewMode) return;
+
+        CalculateOrderTotals();
+        isSaving = true;
+        errorMessage = null;
+
+        try
+        {
+            if (!model.Items.Any())
+            {
+                errorMessage = "Sales order must contain at least one order line.";
+                isSaving = false;
+                return;
+            }
+
+            foreach (var item in model.Items)
+            {
+                if (item.ItemId <= 0)
+                {
+                    errorMessage = $"Item is required on line {item.LineNo}.";
+                    isSaving = false;
+                    return;
+                }
+                if (item.OrderQuantity <= 0)
+                {
+                    errorMessage = $"Order quantity must be greater than zero on line {item.LineNo}.";
+                    isSaving = false;
+                    return;
+                }
+                if (item.UomId <= 0)
+                {
+                    errorMessage = $"UOM is required on line {item.LineNo}.";
+                    isSaving = false;
+                    return;
+                }
+            }
+
+            if (IsEdit)
+            {
+                var updateDto = new UpdateSalesOrderDto
+                {
+                    Id = model.Id,
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    OrderNo = model.OrderNo,
+                    CustomerId = model.CustomerId,
+                    ShipToAddressId = model.ShipToAddressId,
+                    CustomerPONo = model.CustomerPONo,
+                    CustomerPODate = model.CustomerPODate,
+                    PaymentTerms = model.PaymentTerms,
+                    DeliveryTerms = model.DeliveryTerms,
+                    TolerancePercent = model.TolerancePercent,
+                    SubTotal = model.SubTotal,
+                    TaxAmount = model.TaxAmount,
+                    GrandTotal = model.GrandTotal,
+                    OrderDate = model.OrderDate,
+                    RequiredDeliveryDate = model.RequiredDeliveryDate,
+                    StatusId = model.StatusId,
+                    Remarks = model.Remarks,
+                    IsActive = model.IsActive,
+                    UpdatedBy = CurrentUserId > 0 ? CurrentUserId : (UserSessionState.UserId > 0 ? UserSessionState.UserId : 1),
+                    Items = model.Items.Select(i => new UpdateSalesOrderItemDto
+                    {
+                        Id = i.Id,
+                        LineNo = i.LineNo,
+                        ItemId = i.ItemId,
+                        ProfileId = i.ProfileId,
+                        AlloyId = i.AlloyId,
+                        TemperId = i.TemperId,
+                        FinishMasterId = i.FinishMasterId,
+                        RequiredLengthMm = i.RequiredLengthMm,
+                        OrderQuantity = i.OrderQuantity,
+                        UomId = i.UomId,
+                        CustomerSpecification = i.CustomerSpecification,
+                        Remarks = i.Remarks,
+                        StatusId = i.StatusId,
+                        DrawingRevision = i.DrawingRevision,
+                        DrawingDocumentPath = i.DrawingDocumentPath,
+                        PieceCount = i.PieceCount,
+                        TheoreticalWeightPerPieceKg = i.TheoreticalWeightPerPieceKg,
+                        TotalWeightKg = i.TotalWeightKg,
+                        UnitPrice = i.UnitPrice,
+                        TaxPercent = i.TaxPercent,
+                        TaxAmount = i.TaxAmount,
+                        LineTotal = i.LineTotal,
+                        IsActive = i.IsActive,
+                        IsDelete = false
+                    }).ToList()
+                };
+
+                var success = await SalesOrderService.UpdateAsync(updateDto);
+                if (!success)
+                {
+                    errorMessage = "Failed to update sales order. Check unique order number or input values.";
+                    isSaving = false;
+                    return;
+                }
+
+                Navigation.NavigateTo("/salesorder");
+            }
+            else
+            {
+                var createDto = new CreateSalesOrderDto
+                {
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    OrderNo = model.OrderNo,
+                    CustomerId = model.CustomerId,
+                    ShipToAddressId = model.ShipToAddressId,
+                    CustomerPONo = model.CustomerPONo,
+                    CustomerPODate = model.CustomerPODate,
+                    PaymentTerms = model.PaymentTerms,
+                    DeliveryTerms = model.DeliveryTerms,
+                    TolerancePercent = model.TolerancePercent,
+                    SubTotal = model.SubTotal,
+                    TaxAmount = model.TaxAmount,
+                    GrandTotal = model.GrandTotal,
+                    OrderDate = model.OrderDate,
+                    RequiredDeliveryDate = model.RequiredDeliveryDate,
+                    StatusId = model.StatusId,
+                    Remarks = model.Remarks,
+                    IsActive = model.IsActive,
+                    CreatedBy = CurrentUserId > 0 ? CurrentUserId : (UserSessionState.UserId > 0 ? UserSessionState.UserId : 1),
+                    Items = model.Items.Select(i => new CreateSalesOrderItemDto
+                    {
+                        LineNo = i.LineNo,
+                        ItemId = i.ItemId,
+                        ProfileId = i.ProfileId,
+                        AlloyId = i.AlloyId,
+                        TemperId = i.TemperId,
+                        FinishMasterId = i.FinishMasterId,
+                        RequiredLengthMm = i.RequiredLengthMm,
+                        OrderQuantity = i.OrderQuantity,
+                        UomId = i.UomId,
+                        CustomerSpecification = i.CustomerSpecification,
+                        Remarks = i.Remarks,
+                        StatusId = i.StatusId,
+                        DrawingRevision = i.DrawingRevision,
+                        DrawingDocumentPath = i.DrawingDocumentPath,
+                        PieceCount = i.PieceCount,
+                        TheoreticalWeightPerPieceKg = i.TheoreticalWeightPerPieceKg,
+                        TotalWeightKg = i.TotalWeightKg,
+                        UnitPrice = i.UnitPrice,
+                        TaxPercent = i.TaxPercent,
+                        TaxAmount = i.TaxAmount,
+                        LineTotal = i.LineTotal,
+                        IsActive = i.IsActive
+                    }).ToList()
+                };
+
+                var newId = await SalesOrderService.CreateAsync(createDto);
+                if (newId <= 0)
+                {
+                    errorMessage = "Failed to create sales order. Verify that order number is unique.";
+                    isSaving = false;
+                    return;
+                }
+
+                Navigation.NavigateTo("/salesorder");
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"An unexpected error occurred: {ex.Message}";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+    #endregion
+
+    #region Navigation & Helpers
+    private void Back() => Navigation.NavigateTo("/salesorder");
+
+    private static bool IsPdfFile(string? path)
+        => !string.IsNullOrWhiteSpace(path) && path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
+    #endregion
+
+    #region File Upload & Drawing Handlers
+    private void OpenDrawingModal(SalesOrderItemViewModel item)
+    {
+        if (string.IsNullOrWhiteSpace(item.DrawingDocumentPath)) return;
+        previewDrawingPath = item.DrawingDocumentPath;
+        previewDrawingTitle = $"Line #{item.LineNo} Drawing" + (!string.IsNullOrWhiteSpace(item.ItemCode) ? $" ({item.ItemCode})" : string.Empty);
+        previewDrawingRev = item.DrawingRevision;
+        showDrawingModal = true;
+    }
+
+    private void CloseDrawingModal()
+    {
+        showDrawingModal = false;
+        previewDrawingPath = null;
+    }
+
+    private async Task OnDrawingFileSelected(InputFileChangeEventArgs e, SalesOrderItemViewModel item)
+    {
+        var file = e.File;
+        if (file == null) return;
+
+        try
+        {
+            uploadingLineNo = item.LineNo;
+            errorMessage = null;
+
+            var allowedExtensions = new[] { ".png", ".jpg", ".jpeg", ".webp", ".svg", ".pdf" };
+            var result = await FileUploadHelper.UploadFileAsync(file, "salesorder", allowedExtensions, 5 * 1024 * 1024);
+            if (result.IsSuccess)
+            {
+                item.DrawingDocumentPath = result.Data;
+            }
+            else
+            {
+                errorMessage = $"Line {item.LineNo}: {result.Message}";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Line {item.LineNo}: Failed to upload drawing file - {ex.Message}";
+        }
+        finally
+        {
+            uploadingLineNo = null;
+        }
+    }
+
+    private void RemoveDrawingImage(SalesOrderItemViewModel item)
+    {
+        if (!string.IsNullOrWhiteSpace(item.DrawingDocumentPath))
+        {
+            FileUploadHelper.DeleteFile(item.DrawingDocumentPath);
+        }
+        item.DrawingDocumentPath = null;
+        errorMessage = null;
+    }
+    #endregion
+
+    #region Badge Formatters
+    private string GetReviewStatusBadgeClass(string? code)
+    {
+        return code?.ToUpper() switch
+        {
+            "TR_PASS" => "badge bg-success-subtle text-success border border-success-subtle",
+            "TR_CONDITIONAL" => "badge bg-warning-subtle text-warning border border-warning-subtle",
+            "TR_FAIL" => "badge bg-danger-subtle text-danger border border-danger-subtle",
+            _ => "badge bg-secondary-subtle text-secondary border border-secondary-subtle"
+        };
+    }
+    #endregion
+}
+
+<style>
+    .sales-items-table {
+        min-width: 1800px !important;
+        table-layout: fixed !important;
+    }
+    .sales-items-table thead th {
+        white-space: nowrap !important;
+        font-size: 0.75rem !important;
+        font-weight: 700 !important;
+        letter-spacing: 0.03em !important;
+        text-transform: uppercase !important;
+        background-color: #f8fafc !important;
+        color: #475569 !important;
+        padding: 8px 10px !important;
+        vertical-align: middle !important;
+    }
+    .sales-items-table tbody td {
+        padding: 5px 6px !important;
+        vertical-align: middle !important;
+        background-color: #ffffff !important;
+        position: relative !important;
+    }
+    .sales-items-table .searchable-select-trigger {
+        height: 33px !important;
+        min-height: 33px !important;
+        padding: 3px 6px !important;
+        font-size: 0.8125rem !important;
+        border-radius: 4px !important;
+        border: 1px solid #cbd5e1 !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        overflow: hidden !important;
+    }
+    .sales-items-table .searchable-select-content {
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        flex: 1 1 auto !important;
+        min-width: 0 !important;
+    }
+    .sales-items-table .searchable-select-text {
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        white-space: nowrap !important;
+        display: inline-block !important;
+        max-width: 100% !important;
+        font-size: 0.8125rem !important;
+        font-weight: 500 !important;
+    }
+    .sales-items-table .searchable-select-subtext {
+        font-size: 0.72rem !important;
+        color: #64748b !important;
+        margin-left: 4px !important;
+    }
+    .sales-items-table .searchable-select-placeholder {
+        font-size: 0.8125rem !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+    }
+    .sales-items-table .searchable-select-chevron {
+        font-size: 10px !important;
+        color: #94a3b8 !important;
+        flex-shrink: 0 !important;
+    }
+    .sales-items-table .searchable-select-clear {
+        font-size: 11px !important;
+        padding: 0 2px !important;
+        flex-shrink: 0 !important;
+    }
+    .sales-items-table .searchable-select-dropdown {
+        min-width: 250px !important;
+        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.2), 0 8px 10px -6px rgba(0, 0, 0, 0.1) !important;
+    }
+    .sales-items-table input.form-control-sm {
+        font-size: 0.8125rem !important;
+        height: 33px !important;
+        border-radius: 4px !important;
+        border: 1px solid #cbd5e1 !important;
+        box-shadow: none !important;
+    }
+    .sales-items-table tr:hover td {
+        background-color: #f8fafc !important;
+    }
+    .table-container-card {
+        min-height: 420px !important;
+        padding-bottom: 120px !important;
+    }
+</style>

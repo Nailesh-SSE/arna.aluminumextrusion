@@ -1,0 +1,554 @@
+@page "/diemaster/add"
+@page "/diemaster/edit/{Id:int}"
+@page "/diemaster/view/{Id:int}"
+@page "/dies/add"
+@page "/dies/edit/{Id:int}"
+@page "/dies/view/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IDieMasterService DieService
+@inject IBranchService BranchService
+@inject IPlantService PlantService
+@inject IProfileMasterService ProfileService
+@inject IStatusMasterService StatusService
+@inject IWarehouseLocationService LocationService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Share.Enums
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>@(IsViewMode ? "View Die" : (IsEdit ? "Edit Die" : "Add Die")) - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (IsCreate && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/diemaster" ButtonText="Back to Dies" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-disc"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">
+                        @(IsViewMode ? $"View Extrusion Die: {model.DieCode}" : (IsEdit ? $"Edit Extrusion Die: {model.DieCode}" : "Register New Extrusion Die"))
+                    </h3>
+                    <p class="erp-header-subtitle">
+                        @(IsViewMode ? "Read-only tooling parameters, plant assignment, and status." : (IsEdit ? "Update die configuration, status, and plant assignment." : "Register an extrusion die associated with a specific profile section and plant."))
+                    </p>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                @if (IsViewMode && CanEditPage)
+                {
+                    <button type="button" class="btn-modern-primary" @onclick="@(() => Navigation.NavigateTo($"/diemaster/edit/{Id}"))">
+                        <i class="bi bi-pencil"></i> Edit Die
+                    </button>
+                }
+                <button type="button" class="btn-erp-back" @onclick="Back">
+                    <i class="bi bi-arrow-left"></i> Back to List
+                </button>
+            </div>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading die details...</span>
+                </div>
+            </div>
+        }
+        else if (notFound)
+        {
+            <div class="p-4 text-center flex-grow-1">
+                <div class="alert alert-warning d-inline-block shadow-sm">
+                    <h5 class="fw-bold">Die Not Found</h5>
+                    <p class="mb-3">The requested extrusion die could not be found.</p>
+                    <button type="button" class="btn-modern-primary" @onclick="Back">Back to Dies</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                    <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+                </div>
+            }
+
+            <EditForm Model="@model" OnValidSubmit="SaveAsync" autocomplete="off" class="erp-form-flex-container">
+                <DataAnnotationsValidator />
+
+                <div class="erp-form-scrollable-body">
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-info-circle text-dark"></i>
+                                <span>Tooling & Profile Association</span>
+                            </div>
+                            @if (IsViewMode)
+                            {
+                                <span class="badge bg-secondary-subtle text-secondary border">Read-Only Mode</span>
+                            }
+                        </div>
+
+                        <div class="row g-3">
+                            @if (ShouldDisplayBranchField)
+                            {
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label">Branch <span class="text-danger">*</span></label>
+                                    @if (IsViewMode)
+                                    {
+                                        <input type="text" class="form-control bg-light" value="@model.BranchName" disabled />
+                                    }
+                                    else
+                                    {
+                                        <SearchableSelect TValue="int"
+                                                          Value="model.BranchId"
+                                                          ValueChanged="OnBranchChanged"
+                                                          For="@(() => model.BranchId)"
+                                                          Options="@(branchList.Select(c => new SelectOption<int>(c.Id, c.BranchName)))"
+                                                          Placeholder="-- Select Branch --" />
+                                        <div class="text-danger small mt-1">
+                                            <ValidationMessage For="@(() => model.BranchId)" />
+                                        </div>
+                                    }
+                                </div>
+                            }
+
+                            @if (ShouldDisplayPlantField)
+                            {
+                                <div class="col-12 @(ShouldDisplayBranchField ? "col-md-6" : "col-md-12")">
+                                    <label class="form-label">Plant <span class="text-danger">*</span></label>
+                                    @if (IsViewMode)
+                                    {
+                                        <input type="text" class="form-control bg-light" value="@model.PlantName" disabled />
+                                    }
+                                    else
+                                    {
+                                        <SearchableSelect TValue="int"
+                                                          Value="model.PlantId"
+                                                          ValueChanged="OnPlantChanged"
+                                                          For="@(() => model.PlantId)"
+                                                          Options="@(filteredPlantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))"
+                                                          Placeholder="-- Select Plant --" />
+                                        <div class="text-danger small mt-1">
+                                            <ValidationMessage For="@(() => model.PlantId)" />
+                                        </div>
+                                    }
+                                </div>
+                            }
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Profile <span class="text-danger">*</span></label>
+                                @if (IsViewMode)
+                                {
+                                    <input type="text" class="form-control bg-light" value="@($"{model.ProfileCode} - {model.ProfileName}")" disabled />
+                                }
+                                else
+                                {
+                                    <SearchableSelect TValue="int"
+                                                      Value="model.ProfileId"
+                                                      ValueChanged="@((int val) => model.ProfileId = val)"
+                                                      For="@(() => model.ProfileId)"
+                                                      Options="@(filteredProfileList.Select(p => new SelectOption<int>(p.Id, $"{p.ProfileCode} - {p.ProfileName}")))"
+                                                      Placeholder="-- Select Profile --" />
+                                    <div class="text-danger small mt-1">
+                                        <ValidationMessage For="@(() => model.ProfileId)" />
+                                    </div>
+                                }
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <FormInput Label="Die Code" Required="true" FilterMode="InputFilterMode.Code" AutoUpperCase="true" MaxLength="50" Placeholder="e.g. DIE-6063-ARCH-01" @bind-Value="model.DieCode" For="@(() => model.DieCode)" Disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <FormInput Label="Die Name" Required="true" FilterMode="InputFilterMode.AlphaNumericWithSpaces" MaxLength="150" Placeholder="e.g. 2-Cavity Glazing Bead Extrusion Die" @bind-Value="model.DieName" For="@(() => model.DieName)" Disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-12 col-md-3">
+                                <FormInput Label="Die Type" FilterMode="InputFilterMode.AlphaNumericWithSpaces" MaxLength="50" Placeholder="e.g. Porous, Solid, Semi-Hollow" @bind-Value="model.DieType" For="@(() => model.DieType)" Disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-12 col-md-3">
+                                <label class="form-label">Cavity Count <span class="text-danger">*</span></label>
+                                <InputNumber class="form-control"
+                                             @bind-Value="model.CavityCount"
+                                             min="1"
+                                             max="100"
+                                             disabled="@IsViewMode" />
+                                <div class="text-danger small mt-1">
+                                    <ValidationMessage For="@(() => model.CavityCount)" />
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Die Status <span class="text-danger">*</span></label>
+                                @if (IsViewMode)
+                                {
+                                    <input type="text" class="form-control bg-light" value="@model.StatusName" disabled />
+                                }
+                                else
+                                {
+                                    <SearchableSelect TValue="int"
+                                                      Value="model.StatusId"
+                                                      ValueChanged="@((int val) => model.StatusId = val)"
+                                                      For="@(() => model.StatusId)"
+                                                      Options="@(statusList.Select(s => new SelectOption<int>(s.Id, s.StatusName)))"
+                                                      Placeholder="-- Select Status --" />
+                                    <div class="text-danger small mt-1">
+                                        <ValidationMessage For="@(() => model.StatusId)" />
+                                    </div>
+                                }
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Storage Location (Optional)</label>
+                                @if (IsViewMode)
+                                {
+                                    <input type="text" class="form-control bg-light" value="@(string.IsNullOrWhiteSpace(model.LocationName) ? "None" : model.LocationName)" disabled />
+                                }
+                                else
+                                {
+                                    <SearchableSelect TValue="int?"
+                                                      Value="model.LocationId"
+                                                      ValueChanged="@((int? val) => model.LocationId = val)"
+                                                      For="@(() => model.LocationId)"
+                                                      Options="@(filteredLocationList.Select(loc => new SelectOption<int?>(loc.Id, $"{loc.LocationCode} - {loc.LocationName}")))"
+                                                      Placeholder="-- None / In Production --"
+                                                      AllowClear="true" />
+                                    <div class="form-text small text-muted">Die storage rack/bin within the selected plant.</div>
+                                }
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Custom Die Specification</label>
+                                <div class="pt-2">
+                                    <FormSwitch @bind-Value="model.IsCustomDie" Label="Custom tooling developed for customer" Disabled="@IsViewMode" />
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Active Status</label>
+                                <div class="pt-2">
+                                    <FormSwitch @bind-Value="model.IsActive" Label="Active (available for production jobs)" Disabled="@IsViewMode" />
+                                </div>
+                            </div>
+
+                            @if (IsBrokenStatusSelected || !string.IsNullOrWhiteSpace(model.BreakdownReason))
+                            {
+                                <div class="col-12">
+                                    <div class="alert alert-danger d-flex align-items-start gap-2 mb-2 p-2">
+                                        <i class="bi bi-exclamation-octagon-fill fs-5 mt-1 text-danger"></i>
+                                        <div>
+                                            <strong>Broken Die — Auto-Queued for Toolroom Repair</strong>
+                                            <p class="mb-0 small">Saving with BROKEN status will deactivate this die and automatically create a REPAIR entry in Die Preparation.</p>
+                                        </div>
+                                    </div>
+                                    <label class="form-label fw-semibold text-danger">Breakdown Reason</label>
+                                    <InputTextArea class="form-control border-danger" rows="2" @bind-Value="model.BreakdownReason" disabled="@IsViewMode" placeholder="Describe how/why the die broke during extrusion..." />
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </div>
+
+                <div class="erp-form-footer">
+                    <FormButton Variant="clear" OnClick="Back" IconClass="bi bi-x-circle" Disabled="@isSubmitting">
+                        @(IsViewMode ? "Close" : "Cancel")
+                    </FormButton>
+                    @if (!IsViewMode)
+                    {
+                        <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check-circle">
+                            @(IsEdit ? "Update Die" : "Save Die")
+                        </FormButton>
+                    }
+                </div>
+            </EditForm>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private bool IsViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
+    private bool IsEdit => Id > 0 && !IsViewMode;
+    private bool IsCreate => Id == 0;
+
+    private DieMasterViewModel model = new();
+    private List<BranchDto> branchList = new();
+    private List<PlantDto> plantList = new();
+    private List<PlantDto> filteredPlantList = new();
+    private List<ProfileMasterDto> profileList = new();
+    private List<ProfileMasterDto> filteredProfileList = new();
+    private List<StatusMasterDto> allStatusList = new();
+    private List<StatusMasterDto> statusList = new();
+    private List<WarehouseLocationDto> locationList = new();
+    private List<WarehouseLocationDto> filteredLocationList = new();
+
+    private bool isLoading = true;
+    private bool notFound = false;
+    private bool isSubmitting = false;
+    private string? errorMessage;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadDropdownsAsync();
+
+        if (Id > 0)
+        {
+            await LoadItemAsync();
+        }
+        else
+        {
+            var defaultCompId = UserSessionState.BranchId > 0 ? UserSessionState.BranchId : (branchList.FirstOrDefault()?.Id ?? 1);
+            var defaultPlantId = (!ShouldDisplayPlantField && UserSessionState.PlantId.HasValue && UserSessionState.PlantId.Value > 0)
+                ? UserSessionState.PlantId.Value
+                : (plantList.FirstOrDefault(p => p.BranchId == defaultCompId)?.Id ?? 0);
+
+            model = new DieMasterViewModel
+            {
+                BranchId = defaultCompId,
+                PlantId = defaultPlantId,
+                CavityCount = 1,
+                IsActive = true
+            };
+            FilterDropdowns();
+            model.StatusId = statusList.FirstOrDefault()?.Id ?? 0;
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadDropdownsAsync()
+    {
+        try
+        {
+            var branchTask = ShouldDisplayBranchField
+                ? BranchService.GetAllBranchesAsync()
+                : Task.FromResult(new List<BranchDto>());
+
+            var plantTask = (!ShouldDisplayBranchField && UserSessionState.UserPlants != null && UserSessionState.UserPlants.Any())
+                ? Task.FromResult(UserSessionState.UserPlants)
+                : PlantService.GetAllPlantsAsync();
+
+            var profileTask = ProfileService.GetAllAsync();
+            var statusTask = StatusService.GetAllAsync();
+            var locationTask = LocationService.GetAllAsync();
+
+            await Task.WhenAll(branchTask, plantTask, profileTask, statusTask, locationTask);
+
+            branchList = (await branchTask) ?? new List<BranchDto>();
+            plantList = (await plantTask) ?? new List<PlantDto>();
+            profileList = (await profileTask) ?? new List<ProfileMasterDto>();
+            var allStatuses = (await statusTask) ?? new List<StatusMasterDto>();
+            allStatusList = allStatuses
+                .Where(s => s.IsActive && (s.StatusGroup.Equals(StatusGroup.DIE.ToString(), StringComparison.OrdinalIgnoreCase) || s.StatusGroup.Equals("TOOLING", StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+            if (!allStatusList.Any()) allStatusList = allStatuses.Where(s => s.IsActive).ToList(); // fallback if group not named DIE
+            statusList = allStatusList
+                .GroupBy(s => s.StatusCode, StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.First())
+                .OrderBy(s => s.StatusName)
+                .ToList();
+            locationList = (await locationTask) ?? new List<WarehouseLocationDto>();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading lookups: {ex.Message}";
+        }
+    }
+
+    private void FilterDropdowns()
+    {
+        filteredPlantList = plantList.Where(p => p.BranchId == model.BranchId).ToList();
+        if (UserSessionState.AllowedPlantIds.Any() && !UserSessionState.IsGlobal && !UserSessionState.IsBranchSuperAdmin)
+        {
+            filteredPlantList = filteredPlantList.Where(p => UserSessionState.AllowedPlantIds.Contains(p.Id)).ToList();
+        }
+
+        filteredProfileList = profileList.Where(p => p.BranchId == model.BranchId).ToList();
+        filteredLocationList = locationList.Where(l => l.PlantId == model.PlantId).ToList();
+
+        var previousStatusCode = statusList.FirstOrDefault(s => s.Id == model.StatusId)?.StatusCode;
+        var branchStatuses = model.BranchId > 0
+            ? allStatusList.Where(s => s.BranchId == model.BranchId).OrderBy(s => s.StatusName).ToList()
+            : new List<StatusMasterDto>();
+
+        statusList = branchStatuses.Any()
+            ? branchStatuses
+            : allStatusList.GroupBy(s => s.StatusCode, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).OrderBy(s => s.StatusName).ToList();
+
+        if (statusList.Any() && !statusList.Any(s => s.Id == model.StatusId))
+        {
+            model.StatusId = (!string.IsNullOrWhiteSpace(previousStatusCode)
+                ? statusList.FirstOrDefault(s => s.StatusCode.Equals(previousStatusCode, StringComparison.OrdinalIgnoreCase))?.Id
+                : null) ?? statusList.First().Id;
+        }
+    }
+
+    private void OnBranchChanged(int compId)
+    {
+        model.BranchId = compId;
+        FilterDropdowns();
+        model.PlantId = filteredPlantList.FirstOrDefault()?.Id ?? 0;
+        model.ProfileId = 0;
+        model.LocationId = null;
+        filteredLocationList = locationList.Where(l => l.PlantId == model.PlantId).ToList();
+    }
+
+    private void OnPlantChanged(int plantId)
+    {
+        model.PlantId = plantId;
+        model.LocationId = null;
+        filteredLocationList = locationList.Where(l => l.PlantId == model.PlantId).ToList();
+    }
+
+    private async Task LoadItemAsync()
+    {
+        try
+        {
+            isLoading = true;
+            var dto = await DieService.GetByIdAsync(Id);
+            if (dto == null)
+            {
+                notFound = true;
+                return;
+            }
+
+            model = new DieMasterViewModel
+            {
+                Id = dto.Id,
+                BranchId = dto.BranchId,
+                BranchName = dto.BranchName,
+                PlantId = dto.PlantId,
+                PlantName = dto.PlantName,
+                DieCode = dto.DieCode,
+                DieName = dto.DieName,
+                ProfileId = dto.ProfileId,
+                ProfileCode = dto.ProfileCode,
+                ProfileName = dto.ProfileName,
+                DieType = dto.DieType,
+                CavityCount = dto.CavityCount,
+                IsCustomDie = dto.IsCustomDie,
+                StatusId = dto.StatusId,
+                StatusName = dto.StatusName,
+                LocationId = dto.LocationId,
+                LocationName = dto.LocationName,
+                BreakdownReason = dto.BreakdownReason,
+                IsActive = dto.IsActive
+            };
+
+            FilterDropdowns();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading die: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (IsViewMode) return;
+
+        try
+        {
+            isSubmitting = true;
+            errorMessage = null;
+
+            if (IsEdit)
+            {
+                var updateDto = new UpdateDieMasterDto
+                {
+                    Id = model.Id,
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    DieCode = model.DieCode.Trim(),
+                    DieName = model.DieName.Trim(),
+                    ProfileId = model.ProfileId,
+                    DieType = model.DieType?.Trim(),
+                    CavityCount = model.CavityCount,
+                    IsCustomDie = model.IsCustomDie,
+                    StatusId = model.StatusId,
+                    LocationId = model.LocationId,
+                    BreakdownReason = model.BreakdownReason?.Trim(),
+                    IsActive = model.IsActive,
+                    UpdatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1
+                };
+
+                var success = await DieService.UpdateAsync(updateDto);
+                if (success)
+                {
+                    Navigation.NavigateTo("/diemaster");
+                }
+                else
+                {
+                    errorMessage = "Failed to update die. Please check Die Code uniqueness within the branch.";
+                }
+            }
+            else
+            {
+                var createDto = new CreateDieMasterDto
+                {
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    DieCode = model.DieCode.Trim(),
+                    DieName = model.DieName.Trim(),
+                    ProfileId = model.ProfileId,
+                    DieType = model.DieType?.Trim(),
+                    CavityCount = model.CavityCount,
+                    IsCustomDie = model.IsCustomDie,
+                    StatusId = model.StatusId,
+                    LocationId = model.LocationId,
+                    IsActive = model.IsActive,
+                    CreatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1
+                };
+
+                var newId = await DieService.CreateAsync(createDto);
+                if (newId > 0)
+                {
+                    Navigation.NavigateTo("/diemaster");
+                }
+                else
+                {
+                    errorMessage = "Failed to create die. Please check Die Code uniqueness within the branch.";
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error saving die: {ex.Message}";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private bool IsBrokenStatusSelected
+    {
+        get
+        {
+            var s = statusList.FirstOrDefault(x => x.Id == model.StatusId);
+            return s != null && (string.Equals(s.StatusCode, "BROKEN", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(s.StatusCode, "BROCK", StringComparison.OrdinalIgnoreCase) ||
+                                 s.StatusName.Contains("Broken", StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    private void Back() => Navigation.NavigateTo("/diemaster");
+}

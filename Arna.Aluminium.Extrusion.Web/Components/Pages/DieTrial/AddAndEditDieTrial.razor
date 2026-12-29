@@ -1,0 +1,785 @@
+@page "/dietrial/add"
+@page "/dietrial/edit/{Id:int}"
+@page "/dietrial/view/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IDieTrialService TrialService
+@inject IBranchService BranchService
+@inject IPlantService PlantService
+@inject IDieMasterService DieService
+@inject IDiePreparationService PreparationService
+@inject ITechnicalFeasibilityService TechReviewService
+@inject IStatusMasterService StatusService
+@inject IReasonCodeService ReasonCodeService
+@inject IUserService UserService
+@inject IWarehouseLocationService LocationService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>@(IsViewMode ? "View Die Trial" : (IsEdit ? "Edit Die Trial" : "New Die Trial")) - Arna Aluminium ERP</PageTitle>
+
+@if (IsCheckingAuth)
+{
+    <div class="d-flex align-items-center justify-content-center min-vh-50 py-5">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Checking authorization...</span>
+        </div>
+    </div>
+}
+else if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (IsCreate && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/dietrial" ButtonText="Back to Trials" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-stopwatch"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">
+                        @(IsViewMode ? $"View Trial: {model.TrialNo}" : (IsEdit ? $"Edit Trial: {model.TrialNo}" : "Record Extrusion Die Trial"))
+                    </h3>
+                    <p class="erp-header-subtitle">
+                        @(IsViewMode ? "Read-only press trial extrusion outcome, tolerances, and observations." : (IsEdit ? "Update trial results, observations, and correction status." : "Record press test extrusion to validate die dimensional tolerances and surface quality."))
+                    </p>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                @if (IsViewMode && CanEditPage && model.CanEdit && model.StatusCode is not ("PASS" or "BROKEN"))
+                {
+                    <button type="button" class="btn-modern-primary" @onclick="@(() => Navigation.NavigateTo($"/dietrial/edit/{Id}"))">
+                        <i class="bi bi-pencil"></i> Edit Trial
+                    </button>
+                }
+                <button type="button" class="btn-erp-back" @onclick="Back">
+                    <i class="bi bi-arrow-left"></i> Back to List
+                </button>
+            </div>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading trial details...</span>
+                </div>
+            </div>
+        }
+        else if (notFound)
+        {
+            <div class="p-4 text-center flex-grow-1">
+                <div class="alert alert-warning d-inline-block shadow-sm">
+                    <h5 class="fw-bold">Trial Record Not Found</h5>
+                    <p class="mb-3">The requested extrusion die trial record could not be found.</p>
+                    <button type="button" class="btn-modern-primary" @onclick="Back">Back to Trials</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                    <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+                </div>
+            }
+
+            <EditForm Model="@model" OnValidSubmit="SaveAsync" autocomplete="off" class="erp-form-flex-container">
+                <DataAnnotationsValidator />
+
+                <div class="erp-form-scrollable-body">
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-info-circle text-primary"></i>
+                                <span>Press Trial Run Parameters</span>
+                            </div>
+                            @if (IsViewMode)
+                            {
+                                <span class="badge bg-secondary-subtle text-secondary border">Read-Only Mode</span>
+                            }
+                        </div>
+
+                        <div class="row g-3">
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold">Trial Number <span class="text-danger">*</span></label>
+                                <InputText class="form-control" @bind-Value="model.TrialNo" disabled="@IsViewMode" placeholder="e.g. TRL-2026-0001" />
+                                <ValidationMessage For="@(() => model.TrialNo)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold">Die Preparation Record <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int"
+                                                  Value="model.DiePreparationId"
+                                                  ValueChanged="OnPreparationSelected"
+                                                  For="@(() => model.DiePreparationId)"
+                                                  Options="@(preparationList.Select(prep => new SelectOption<int>(prep.Id, $"{prep.PreparationNo} ({prep.DieCode} - {prep.PreparationType})")))"
+                                                  Placeholder="-- Select Preparation Record --"
+                                                  Disabled="@IsViewMode" />
+                                <ValidationMessage For="@(() => model.DiePreparationId)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold">Die Being Tested</label>
+                                <SearchableSelect TValue="int?"
+                                                  @bind-Value="model.DieId"
+                                                  For="@(() => model.DieId)"
+                                                  Options="@(dieList.Select(d => new SelectOption<int?>(d.Id, $"{d.DieCode} - {d.DieName}")))"
+                                                  Placeholder="-- Auto-selected from Preparation --"
+                                                  Disabled="@IsViewMode" />
+                                <ValidationMessage For="@(() => model.DieId)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold">Technical Feasibility Review <span class="text-muted small">(Optional for Vendor/Repair)</span></label>
+                                <SearchableSelect TValue="int"
+                                                  @bind-Value="model.TechnicalFeasibilityReviewId"
+                                                  For="@(() => model.TechnicalFeasibilityReviewId)"
+                                                  Options="@(reviewList.Select(r => new SelectOption<int>(r.Id, r.ReviewNo)))"
+                                                  Placeholder="-- None / Standalone Die Trial --"
+                                                  AllowClear="true"
+                                                  Disabled="@IsViewMode" />
+                                <ValidationMessage For="@(() => model.TechnicalFeasibilityReviewId)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold">Trial Date <span class="text-danger">*</span></label>
+                                <InputDate Type="InputDateType.DateTimeLocal" class="form-control" @bind-Value="model.TrialDate" disabled="@IsViewMode" />
+                                <ValidationMessage For="@(() => model.TrialDate)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold">Conducting Engineer/Operator <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int"
+                                                  @bind-Value="model.PerformedByUserId"
+                                                  For="@(() => model.PerformedByUserId)"
+                                                  Options="@(userList.Select(u => new SelectOption<int>(u.Id, $"{u.FirstName} {u.LastName} ({u.UserName})")))"
+                                                  Placeholder="-- Select Conducting User --"
+                                                  Disabled="@IsViewMode" />
+                                <ValidationMessage For="@(() => model.PerformedByUserId)" class="text-danger small" />
+                            </div>
+
+                            @if (ShouldDisplayPlantField)
+                            {
+                                <div class="col-12 col-md-4">
+                                    <label class="form-label fw-semibold">Press Plant <span class="text-danger">*</span></label>
+                                    <SearchableSelect TValue="int"
+                                                      @bind-Value="model.PlantId"
+                                                      For="@(() => model.PlantId)"
+                                                      Options="@(plantList.Select(pl => new SelectOption<int>(pl.Id, pl.PlantName)))"
+                                                      Placeholder="-- Select Plant --"
+                                                      Disabled="@IsViewMode" />
+                                    <ValidationMessage For="@(() => model.PlantId)" class="text-danger small" />
+                                </div>
+                            }
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold">Result Outcome <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int"
+                                                  Value="model.ResultStatusId"
+                                                  ValueChanged="OnResultStatusSelected"
+                                                  For="@(() => model.ResultStatusId)"
+                                                  Options="@(statusList.Select(s => new SelectOption<int>(s.Id, s.StatusName)))"
+                                                  Placeholder="-- Select Result Status --"
+                                                  Disabled="@IsViewMode" />
+                                <ValidationMessage For="@(() => model.ResultStatusId)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold">Prior Trial (If this is a Re-Test)</label>
+                                <SearchableSelect TValue="int?"
+                                                  @bind-Value="model.RetestOfDieTrialId"
+                                                  For="@(() => model.RetestOfDieTrialId)"
+                                                  Options="@(priorTrialList.Where(x => !Id.HasValue || x.Id != Id.Value).Select(t => new SelectOption<int?>(t.Id, $"{t.TrialNo} ({t.StatusName})")))"
+                                                  Placeholder="-- Initial Trial (Not a Retest) --"
+                                                  Disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold">
+                                    Storage Location (Warehouse Rack / Bin)
+                                    @if (model.HasPass)
+                                    {
+                                        <span class="text-danger">*</span>
+                                    }
+                                </label>
+                                <SearchableSelect TValue="int?"
+                                                  @bind-Value="model.LocationId"
+                                                  For="@(() => model.LocationId)"
+                                                  Options="@(locationList.Select(loc => new SelectOption<int?>(loc.Id, $"{loc.LocationCode} - {loc.LocationName} ({loc.WarehouseName})")))"
+                                                  Placeholder="-- Select Storage Location --"
+                                                  Disabled="@IsViewMode" />
+                                <ValidationMessage For="@(() => model.LocationId)" class="text-danger small" />
+                            </div>
+
+                            <!-- Stage-Gating Outcome Actions Card -->
+                            <div class="col-12 mt-2">
+                                <div class="p-3 border rounded @(model.HasPass ? "border-success bg-success-subtle bg-opacity-10" : (model.HasBrock ? "border-danger bg-danger-subtle bg-opacity-10" : (model.CorrectionRequired ? "border-warning bg-warning-subtle bg-opacity-10" : "bg-light")))">
+                                    <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                                        <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                            <i class="bi bi-shield-check text-primary"></i>
+                                            <span>Trial Quality Outcome & Toolroom Release Decision</span>
+                                        </div>
+                                        <div>
+                                            @if (model.HasPass)
+                                            {
+                                                <span class="badge bg-success"><i class="bi bi-check-circle-fill me-1"></i>PASS QUALIFIED</span>
+                                            }
+                                            else if (model.HasBrock)
+                                            {
+                                                <span class="badge bg-danger"><i class="bi bi-exclamation-octagon-fill me-1"></i>DIE BROKEN</span>
+                                            }
+                                            else if (model.CorrectionRequired)
+                                            {
+                                                <span class="badge bg-warning text-dark"><i class="bi bi-wrench me-1"></i>CORRECTION REQUIRED</span>
+                                            }
+                                        </div>
+                                    </div>
+
+                                    <div class="row g-3">
+                                        <!-- Pass & Qualify Tooling -->
+                                        <div class="col-12 col-md-4">
+                                            <div class="p-3 border rounded h-100 bg-white @(model.HasPass ? "border-success shadow-xs" : "")">
+                                                <div class="form-check form-switch mb-2">
+                                                    <input class="form-check-input" type="checkbox" id="chkHasPass" style="width: 2.4em; height: 1.25em;" checked="@model.HasPass" @onchange="OnPassToggled" disabled="@IsViewMode" />
+                                                    <label class="form-check-label fw-bold text-success fs-6 ms-2" for="chkHasPass">
+                                                        <i class="bi bi-check-circle-fill me-1"></i> Pass & Qualify Tooling
+                                                    </label>
+                                                </div>
+                                                <div class="small text-muted">
+                                                    Approves Blueprint, completes Preparation, and auto-registers tooling in <strong>Die Master (ACTIVE)</strong> and <strong>BOM</strong>.
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Correction Required -->
+                                        <div class="col-12 col-md-4">
+                                            <div class="p-3 border rounded h-100 bg-white @(model.CorrectionRequired ? "border-warning shadow-xs" : "")">
+                                                <div class="form-check form-switch mb-2">
+                                                    <input class="form-check-input" type="checkbox" id="chkCorrectionSwitch" style="width: 2.4em; height: 1.25em;" checked="@model.CorrectionRequired" @onchange="OnCorrectionToggled" disabled="@IsViewMode" />
+                                                    <label class="form-check-label fw-bold text-warning-emphasis fs-6 ms-2" for="chkCorrectionSwitch">
+                                                        <i class="bi bi-wrench me-1"></i> Correction Required
+                                                    </label>
+                                                </div>
+                                                <div class="small text-muted">
+                                                    Reverts Blueprint & Preparation to <strong>Under Correction</strong> and resets readiness flags until bench adjustment is complete.
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Die Broke in Press -->
+                                        <div class="col-12 col-md-4">
+                                            <div class="p-3 border rounded h-100 bg-white @(model.HasBrock ? "border-danger shadow-xs" : "")">
+                                                <div class="form-check form-switch mb-2">
+                                                    <input class="form-check-input" type="checkbox" id="chkHasBrockSwitch" style="width: 2.4em; height: 1.25em;" checked="@model.HasBrock" @onchange="OnBrockToggled" disabled="@IsViewMode" />
+                                                    <label class="form-check-label fw-bold text-danger fs-6 ms-2" for="chkHasBrockSwitch">
+                                                        <i class="bi bi-exclamation-octagon-fill me-1"></i> Die Broke in Press
+                                                    </label>
+                                                </div>
+                                                <div class="small text-muted">
+                                                    Marks die as <strong>BROKEN</strong> in Preparation & Die Master. Requires mandatory failure remarks.
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold">Defect Reason Code</label>
+                                <SearchableSelect TValue="int?"
+                                                  @bind-Value="model.ReasonCodeId"
+                                                  For="@(() => model.ReasonCodeId)"
+                                                  Options="@(reasonList.Select(rc => new SelectOption<int?>(rc.Id, $"{rc.ReasonName} ({rc.ReasonCode})")))"
+                                                  Placeholder="-- Optional Defect Reason --"
+                                                  Disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label fw-semibold">Observations & Quality Remarks</label>
+                                <InputTextArea class="form-control" rows="3" @bind-Value="model.Remarks" disabled="@IsViewMode" placeholder="Enter dimensional check results, wall thickness deviation, surface finish or die line remarks..." />
+                                <ValidationMessage For="@(() => model.Remarks)" class="text-danger small" />
+                            </div>
+                            <div class="col-md-4 d-flex flex-column justify-content-end">
+                                <FormSwitch @bind-Value="model.IsActive" Label="Active" Disabled="@(IsViewMode || !model.CanToggleActive || IsLockedDieActiveStatus)" />
+                                @if (!string.IsNullOrWhiteSpace(model.ActionLockReason))
+                                {
+                                    <div class="small text-warning mt-1"><i class="bi bi-lock-fill me-1"></i>@model.ActionLockReason</div>
+                                }
+                                else if (IsLockedDieActiveStatus)
+                                {
+                                    <div class="small text-warning mt-1"><i class="bi bi-lock-fill me-1"></i>Deactivation is locked while trial is in Correction / Broken status.</div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                @if (!IsViewMode)
+                {
+                    <div class="erp-form-footer">
+                        <FormButton Variant="clear" OnClick="Back" IconClass="bi bi-x-circle" Disabled="@isSubmitting">
+                            Cancel
+                        </FormButton>
+                        <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check2" Disabled="@(IsEdit && !model.CanEdit)">
+                            @(IsEdit ? "Update Trial" : "Record Trial Outcome")
+                        </FormButton>
+                    </div>
+                }
+            </EditForm>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    [SupplyParameterFromQuery(Name = "prepId")] public int? QueryPrepId { get; set; }
+    [SupplyParameterFromQuery(Name = "dieId")] public int? QueryDieId { get; set; }
+    [SupplyParameterFromQuery(Name = "tfrId")] public int? QueryTfrId { get; set; }
+
+    private bool IsViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
+    private bool IsEdit => Id.HasValue && Id.Value > 0 && !IsViewMode;
+    private bool IsLockedDieActiveStatus => (model.StatusCode ?? "").Trim().ToUpperInvariant() is "CORRECTION" or "UNDER_CORRECTION" or "BROKEN" or "BROCK" or "WASHING" || model.CorrectionRequired || model.IsDieBroken || model.HasBrock;
+    private bool IsCreate => !Id.HasValue || Id.Value <= 0;
+
+    private DieTrialViewModel model = new();
+    private DieTrialViewModel originalModel = new();
+    private List<PlantDto> plantList = new();
+    private List<DieMasterDto> dieList = new();
+    private List<DiePreparationDto> preparationList = new();
+    private List<TechnicalFeasibilityReviewDto> reviewList = new();
+    private List<StatusMasterDto> statusList = new();
+    private List<DieTrialDto> priorTrialList = new();
+    private List<UserDto> userList = new();
+    private List<ReasonCodeDto> reasonList = new();
+    private List<WarehouseLocationDto> locationList = new();
+
+    private bool isLoading = true;
+    private bool notFound = false;
+    private bool isSubmitting = false;
+    private string? errorMessage;
+
+    private bool IsPassOutcome => statusList.FirstOrDefault(s => s.Id == model.ResultStatusId)?.StatusCode == "PASS";
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        isLoading = true;
+        try
+        {
+            var branchId = UserSessionState.BranchId;
+            var plantId = UserSessionState.PlantId ?? 0;
+
+            var plantTask = PlantService.GetPlantsByBranchAsync(branchId);
+            var dieTask = DieService.GetAllAsync(branchId, plantId);
+            var prepTask = PreparationService.GetAllAsync(branchId, plantId);
+            var reviewTask = TechReviewService.GetAllAsync(branchId, plantId);
+            var statusTask = StatusService.GetByGroupAsync("DIE_TRIAL", branchId);
+            var reasonTask = ReasonCodeService.GetAllAsync(branchId, plantId);
+            var priorTrialTask = TrialService.GetAllAsync(branchId, plantId);
+            var userTask = UserService.GetUsersAsync(branchId);
+            var locationTask = LocationService.GetAllAsync(plantId: plantId);
+
+            await Task.WhenAll(plantTask, dieTask, prepTask, reviewTask, statusTask, reasonTask, priorTrialTask, userTask, locationTask);
+
+            plantList = plantTask.Result ?? new();
+            dieList = dieTask.Result ?? new();
+            preparationList = prepTask.Result ?? new();
+            reviewList = reviewTask.Result ?? new();
+            locationList = locationTask.Result ?? new();
+            var dieTrialStatuses = statusTask.Result ?? new();
+            if (!dieTrialStatuses.Any())
+            {
+                dieTrialStatuses = await StatusService.GetByGroupAsync("TECHNICAL_REVIEW", branchId) ?? new();
+            }
+            statusList = dieTrialStatuses.Where(s => s.StatusCode is "PASS" or "FAIL" or "CONDITIONAL" or "PENDING" or "RETEST_REQUIRED").ToList();
+            reasonList = reasonTask.Result ?? new();
+            priorTrialList = priorTrialTask.Result ?? new();
+            userList = userTask.Result ?? new();
+
+            if (Id.HasValue && Id.Value > 0)
+            {
+                var dto = await TrialService.GetByIdAsync(Id.Value);
+                if (dto == null)
+                {
+                    notFound = true;
+                }
+                else
+                {
+                    var linkedPrep = preparationList.FirstOrDefault(p => p.Id == dto.DiePreparationId);
+                    bool isNewManufacturePrep = linkedPrep == null || string.Equals(linkedPrep.PreparationType, "NEW_MANUFACTURE", StringComparison.OrdinalIgnoreCase);
+
+                    model = new DieTrialViewModel
+                    {
+                        Id = dto.Id,
+                        TrialNo = dto.TrialNo,
+                        BranchId = dto.BranchId,
+                        BranchName = dto.BranchName,
+                        PlantId = dto.PlantId,
+                        PlantName = dto.PlantName,
+                        DieId = dto.DieId,
+                        DieCode = dto.DieCode,
+                        DieName = dto.DieName,
+                        DiePreparationId = dto.DiePreparationId,
+                        PreparationNo = dto.PreparationNo,
+                        TechnicalFeasibilityReviewId = isNewManufacturePrep ? dto.TechnicalFeasibilityReviewId : 0,
+                        ReviewNo = dto.ReviewNo,
+                        LocationId = dto.LocationId,
+                        LocationCode = dto.LocationCode,
+                        LocationName = dto.LocationName,
+                        TrialDate = dto.TrialDate,
+                        PerformedByUserId = dto.PerformedByUserId,
+                        PerformedByUserName = dto.PerformedByUserName,
+                        ResultStatusId = dto.ResultStatusId,
+                        StatusCode = dto.StatusCode,
+                        StatusName = dto.StatusName,
+                        RetestOfDieTrialId = dto.RetestOfDieTrialId,
+                        RetestOfTrialNo = dto.RetestOfTrialNo,
+                        CorrectionRequired = dto.CorrectionRequired,
+                        DirectPreparationRequired = dto.DirectPreparationRequired,
+                        RemakeRequired = dto.RemakeRequired,
+                        IsDieBroken = dto.IsDieBroken,
+                        HasPass = dto.HasPass,
+                        HasBrock = dto.HasBrock,
+                        ReasonCodeId = dto.ReasonCodeId,
+                        AttachmentData = dto.AttachmentData,
+                        Remarks = dto.Remarks,
+                        IsActive = dto.IsActive,
+                        CanEdit = dto.CanEdit,
+                        CanDelete = dto.CanDelete,
+                        CanToggleActive = dto.CanToggleActive,
+                        ActionLockReason = dto.ActionLockReason
+                    };
+
+                    if (IsEdit && !model.CanEdit && string.IsNullOrWhiteSpace(errorMessage))
+                    {
+                        errorMessage = model.ActionLockReason ?? "This die trial is locked for editing.";
+                    }
+
+                    originalModel = new DieTrialViewModel
+                    {
+                        Id = model.Id,
+                        TrialNo = model.TrialNo,
+                        BranchId = model.BranchId,
+                        PlantId = model.PlantId,
+                        DieId = model.DieId,
+                        DiePreparationId = model.DiePreparationId,
+                        TechnicalFeasibilityReviewId = model.TechnicalFeasibilityReviewId,
+                        LocationId = model.LocationId,
+                        TrialDate = model.TrialDate,
+                        PerformedByUserId = model.PerformedByUserId,
+                        ResultStatusId = model.ResultStatusId,
+                        RetestOfDieTrialId = model.RetestOfDieTrialId,
+                        CorrectionRequired = model.CorrectionRequired,
+                        DirectPreparationRequired = model.DirectPreparationRequired,
+                        RemakeRequired = model.RemakeRequired,
+                        IsDieBroken = model.IsDieBroken,
+                        HasPass = model.HasPass,
+                        HasBrock = model.HasBrock,
+                        ReasonCodeId = model.ReasonCodeId,
+                        AttachmentData = model.AttachmentData,
+                        Remarks = model.Remarks,
+                        IsActive = model.IsActive,
+                        CanEdit = model.CanEdit,
+                        CanDelete = model.CanDelete,
+                        CanToggleActive = model.CanToggleActive,
+                        ActionLockReason = model.ActionLockReason
+                    };
+                }
+            }
+            else
+            {
+                model.BranchId = branchId;
+                model.PlantId = plantId > 0 ? plantId : (plantList.FirstOrDefault()?.Id ?? 0);
+                model.PerformedByUserId = UserSessionState.UserId;
+                var passStatus = statusList.FirstOrDefault(s => s.StatusCode == "PASS");
+                if (passStatus != null) model.ResultStatusId = passStatus.Id;
+
+                if (QueryPrepId.HasValue && QueryPrepId.Value > 0)
+                {
+                    model.DiePreparationId = QueryPrepId.Value;
+                    OnPreparationChanged();
+                }
+                if (QueryDieId.HasValue && QueryDieId.Value > 0)
+                {
+                    model.DieId = QueryDieId.Value;
+                }
+                if (QueryTfrId.HasValue && QueryTfrId.Value > 0)
+                {
+                    model.TechnicalFeasibilityReviewId = QueryTfrId.Value;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Initialization error: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void OnPreparationSelected(int val)
+    {
+        model.DiePreparationId = val;
+        OnPreparationChanged();
+    }
+
+    private void OnPreparationChanged()
+    {
+        var prep = preparationList.FirstOrDefault(p => p.Id == model.DiePreparationId);
+        if (prep != null && prep.DieId > 0)
+        {
+            model.DieId = prep.DieId;
+            if (prep.PlantId > 0) model.PlantId = prep.PlantId;
+            if (!string.Equals(prep.PreparationType, "NEW_MANUFACTURE", StringComparison.OrdinalIgnoreCase))
+            {
+                model.TechnicalFeasibilityReviewId = 0;
+            }
+        }
+    }
+
+    private void OnResultStatusSelected(int val)
+    {
+        model.ResultStatusId = val;
+        OnResultStatusChanged();
+    }
+
+    private void OnResultStatusChanged()
+    {
+        var status = statusList.FirstOrDefault(s => s.Id == model.ResultStatusId);
+        if (status != null)
+        {
+            if (string.Equals(status.StatusCode, "PASS", StringComparison.OrdinalIgnoreCase))
+            {
+                model.HasPass = true;
+                model.HasBrock = false;
+                model.IsDieBroken = false;
+                model.CorrectionRequired = false;
+            }
+            else if (string.Equals(status.StatusCode, "FAIL", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(status.StatusCode, "BROKEN", StringComparison.OrdinalIgnoreCase))
+            {
+                model.HasPass = false;
+            }
+        }
+    }
+
+    private async Task OnPassToggled(ChangeEventArgs e)
+    {
+        bool val = (bool)(e.Value ?? false);
+        if (val)
+        {
+            bool confirmed = await JS.InvokeAsync<bool>("confirm", "Confirm die trial passed dimensional inspection and qualify tooling for production? This will approve Die Blueprint, complete Die Preparation, and auto-register/activate the tooling in Die Master & BOM.");
+            if (!confirmed) return;
+            model.HasPass = true;
+            model.HasBrock = false;
+            model.IsDieBroken = false;
+            model.CorrectionRequired = false;
+            var passStatus = statusList.FirstOrDefault(s => s.StatusCode == "PASS");
+            if (passStatus != null) model.ResultStatusId = passStatus.Id;
+        }
+        else
+        {
+            model.HasPass = false;
+        }
+    }
+
+    private void OnCorrectionToggled(ChangeEventArgs e)
+    {
+        bool val = (bool)(e.Value ?? false);
+        model.CorrectionRequired = val;
+        if (val)
+        {
+            model.HasPass = false;
+            model.HasBrock = false;
+            model.IsDieBroken = false;
+            var corrStatus = statusList.FirstOrDefault(s => s.StatusCode == "RETEST_REQUIRED" || s.StatusCode == "FAIL" || s.StatusCode == "CONDITIONAL");
+            if (corrStatus != null) model.ResultStatusId = corrStatus.Id;
+        }
+    }
+
+    private async Task OnBrockToggled(ChangeEventArgs e)
+    {
+        bool val = (bool)(e.Value ?? false);
+        if (val)
+        {
+            bool confirmed = await JS.InvokeAsync<bool>("confirm", "Confirm die broke during trial press run? This will mark the die as Broken in Preparation and Die Master.");
+            if (!confirmed) return;
+            model.HasBrock = true;
+            model.IsDieBroken = true;
+            model.HasPass = false;
+            model.CorrectionRequired = false;
+            var failStatus = statusList.FirstOrDefault(s => s.StatusCode == "FAIL" || s.StatusCode == "BROKEN");
+            if (failStatus != null) model.ResultStatusId = failStatus.Id;
+        }
+        else
+        {
+            model.HasBrock = false;
+            model.IsDieBroken = false;
+        }
+    }
+
+    private bool HasFormChanged()
+    {
+        return model.TrialNo != originalModel.TrialNo ||
+               model.DieId != originalModel.DieId ||
+               model.DiePreparationId != originalModel.DiePreparationId ||
+               model.TechnicalFeasibilityReviewId != originalModel.TechnicalFeasibilityReviewId ||
+               model.LocationId != originalModel.LocationId ||
+               model.PlantId != originalModel.PlantId ||
+               model.PerformedByUserId != originalModel.PerformedByUserId ||
+               model.TrialDate != originalModel.TrialDate ||
+               model.ResultStatusId != originalModel.ResultStatusId ||
+               model.RetestOfDieTrialId != originalModel.RetestOfDieTrialId ||
+               model.CorrectionRequired != originalModel.CorrectionRequired ||
+               model.DirectPreparationRequired != originalModel.DirectPreparationRequired ||
+               model.RemakeRequired != originalModel.RemakeRequired ||
+               model.IsDieBroken != originalModel.IsDieBroken ||
+               model.HasPass != originalModel.HasPass ||
+               model.HasBrock != originalModel.HasBrock ||
+               model.ReasonCodeId != originalModel.ReasonCodeId ||
+               model.AttachmentData != originalModel.AttachmentData ||
+               model.Remarks != originalModel.Remarks ||
+               model.IsActive != originalModel.IsActive;
+    }
+
+    private async Task SaveAsync()
+    {
+        errorMessage = null;
+
+        var selectedStatus = statusList.FirstOrDefault(s => s.Id == model.ResultStatusId);
+        if ((model.HasBrock || model.IsDieBroken) && string.IsNullOrWhiteSpace(model.Remarks))
+        {
+            errorMessage = "Breakdown remarks explaining how and why the die broke are compulsory when 'Die Broke During Trial' is checked.";
+            return;
+        }
+
+        if (selectedStatus != null && selectedStatus.StatusCode == "FAIL" && string.IsNullOrWhiteSpace(model.Remarks))
+        {
+            errorMessage = "Please enter remarks describing why the trial failed (e.g. wall thickness, die lines, surface defect).";
+            return;
+        }
+
+        if (model.HasPass && (!model.LocationId.HasValue || model.LocationId.Value <= 0))
+        {
+            errorMessage = "Storage location selection is required for a passed trial so the qualified die can be stored in the warehouse rack.";
+            return;
+        }
+
+        if (model.RetestOfDieTrialId.HasValue && Id.HasValue && model.RetestOfDieTrialId.Value == Id.Value)
+        {
+            errorMessage = "A trial cannot be marked as a retest of itself.";
+            return;
+        }
+
+        if (IsEdit && !HasFormChanged())
+        {
+            Navigation.NavigateTo("/dietrial");
+            return;
+        }
+
+        isSubmitting = true;
+        try
+        {
+            if (IsCreate)
+            {
+                var createDto = new CreateDieTrialDto
+                {
+                    TrialNo = model.TrialNo,
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    DieId = model.DieId,
+                    DiePreparationId = model.DiePreparationId,
+                    TechnicalFeasibilityReviewId = model.TechnicalFeasibilityReviewId,
+                    LocationId = model.LocationId,
+                    TrialDate = model.TrialDate,
+                    PerformedByUserId = model.PerformedByUserId,
+                    ResultStatusId = model.ResultStatusId,
+                    RetestOfDieTrialId = model.RetestOfDieTrialId,
+                    CorrectionRequired = model.CorrectionRequired,
+                    DirectPreparationRequired = model.DirectPreparationRequired,
+                    RemakeRequired = model.RemakeRequired,
+                    IsDieBroken = model.IsDieBroken || model.HasBrock,
+                    HasPass = model.HasPass,
+                    HasBrock = model.HasBrock || model.IsDieBroken,
+                    ReasonCodeId = model.ReasonCodeId,
+                    AttachmentData = model.AttachmentData,
+                    Remarks = model.Remarks,
+                    IsActive = model.IsActive,
+                    CreatedBy = UserSessionState.UserId
+                };
+
+                var newId = await TrialService.CreateAsync(createDto);
+                if (newId > 0)
+                {
+                    Navigation.NavigateTo("/dietrial");
+                }
+                else
+                {
+                    errorMessage = "Failed to record Trial. Please check input values or duplicate trial numbers.";
+                }
+            }
+            else if (IsEdit)
+            {
+                var updateDto = new UpdateDieTrialDto
+                {
+                    Id = model.Id,
+                    TrialNo = model.TrialNo,
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    DieId = model.DieId,
+                    DiePreparationId = model.DiePreparationId,
+                    TechnicalFeasibilityReviewId = model.TechnicalFeasibilityReviewId,
+                    LocationId = model.LocationId,
+                    TrialDate = model.TrialDate,
+                    PerformedByUserId = model.PerformedByUserId,
+                    ResultStatusId = model.ResultStatusId,
+                    RetestOfDieTrialId = model.RetestOfDieTrialId,
+                    CorrectionRequired = model.CorrectionRequired,
+                    DirectPreparationRequired = model.DirectPreparationRequired,
+                    RemakeRequired = model.RemakeRequired,
+                    IsDieBroken = model.IsDieBroken || model.HasBrock,
+                    HasPass = model.HasPass,
+                    HasBrock = model.HasBrock || model.IsDieBroken,
+                    ReasonCodeId = model.ReasonCodeId,
+                    AttachmentData = model.AttachmentData,
+                    Remarks = model.Remarks,
+                    IsActive = model.IsActive,
+                    UpdatedBy = UserSessionState.UserId
+                };
+
+                var success = await TrialService.UpdateAsync(updateDto);
+                if (success)
+                {
+                    Navigation.NavigateTo("/dietrial");
+                }
+                else
+                {
+                    errorMessage = "Failed to update Trial. Please check input values or duplicate trial numbers.";
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error saving trial: {ex.Message}";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private void Back() => Navigation.NavigateTo("/dietrial");
+}

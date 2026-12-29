@@ -1,0 +1,109 @@
+@page "/wip-transfer-receipt"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IWIPTransferReceiptService EntityService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core.WipAndTraceability
+
+<PageTitle>WIP Transfer Receipts - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="WIP Transfer Receipts" Description="Posted partial and full receipts against dispatched WIP transfers." IconClass="bi bi-box-arrow-in-down">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadDataAsync" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <DataGrid TItem="WIPTransferReceiptRecordDto"
+              Items="@items"
+              IsLoading="@isLoading"
+              SearchPlaceholder="Search WIP Transfer Receipts..."
+              SearchPredicate="@((x, term) => (!string.IsNullOrEmpty(x.ReceiptNo) && x.ReceiptNo.Contains(term, StringComparison.OrdinalIgnoreCase)) || x.Id.ToString().Contains(term))"
+              DefaultPageSize="10"
+              ColSpan="7">
+        <HeaderContent>
+            <th class="text-center" style="width: 60px;">NO</th>
+                <DataGridColumnHeader Title="RECEIPT NO" PropertyName="ReceiptNo" />
+                <DataGridColumnHeader Title="WIPTRANSFER ID" PropertyName="WIPTransferId" />
+                <DataGridColumnHeader Title="DESTINATION WIPBATCH ID" PropertyName="DestinationWIPBatchId" />
+                <DataGridColumnHeader Title="RECEIVED QUANTITY" PropertyName="ReceivedQuantity" />
+            <th class="text-center" style="width: 110px;">STATUS</th>
+            <th class="text-center" style="width: 140px;">ACTIONS</th>
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+                <td><span class="fw-semibold">@(string.IsNullOrWhiteSpace(row.Item.ReceiptNo) ? "—" : row.Item.ReceiptNo)</span></td>
+                <td>@row.Item.WIPTransferId</td>
+                <td>@row.Item.DestinationWIPBatchId</td>
+                <td>@row.Item.ReceivedQuantity</td>
+            <td class="text-center">
+                <FormBadge Variant="@(row.Item.IsActive ? "active" : "inactive")" />
+            </td>
+            <td class="text-center">
+                <div class="action-buttons-group justify-content-center">
+                    @if (CanViewPage)
+                    {
+                        <button type="button" class="action-btn action-btn-view" title="View" @onclick="() => NavigateToView(row.Item.Id)">
+                            <i class="bi bi-eye"></i>
+                        </button>
+                    }
+
+                </div>
+            </td>
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    private List<WIPTransferReceiptRecordDto> items = new();
+    private bool isLoading = true;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback;
+
+    protected override async Task OnInitializedAsync() => await LoadDataAsync();
+
+    private async Task LoadDataAsync()
+    {
+        isLoading = true;
+        try
+        {
+            items = await EntityService.GetAllAsync();
+        }
+        catch (Exception ex)
+        {
+            isSuccessFeedback = false;
+            feedbackMessage = $"Failed to load records: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/wip-transfer-receipt/add");
+    private void NavigateToView(int id) => Navigation.NavigateTo($"/wip-transfer-receipt/view/{id}");
+    private void NavigateToEdit(int id) => Navigation.NavigateTo($"/wip-transfer-receipt/edit/{id}");
+
+    private async Task DeleteItemAsync(int id)
+    {
+        var result = await EntityService.DeleteAsync(id);
+        isSuccessFeedback = result.IsSuccess;
+        feedbackMessage = result.Message;
+        if (result.IsSuccess) await LoadDataAsync();
+    }
+}

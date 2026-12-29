@@ -1,0 +1,628 @@
+@page "/machine/add"
+@page "/machine/edit/{Id:int}"
+@page "/machines/add"
+@page "/machines/edit/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IMachineService MachineService
+@inject IBranchService BranchService
+@inject IPlantService PlantService
+@inject IMachineTypeService MachineTypeService
+@inject IStatusMasterService StatusMasterService
+@inject IProcessMasterService ProcessService
+@inject IMachineProcessMappingService MachineProcessService
+@inject IWebHostEnvironment Env
+@inject IFileUploadHelper FileUploadHelper
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Share.Enums
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>@(Id > 0 ? "Edit Machine" : "Add Machine") - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess || (IsEdit && !CanEditPage) || (!IsEdit && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/machine" ButtonText="Back to Machines" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-tools"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">@(Id > 0 ? "Edit Machine" : "Add New Machine")</h3>
+                    <p class="erp-header-subtitle">@(Id > 0 ? "Update physical machine details, supported processes, and status." : "Register a physical factory production machine.")</p>
+                </div>
+            </div>
+            <button type="button" class="btn-erp-back" @onclick="Back">
+                <i class="bi bi-arrow-left"></i> Back to List
+            </button>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading machine...</span>
+                </div>
+            </div>
+        }
+        else if (notFound)
+        {
+            <div class="p-4 text-center flex-grow-1">
+                <div class="alert alert-warning d-inline-block shadow-sm">
+                    <h5 class="fw-bold">Machine Not Found</h5>
+                    <p class="mb-3">The requested record could not be loaded.</p>
+                    <button type="button" class="btn-modern-primary" @onclick="Back">Back to Machines</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                    <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+                </div>
+            }
+
+            <EditForm Model="@model" OnValidSubmit="SaveAsync" autocomplete="off" class="erp-form-flex-container">
+                <DataAnnotationsValidator />
+
+                <div class="erp-form-scrollable-body">
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center gap-2 mb-3 fw-bold text-dark" style="font-size: 0.9375rem;">
+                            <i class="bi bi-buildings text-dark"></i>
+                            <span>Enterprise & Factory Assignment</span>
+                        </div>
+
+                        <div class="row g-3">
+                            @if (ShouldDisplayBranchField)
+                            {
+                                <div class="col-12 col-md-4">
+                                    <label class="form-label">Branch <span class="text-danger">*</span></label>
+                                    <SearchableSelect TValue="int"
+                                                      Value="model.BranchId"
+                                                      ValueChanged="OnBranchChanged"
+                                                      For="@(() => model.BranchId)"
+                                                      Options="@(branchList.Select(c => new SelectOption<int>(c.Id, c.BranchName)))"
+                                                      Placeholder="-- Select Branch --" />
+                                    <div class="text-danger small mt-1">
+                                        <ValidationMessage For="@(() => model.BranchId)" />
+                                    </div>
+                                </div>
+                            }
+
+                            @if (ShouldDisplayPlantField)
+                            {
+                                <div class="col-12 col-md-4">
+                                    <label class="form-label">Plant <span class="text-danger">*</span></label>
+                                    <SearchableSelect TValue="int"
+                                                      Value="model.PlantId"
+                                                      ValueChanged="OnPlantChanged"
+                                                      For="@(() => model.PlantId)"
+                                                      Options="@(filteredPlantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))"
+                                                      Placeholder="-- Select Plant --" />
+                                    <div class="text-danger small mt-1">
+                                        <ValidationMessage For="@(() => model.PlantId)" />
+                                    </div>
+                                </div>
+                            }
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Machine Type <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int"
+                                                  Value="model.MachineTypeId"
+                                                  ValueChanged="@((int tId) => model.MachineTypeId = tId)"
+                                                  For="@(() => model.MachineTypeId)"
+                                                  Options="@(machineTypeList.Select(t => new SelectOption<int>(t.Id, $"{t.MachineTypeCode} - {t.MachineTypeName}")))"
+                                                  Placeholder="-- Select Machine Type --" />
+                                <div class="text-danger small mt-1">
+                                    <ValidationMessage For="@(() => model.MachineTypeId)" />
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <FormInput Label="Machine Code" Required="true" FilterMode="InputFilterMode.Code" AutoUpperCase="true" MaxLength="50" Placeholder="e.g. PRESS-01, SAW-02" @bind-Value="model.MachineCode" For="@(() => model.MachineCode)" />
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <FormInput Label="Machine Name" Required="true" FilterMode="InputFilterMode.AlphaNumericWithSpaces" MaxLength="150" Placeholder="e.g. Extrusion Line #1 - 1800MT" @bind-Value="model.MachineName" For="@(() => model.MachineName)" />
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Initial Machine Status <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int"
+                                                  Value="model.StatusId"
+                                                  ValueChanged="@((int sId) => model.StatusId = sId)"
+                                                  For="@(() => model.StatusId)"
+                                                  Options="@(statusList.Select(s => new SelectOption<int>(s.Id, $"{s.StatusCode} ({s.StatusName})")))"
+                                                  Placeholder="-- Select Machine Status --" />
+                                <div class="text-danger small mt-1">
+                                    <ValidationMessage For="@(() => model.StatusId)" />
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Active Status</label>
+                                <div class="pt-2">
+                                    <FormSwitch @bind-Value="model.IsActive" Label="Enable Machine for operations" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Machine Visual Identification (Optional Photo) -->
+                    <div class="erp-section-card mt-3">
+                        <div class="d-flex align-items-center gap-2 mb-3 fw-bold text-dark" style="font-size: 0.9375rem;">
+                            <i class="bi bi-image text-dark"></i>
+                            <span>Machine Visual Identification (Optional Photo)</span>
+                        </div>
+
+                        <div class="row align-items-center g-3">
+                            <div class="col-12 col-md-auto text-center">
+                                @if (!string.IsNullOrWhiteSpace(previewImageUrl))
+                                {
+                                    <div class="position-relative d-inline-block">
+                                        <img src="@previewImageUrl" alt="Machine Photo" class="rounded border shadow-sm" style="width: 120px; height: 120px; object-fit: cover;" />
+                                        <button type="button" class="btn btn-sm btn-danger position-absolute top-0 end-0 m-1 rounded-circle p-1" style="line-height: 1; width: 24px; height: 24px;" title="Remove Photo" @onclick="RemoveImage">
+                                            <i class="bi bi-x"></i>
+                                        </button>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="d-flex flex-column align-items-center justify-content-center rounded border border-2 border-dashed bg-light text-muted" style="width: 120px; height: 120px;">
+                                        <i class="bi bi-tools fs-2 text-secondary"></i>
+                                        <span class="small mt-1 text-secondary" style="font-size: 11px;">Default Icon</span>
+                                    </div>
+                                }
+                            </div>
+
+                            <div class="col-12 col-md">
+                                <div class="mb-2">
+                                    <label class="form-label mb-1 fw-semibold">Upload Machine Photo</label>
+                                    <div class="text-muted small mb-2">
+                                        Visual identification photo for shopfloor operators. Saved directly to <code>wwwroot/Upload/machine/</code> without Base64 encoding. Max file size: 5MB (PNG, JPG, WEBP).
+                                    </div>
+                                </div>
+                                <div class="d-flex align-items-center gap-2">
+                                    <InputFile OnChange="OnImageFileSelected" accept="image/png,image/jpeg,image/jpg,image/webp" class="form-control" style="max-width: 380px;" disabled="@isUploadingImage" />
+                                    @if (!string.IsNullOrWhiteSpace(previewImageUrl))
+                                    {
+                                        <button type="button" class="btn btn-outline-danger btn-sm" @onclick="RemoveImage">
+                                            <i class="bi bi-trash3"></i> Clear
+                                        </button>
+                                    }
+                                </div>
+                                @if (!string.IsNullOrWhiteSpace(imageUploadError))
+                                {
+                                    <div class="text-danger small mt-1">
+                                        <i class="bi bi-exclamation-triangle-fill me-1"></i>@imageUploadError
+                                    </div>
+                                }
+                                @if (isUploadingImage)
+                                {
+                                    <div class="text-primary small mt-1">
+                                        <span class="spinner-border spinner-border-sm me-1"></span> Saving image...
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Supported Manufacturing Processes -->
+                    <div class="erp-section-card mt-3">
+                        <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-gear-wide-connected text-dark"></i>
+                                <span>Supported Manufacturing Processes</span>
+                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle ms-1">@selectedProcessIds.Count selected</span>
+                            </div>
+                            <div class="text-muted small">
+                                Select all production steps (e.g. Extrusion, Ageing, Cutting) this machine can perform.
+                            </div>
+                        </div>
+
+                        @if (processList == null || !processList.Any())
+                        {
+                            <div class="text-muted small p-3 bg-light rounded text-center border">
+                                No active processes found in catalog.
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="row g-2">
+                                @foreach (var proc in processList.Where(p => p.IsActive))
+                                {
+                                    var isSelected = selectedProcessIds.Contains(proc.Id);
+                                    <div class="col-12 col-sm-6 col-md-4 col-lg-3">
+                                        <div class="p-2 rounded border cursor-pointer d-flex align-items-center justify-content-between transition-all @(isSelected ? "border-primary bg-primary-subtle text-primary fw-semibold shadow-xs" : "border-light-subtle bg-white text-secondary")"
+                                             style="cursor: pointer; user-select: none;"
+                                             @onclick="() => ToggleProcessSelection(proc.Id)">
+                                            <div class="d-flex align-items-center gap-2 overflow-hidden">
+                                                <i class="bi @(isSelected ? "bi-check-circle-fill text-primary fs-5" : "bi-circle text-muted fs-5")"></i>
+                                                <div class="text-truncate">
+                                                    <div class="text-dark small fw-semibold text-truncate">@proc.ProcessName</div>
+                                                    <div class="text-muted" style="font-size: 0.75rem;">@proc.ProcessCode</div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <div class="erp-form-footer">
+                    <FormButton Variant="clear" OnClick="Back" IconClass="bi bi-x-circle" Disabled="@isSubmitting">
+                        Cancel
+                    </FormButton>
+                    <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check-circle">
+                        @(Id > 0 ? "Update Machine" : "Save Machine")
+                    </FormButton>
+                </div>
+            </EditForm>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    private bool IsEdit => Id > 0;
+
+    private MachineViewModel model = new();
+    private List<BranchDto> branchList = new();
+    private List<PlantDto> allPlantList = new();
+    private List<PlantDto> filteredPlantList = new();
+    private List<MachineTypeDto> machineTypeList = new();
+    private List<StatusMasterDto> allStatusList = new();
+    private List<StatusMasterDto> statusList = new();
+    private List<ProcessMasterDto> processList = new();
+    private HashSet<int> selectedProcessIds = new();
+    private List<MachineProcessMappingDto> existingMappings = new();
+
+    private bool isLoading = true;
+    private bool notFound = false;
+    private bool isSubmitting = false;
+    private string? errorMessage;
+    private string? previewImageUrl;
+    private bool isUploadingImage = false;
+    private string? imageUploadError;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadDropdownsAsync();
+
+        if (IsEdit)
+        {
+            await LoadItemAsync();
+        }
+        else
+        {
+            var defaultComp = !ShouldDisplayBranchField && UserSessionState.BranchId > 0
+                ? UserSessionState.BranchId
+                : (UserSessionState.BranchId > 0 ? UserSessionState.BranchId : (branchList.FirstOrDefault()?.Id ?? 1));
+
+            var defaultPlant = !ShouldDisplayPlantField && UserSessionState.PlantId.HasValue && UserSessionState.PlantId.Value > 0
+                ? UserSessionState.PlantId.Value
+                : (UserSessionState.PlantId.HasValue && UserSessionState.PlantId.Value > 0
+                    ? UserSessionState.PlantId.Value
+                    : (allPlantList.FirstOrDefault(p => p.BranchId == defaultComp)?.Id ?? 0));
+
+            model = new MachineViewModel
+            {
+                BranchId = defaultComp,
+                PlantId = defaultPlant,
+                MachineTypeId = machineTypeList.FirstOrDefault()?.Id ?? 0,
+                IsActive = true
+            };
+            FilterLookups(defaultComp, defaultPlant);
+            model.StatusId = statusList.FirstOrDefault()?.Id ?? 0;
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadDropdownsAsync()
+    {
+        try
+        {
+            var branchTask = BranchService.GetAllBranchesAsync();
+            var plantTask = PlantService.GetAllPlantsAsync();
+            var machineTypeTask = MachineTypeService.GetAllAsync();
+            var statusTask = StatusMasterService.GetAllAsync(0, StatusGroup.MACHINE.ToString());
+            var processTask = ProcessService.GetAllAsync();
+
+            await Task.WhenAll(branchTask, plantTask, machineTypeTask, statusTask, processTask);
+
+            branchList = (await branchTask) ?? new List<BranchDto>();
+            allPlantList = (await plantTask) ?? new List<PlantDto>();
+            machineTypeList = (await machineTypeTask) ?? new List<MachineTypeDto>();
+            allStatusList = ((await statusTask) ?? new List<StatusMasterDto>()).Where(s => s.IsActive).ToList();
+            processList = (await processTask) ?? new List<ProcessMasterDto>();
+
+            // Fallback if no machine-group statuses yet seeded
+            if (!allStatusList.Any())
+            {
+                allStatusList = (await StatusMasterService.GetAllAsync() ?? new List<StatusMasterDto>()).Where(s => s.IsActive).ToList();
+            }
+            statusList = allStatusList
+                .GroupBy(s => s.StatusCode, StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.First())
+                .OrderBy(s => s.StatusName)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading lookups: {ex.Message}";
+        }
+    }
+
+    private void FilterLookups(int compId, int plantId)
+    {
+        if (!ShouldDisplayBranchField && UserSessionState.BranchId > 0)
+        {
+            compId = UserSessionState.BranchId;
+        }
+        filteredPlantList = allPlantList.Where(p => p.BranchId == compId).ToList();
+
+        var previousStatusCode = statusList.FirstOrDefault(s => s.Id == model.StatusId)?.StatusCode;
+        var branchStatuses = compId > 0
+            ? allStatusList.Where(s => s.BranchId == compId).OrderBy(s => s.StatusName).ToList()
+            : new List<StatusMasterDto>();
+
+        statusList = branchStatuses.Any()
+            ? branchStatuses
+            : allStatusList.GroupBy(s => s.StatusCode, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).OrderBy(s => s.StatusName).ToList();
+
+        if (statusList.Any() && !statusList.Any(s => s.Id == model.StatusId))
+        {
+            model.StatusId = (!string.IsNullOrWhiteSpace(previousStatusCode)
+                ? statusList.FirstOrDefault(s => s.StatusCode.Equals(previousStatusCode, StringComparison.OrdinalIgnoreCase))?.Id
+                : null) ?? statusList.First().Id;
+        }
+    }
+
+    private async Task LoadItemAsync()
+    {
+        try
+        {
+            isLoading = true;
+            var dto = await MachineService.GetByIdAsync(Id);
+            if (dto == null)
+            {
+                notFound = true;
+                return;
+            }
+
+            model = new MachineViewModel
+            {
+                Id = dto.Id,
+                BranchId = dto.BranchId,
+                BranchName = dto.BranchName,
+                PlantId = dto.PlantId,
+                PlantName = dto.PlantName,
+                MachineTypeId = dto.MachineTypeId,
+                MachineTypeCode = dto.MachineTypeCode,
+                MachineTypeName = dto.MachineTypeName,
+                MachineCode = dto.MachineCode,
+                MachineName = dto.MachineName,
+                ImageUrl = dto.ImageUrl,
+                StatusId = dto.StatusId,
+                StatusCode = dto.StatusCode,
+                StatusName = dto.StatusName,
+                IsActive = dto.IsActive
+            };
+            previewImageUrl = dto.ImageUrl;
+            FilterLookups(dto.BranchId, dto.PlantId);
+
+            // Load existing process mappings
+            existingMappings = await MachineProcessService.GetByMachineAsync(Id) ?? new();
+            selectedProcessIds = existingMappings.Select(m => m.ProcessId).ToHashSet();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading machine: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void ToggleProcessSelection(int processId)
+    {
+        if (selectedProcessIds.Contains(processId))
+        {
+            selectedProcessIds.Remove(processId);
+        }
+        else
+        {
+            selectedProcessIds.Add(processId);
+        }
+    }
+
+    private void OnBranchChanged(int compId)
+    {
+        model.BranchId = compId;
+        FilterLookups(compId, model.PlantId);
+    }
+
+    private void OnPlantChanged(int plantId)
+    {
+        model.PlantId = plantId;
+        FilterLookups(model.BranchId, plantId);
+    }
+
+    private async Task OnImageFileSelected(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            isUploadingImage = true;
+            imageUploadError = null;
+
+            var file = e.File;
+            if (file == null) return;
+
+            var result = await FileUploadHelper.UploadFileAsync(file, "machine");
+            if (result.IsSuccess)
+            {
+                model.ImageUrl = result.Data;
+                previewImageUrl = model.ImageUrl;
+            }
+            else
+            {
+                imageUploadError = result.Message;
+            }
+        }
+        catch (Exception ex)
+        {
+            imageUploadError = $"Failed to save image: {ex.Message}";
+        }
+        finally
+        {
+            isUploadingImage = false;
+        }
+    }
+
+    private void RemoveImage()
+    {
+        if (!string.IsNullOrWhiteSpace(model.ImageUrl))
+        {
+            FileUploadHelper.DeleteFile(model.ImageUrl);
+        }
+        model.ImageUrl = null;
+        previewImageUrl = null;
+        imageUploadError = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            isSubmitting = true;
+            errorMessage = null;
+
+            if (!ShouldDisplayBranchField && UserSessionState.BranchId > 0)
+            {
+                model.BranchId = UserSessionState.BranchId;
+            }
+            if (!ShouldDisplayPlantField && UserSessionState.PlantId.HasValue && UserSessionState.PlantId.Value > 0)
+            {
+                model.PlantId = UserSessionState.PlantId.Value;
+            }
+
+            if (IsEdit)
+            {
+                var updateDto = new UpdateMachineDto
+                {
+                    Id = model.Id,
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    MachineTypeId = model.MachineTypeId,
+                    MachineCode = model.MachineCode,
+                    MachineName = model.MachineName,
+                    ImageUrl = model.ImageUrl,
+                    StatusId = model.StatusId,
+                    IsActive = model.IsActive,
+                    UpdatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1
+                };
+
+                var success = await MachineService.UpdateAsync(updateDto);
+                if (success)
+                {
+                    await SyncMachineProcesses(model.Id);
+                    Navigation.NavigateTo("/machine");
+                }
+                else
+                {
+                    errorMessage = "Failed to update machine. A machine with this code may already exist for this plant.";
+                }
+            }
+            else
+            {
+                var createDto = new CreateMachineDto
+                {
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    MachineTypeId = model.MachineTypeId,
+                    MachineCode = model.MachineCode,
+                    MachineName = model.MachineName,
+                    ImageUrl = model.ImageUrl,
+                    StatusId = model.StatusId,
+                    IsActive = model.IsActive,
+                    CreatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1
+                };
+
+                var newId = await MachineService.CreateAsync(createDto);
+                if (newId > 0)
+                {
+                    await SyncMachineProcesses(newId);
+                    Navigation.NavigateTo("/machine");
+                }
+                else
+                {
+                    errorMessage = "Failed to create machine. Verify code uniqueness within this plant.";
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error saving machine: {ex.Message}";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private async Task SyncMachineProcesses(int machineId)
+    {
+        try
+        {
+            var current = await MachineProcessService.GetByMachineAsync(machineId) ?? new();
+            var currentProcessMap = current.ToDictionary(m => m.ProcessId, m => m.Id);
+
+            // Remove unselected mappings
+            foreach (var kvp in currentProcessMap)
+            {
+                if (!selectedProcessIds.Contains(kvp.Key))
+                {
+                    await MachineProcessService.DeleteAsync(kvp.Value);
+                }
+            }
+
+            // Create newly selected mappings
+            foreach (var processId in selectedProcessIds)
+            {
+                if (!currentProcessMap.ContainsKey(processId))
+                {
+                    await MachineProcessService.CreateAsync(new CreateMachineProcessMappingDto
+                    {
+                        BranchId = model.BranchId,
+                        MachineId = machineId,
+                        ProcessId = processId,
+                        IsDefaultProcess = false,
+                        IsActive = true,
+                        CreatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1
+                    });
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error syncing machine processes: {ex.Message}");
+        }
+    }
+
+    private void Back() => Navigation.NavigateTo("/machine");
+}

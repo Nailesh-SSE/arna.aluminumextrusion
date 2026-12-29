@@ -1,0 +1,470 @@
+@page "/category/add"
+@page "/category/edit/{Id:int}"
+@page "/category/view/{Id:int}"
+@page "/categories/add"
+@page "/categories/edit/{Id:int}"
+@page "/categories/view/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject ICategoryService CategoryService
+@inject IBranchService BranchService
+@inject NavigationManager Navigation
+@inject IWebHostEnvironment Env
+@inject IFileUploadHelper FileUploadHelper
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>@(IsViewMode ? "View Category" : (IsEdit ? "Edit Category" : "Add Category")) - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (IsCreate && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/category" ButtonText="Back to Categories" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-folder2-open"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">
+                        @(IsViewMode ? $"View Category: {model.CategoryCode}" : (IsEdit ? $"Edit Category: {model.CategoryCode}" : "Add New Item Category"))
+                    </h3>
+                    <p class="erp-header-subtitle">
+                        @(IsViewMode ? "Read-only item classification metadata and parent relationship." : (IsEdit ? "Update category code, name, and parent classification." : "Define an item category or subcategory with branch isolation."))
+                    </p>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                @if (IsViewMode && CanEditPage)
+                {
+                    <button type="button" class="btn-modern-primary" @onclick="@(() => Navigation.NavigateTo($"/category/edit/{Id}"))">
+                        <i class="bi bi-pencil"></i> Edit Category
+                    </button>
+                }
+                <button type="button" class="btn-erp-back" @onclick="Back">
+                    <i class="bi bi-arrow-left"></i> Back to List
+                </button>
+            </div>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading category...</span>
+                </div>
+            </div>
+        }
+        else if (notFound)
+        {
+            <div class="p-4 text-center flex-grow-1">
+                <div class="alert alert-warning d-inline-block shadow-sm">
+                    <h5 class="fw-bold">Category Not Found</h5>
+                    <p class="mb-3">The requested category record could not be found.</p>
+                    <button type="button" class="btn-modern-primary" @onclick="Back">Back to Categories</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                    <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+                </div>
+            }
+
+            <EditForm Model="@model" OnValidSubmit="SaveAsync" autocomplete="off" class="erp-form-flex-container">
+                <DataAnnotationsValidator />
+
+                <div class="erp-form-scrollable-body">
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-info-circle text-dark"></i>
+                                <span>Category Details & Hierarchy</span>
+                            </div>
+                            @if (IsViewMode)
+                            {
+                                <span class="badge bg-secondary-subtle text-secondary border">Read-Only Mode</span>
+                            }
+                        </div>
+
+                        <div class="row g-3">
+                            @if (ShouldDisplayBranchField)
+                            {
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label">Branch <span class="text-danger">*</span></label>
+                                    @if (IsViewMode)
+                                    {
+                                        <input type="text" class="form-control bg-light" value="@model.BranchName" disabled />
+                                    }
+                                    else
+                                    {
+                                        <SearchableSelect TValue="int"
+                                                          Value="model.BranchId"
+                                                          ValueChanged="OnBranchChanged"
+                                                          For="@(() => model.BranchId)"
+                                                          Options="@(branchList.Select(c => new SelectOption<int>(c.Id, c.BranchName)))"
+                                                          Placeholder="-- Select Branch --" />
+                                        <div class="text-danger small mt-1">
+                                            <ValidationMessage For="@(() => model.BranchId)" />
+                                        </div>
+                                    }
+                                </div>
+                            }
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Parent Category (Optional)</label>
+                                @if (IsViewMode)
+                                {
+                                    <input type="text" class="form-control bg-light" value="@(string.IsNullOrWhiteSpace(model.ParentCategoryName) ? "None (Root Category)" : model.ParentCategoryName)" disabled />
+                                }
+                                else
+                                {
+                                    <SearchableSelect TValue="int?"
+                                                      Value="model.ParentId"
+                                                      ValueChanged="@((int? val) => model.ParentId = val)"
+                                                      For="@(() => model.ParentId)"
+                                                      Options="@(availableParentCategories.Select(cat => new SelectOption<int?>(cat.Id, $"{cat.CategoryCode} - {cat.CategoryName}")))"
+                                                      Placeholder="-- None (Root Category) --"
+                                                      AllowClear="true" />
+                                    <div class="form-text small text-muted">Select an existing category within the same branch to establish a subcategory hierarchy.</div>
+                                }
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <FormInput Label="Category Code" Required="true" FilterMode="InputFilterMode.Code" AutoUpperCase="true" MaxLength="30" Placeholder="e.g. CAT-RAW-ALU, CAT-PROF-ARCH" @bind-Value="model.CategoryCode" For="@(() => model.CategoryCode)" Disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <FormInput Label="Category Name" Required="true" FilterMode="InputFilterMode.AlphaNumericWithSpaces" MaxLength="100" Placeholder="e.g. Architectural Profiles" @bind-Value="model.CategoryName" For="@(() => model.CategoryName)" Disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label fw-semibold">Category Image / Icon</label>
+                                <div class="p-3 rounded border bg-light d-flex flex-column flex-md-row align-items-md-center gap-3">
+                                    <!-- Image Preview Thumbnail -->
+                                    <div class="d-flex align-items-center justify-content-center rounded border bg-white shadow-xs overflow-hidden"
+                                         style="width: 80px; height: 80px; min-width: 80px;">
+                                        @if (!string.IsNullOrWhiteSpace(model.CategoryImage) && (model.CategoryImage.StartsWith("/") || model.CategoryImage.StartsWith("http", StringComparison.OrdinalIgnoreCase) || model.CategoryImage.StartsWith("data:", StringComparison.OrdinalIgnoreCase)))
+                                        {
+                                            <img src="@model.CategoryImage" alt="Category Preview" style="width: 100%; height: 100%; object-fit: cover;" />
+                                        }
+                                        else if (!string.IsNullOrWhiteSpace(model.CategoryImage))
+                                        {
+                                            <i class="@model.CategoryImage fs-2 text-primary"></i>
+                                        }
+                                        else
+                                        {
+                                            <div class="text-center text-muted">
+                                                <i class="bi bi-image fs-3 text-secondary"></i>
+                                                <div style="font-size: 10px;">No Image</div>
+                                            </div>
+                                        }
+                                    </div>
+
+                                    <!-- Controls & Upload Button -->
+                                    <div class="flex-grow-1">
+                                        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                                            @if (!IsViewMode)
+                                            {
+                                                <InputFile id="categoryImageFile" OnChange="OnImageFileSelected" accept="image/png,image/jpeg,image/jpg,image/webp" class="d-none" disabled="@isUploadingImage" />
+                                                <label for="categoryImageFile" class="btn btn-outline-primary btn-sm mb-0 @(isUploadingImage ? "disabled" : "")" style="cursor: pointer;">
+                                                    <i class="bi bi-cloud-arrow-up me-1"></i> Upload Image
+                                                </label>
+                                                @if (!string.IsNullOrWhiteSpace(model.CategoryImage))
+                                                {
+                                                    <button type="button" class="btn btn-outline-danger btn-sm" @onclick="RemoveImage" disabled="@isUploadingImage">
+                                                        <i class="bi bi-trash3 me-1"></i> Remove
+                                                    </button>
+                                                }
+                                            }
+                                        </div>
+
+                                        <div class="input-group input-group-sm" style="max-width: 480px;">
+                                            <span class="input-group-text bg-white"><i class="bi bi-link-45deg"></i></span>
+                                            <InputText class="form-control"
+                                                       @bind-Value="model.CategoryImage"
+                                                       placeholder="Image path or icon key (e.g. bi-box)"
+                                                       maxlength="500"
+                                                       disabled="@IsViewMode" />
+                                        </div>
+                                        <div class="form-text small text-muted mt-1">
+                                            Upload a category photo/icon (JPG, PNG, WEBP max 5MB) or enter a Bootstrap icon key.
+                                        </div>
+                                        @if (!string.IsNullOrWhiteSpace(imageUploadError))
+                                        {
+                                            <div class="text-danger small mt-1">
+                                                <i class="bi bi-exclamation-triangle-fill me-1"></i>@imageUploadError
+                                            </div>
+                                        }
+                                        @if (isUploadingImage)
+                                        {
+                                            <div class="text-primary small mt-1">
+                                                <span class="spinner-border spinner-border-sm me-1"></span> Uploading image...
+                                            </div>
+                                        }
+                                        <div class="text-danger small mt-1">
+                                            <ValidationMessage For="@(() => model.CategoryImage)" />
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Status</label>
+                                <div class="pt-2">
+                                    <FormSwitch @bind-Value="model.IsActive" Label="Active (selectable for new items)" Disabled="@IsViewMode" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="erp-form-footer">
+                    <FormButton Variant="clear" OnClick="Back" IconClass="bi bi-x-circle" Disabled="@isSubmitting">
+                        @(IsViewMode ? "Close" : "Cancel")
+                    </FormButton>
+                    @if (!IsViewMode)
+                    {
+                        <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check-circle">
+                            @(IsEdit ? "Update Category" : "Save Category")
+                        </FormButton>
+                    }
+                </div>
+            </EditForm>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private bool IsViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
+    private bool IsEdit => Id > 0 && !IsViewMode;
+    private bool IsCreate => Id == 0;
+
+    private CategoryViewModel model = new();
+    private List<BranchDto> branchList = new();
+    private List<CategoryDto> allCategories = new();
+    private List<CategoryDto> availableParentCategories = new();
+    private bool isLoading = true;
+    private bool notFound = false;
+    private bool isSubmitting = false;
+    private string? errorMessage;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadDropdownsAsync();
+
+        if (Id > 0)
+        {
+            await LoadItemAsync();
+        }
+        else
+        {
+            model = new CategoryViewModel
+            {
+                BranchId = UserSessionState.BranchId > 0 ? UserSessionState.BranchId : (branchList.FirstOrDefault()?.Id ?? 1),
+                IsActive = true
+            };
+            FilterParentCategories();
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadDropdownsAsync()
+    {
+        try
+        {
+            var branchTask = BranchService.GetAllBranchesAsync();
+            var categoryTask = CategoryService.GetAllAsync();
+            await Task.WhenAll(branchTask, categoryTask);
+            branchList = (await branchTask) ?? new List<BranchDto>();
+            allCategories = (await categoryTask) ?? new List<CategoryDto>();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading dropdowns: {ex.Message}";
+        }
+    }
+
+    private void FilterParentCategories()
+    {
+        // Must belong to the same branch, exclude self and any children that would cause a cycle
+        availableParentCategories = allCategories
+            .Where(c => c.BranchId == model.BranchId && c.Id != Id && c.ParentId != Id)
+            .OrderBy(c => c.CategoryName)
+            .ToList();
+    }
+
+    private async Task LoadItemAsync()
+    {
+        try
+        {
+            isLoading = true;
+            var dto = await CategoryService.GetByIdAsync(Id);
+            if (dto == null)
+            {
+                notFound = true;
+                return;
+            }
+
+            model = new CategoryViewModel
+            {
+                Id = dto.Id,
+                BranchId = dto.BranchId,
+                BranchName = dto.BranchName,
+                CategoryImage = dto.CategoryImage,
+                CategoryCode = dto.CategoryCode,
+                CategoryName = dto.CategoryName,
+                ParentId = dto.ParentId,
+                ParentCategoryName = dto.ParentCategoryName,
+                IsActive = dto.IsActive
+            };
+
+            FilterParentCategories();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading category: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void OnBranchChanged(int compId)
+    {
+        model.BranchId = compId;
+        model.ParentId = null;
+        FilterParentCategories();
+    }
+
+    private async Task SaveAsync()
+    {
+        if (IsViewMode) return;
+
+        try
+        {
+            isSubmitting = true;
+            errorMessage = null;
+
+            if (!ShouldDisplayBranchField && UserSessionState.BranchId > 0)
+            {
+                model.BranchId = UserSessionState.BranchId;
+            }
+
+            if (IsEdit)
+            {
+                var updateDto = new UpdateCategoryDto
+                {
+                    Id = model.Id,
+                    BranchId = model.BranchId,
+                    CategoryImage = model.CategoryImage?.Trim(),
+                    CategoryCode = model.CategoryCode.Trim(),
+                    CategoryName = model.CategoryName.Trim(),
+                    ParentId = model.ParentId,
+                    IsActive = model.IsActive,
+                    UpdatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1
+                };
+
+                var success = await CategoryService.UpdateAsync(updateDto);
+                if (success)
+                {
+                    Navigation.NavigateTo("/category");
+                }
+                else
+                {
+                    errorMessage = "Failed to update category. Check code uniqueness or parent category cycle.";
+                }
+            }
+            else
+            {
+                var createDto = new CreateCategoryDto
+                {
+                    BranchId = model.BranchId,
+                    CategoryImage = model.CategoryImage?.Trim(),
+                    CategoryCode = model.CategoryCode.Trim(),
+                    CategoryName = model.CategoryName.Trim(),
+                    ParentId = model.ParentId,
+                    IsActive = model.IsActive,
+                    CreatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1
+                };
+
+                var newId = await CategoryService.CreateAsync(createDto);
+                if (newId > 0)
+                {
+                    Navigation.NavigateTo("/category");
+                }
+                else
+                {
+                    errorMessage = "Failed to create category. Check code uniqueness within this branch.";
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error saving category: {ex.Message}";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private bool isUploadingImage = false;
+    private string? imageUploadError;
+
+    private async Task OnImageFileSelected(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            isUploadingImage = true;
+            imageUploadError = null;
+
+            var file = e.File;
+            if (file == null) return;
+
+            var result = await FileUploadHelper.UploadFileAsync(file, "category");
+            if (result.IsSuccess)
+            {
+                model.CategoryImage = result.Data;
+            }
+            else
+            {
+                imageUploadError = result.Message;
+            }
+        }
+        catch (Exception ex)
+        {
+            imageUploadError = $"Failed to save image: {ex.Message}";
+        }
+        finally
+        {
+            isUploadingImage = false;
+        }
+    }
+
+    private void RemoveImage()
+    {
+        if (!string.IsNullOrWhiteSpace(model.CategoryImage))
+        {
+            FileUploadHelper.DeleteFile(model.CategoryImage);
+        }
+        model.CategoryImage = null;
+        imageUploadError = null;
+    }
+
+    private void Back() => Navigation.NavigateTo("/category");
+}

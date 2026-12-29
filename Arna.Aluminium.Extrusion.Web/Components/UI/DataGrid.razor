@@ -1,0 +1,426 @@
+@namespace Arna.Aluminium.Extrusion.Web.Components.UI
+@using Arna.Aluminium.Extrusion.Share.Models
+@typeparam TItem
+@implements IDataGridSortable
+@implements IDisposable
+
+<CascadingValue Value="this" Name="DataGridInstance" IsFixed="true">
+    <div class="modern-datagrid-wrapper @Class" @attributes="AdditionalAttributes">
+        <!-- Top Search & Filter Bar -->
+        @if (ShowSearch || FilterToolbarContent != null)
+        {
+            <div class="card modern-card shadow-xs border-0 mb-2">
+                <div class="card-body py-2 px-3">
+                    <div class="row g-2 align-items-center">
+                        @if (ShowSearch)
+                        {
+                            <div class="@(FilterToolbarContent != null ? "col-12 col-md-5 col-lg-4" : "col-12 col-md-6")">
+                                <div class="input-group">
+                                    <span class="input-group-text bg-white border-end-0 text-muted ps-2.5 pe-1.5" style="border-color: #cbd5e1;">
+                                        <i class="bi bi-search text-muted small"></i>
+                                    </span>
+                                    <input type="text"
+                                           class="form-control border-start-0 ps-1"
+                                           style="border-color: #cbd5e1; font-size: 13px;"
+                                           placeholder="@SearchPlaceholder"
+                                           value="@SearchTerm"
+                                           @oninput="HandleSearchInput" />
+                                    @if (!string.IsNullOrWhiteSpace(SearchTerm))
+                                    {
+                                        <button class="btn btn-outline-secondary border-start-0 px-2 text-muted"
+                                                style="border-color: #cbd5e1;"
+                                                type="button"
+                                                @onclick="ClearSearch"
+                                                title="Clear search">
+                                            <i class="bi bi-x fs-6"></i>
+                                        </button>
+                                    }
+                                </div>
+                            </div>
+                        }
+
+                        @if (FilterToolbarContent != null)
+                        {
+                            <div class="col-12 @(ShowSearch ? "col-md-7 col-lg-8" : "col-12") d-flex align-items-center justify-content-start justify-content-md-end flex-wrap gap-2">
+                                @FilterToolbarContent
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+
+        <!-- Grid Container Card -->
+        <div class="grid-container-card">
+            <div class="table-responsive">
+                <table class="table modern-grid-table align-middle m-0">
+                    <thead class="table-light">
+                        <tr>
+                            @HeaderContent
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (IsLoading)
+                        {
+                            <tr>
+                                <td colspan="@ColSpan" class="p-5 text-center text-muted">
+                                    <div class="d-flex flex-column align-items-center justify-content-center gap-2 py-4">
+                                        <div class="spinner-border text-primary" role="status" style="width: 2rem; height: 2rem;">
+                                            <span class="visually-hidden">Loading records...</span>
+                                        </div>
+                                        <span class="small fw-semibold text-secondary">Loading records...</span>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                        else if (PagedItems.Any())
+                        {
+                            int localIndex = 0;
+                            @foreach (var item in PagedItems)
+                            {
+                                int overallIndex = (CurrentPage - 1) * PageSize + localIndex + 1;
+                                localIndex++;
+                                <tr>
+                                    @RowTemplate(new DataGridRowContext<TItem>(item, overallIndex))
+                                </tr>
+                            }
+                        }
+                        else
+                        {
+                            <tr>
+                                <td colspan="@ColSpan" class="p-5 text-center text-muted">
+                                    <div class="d-flex flex-column align-items-center justify-content-center gap-2 py-4">
+                                        <div class="rounded-circle bg-light d-flex align-items-center justify-content-center mb-1" style="width: 52px; height: 52px;">
+                                            <i class="bi bi-inbox fs-2 text-muted opacity-50"></i>
+                                        </div>
+                                        <span class="fw-bold text-dark" style="font-size: 14px;">No records found</span>
+                                        <span class="small text-muted" style="max-width: 320px;">
+                                            @(string.IsNullOrWhiteSpace(SearchTerm) 
+                                                ? "There are currently no records available in this view." 
+                                                : "No entries match your search query. Try adjusting your search keywords or clearing filters.")
+                                        </span>
+                                        @if (!string.IsNullOrWhiteSpace(SearchTerm))
+                                        {
+                                            <button type="button" class="btn btn-sm btn-outline-primary mt-2" @onclick="ClearSearch">
+                                                <i class="bi bi-arrow-counterclockwise me-1"></i> Clear Search
+                                            </button>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Pagination Footer -->
+            @if (ShowPagination && TotalCount > 0 && !IsLoading)
+            {
+                <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 px-3 py-2.5 border-top bg-light-subtle" style="font-size: 12.5px;">
+                    <div class="d-flex align-items-center gap-2 text-secondary">
+                        <span>Showing <strong>@StartRecordIndex</strong> to <strong>@EndRecordIndex</strong> of <strong>@TotalCount</strong> entries</span>
+                        @if (TotalCount != RawItemsCount)
+                        {
+                            <span class="badge bg-secondary-subtle text-secondary border px-1.5 py-0.5" style="font-size: 11px;">
+                                filtered from @RawItemsCount total
+                            </span>
+                        }
+                    </div>
+
+                    <div class="d-flex align-items-center gap-3">
+                        @if (ShowPageSizeSelector)
+                        {
+                            <div class="d-flex align-items-center gap-1.5">
+                                <span class="text-secondary small">Per page:</span>
+                                <select class="form-select form-select-sm py-0.5 px-2 text-secondary"
+                                        style="width: 70px; font-size: 12px; height: 28px;"
+                                        value="@PageSize"
+                                        @onchange="HandlePageSizeChanged">
+                                    <option value="10">10</option>
+                                    <option value="25">25</option>
+                                    <option value="50">50</option>
+                                    <option value="100">100</option>
+                                </select>
+                            </div>
+                        }
+
+                        @if (TotalPages > 1)
+                        {
+                            <nav aria-label="Table pagination">
+                                <ul class="pagination pagination-sm m-0 gap-1">
+                                    <li class="page-item @(CurrentPage <= 1 ? "disabled" : "")">
+                                        <button class="page-link rounded-1" @onclick="() => GoToPage(1)" title="First Page">
+                                            <i class="bi bi-chevron-double-left" style="font-size: 10px;"></i>
+                                        </button>
+                                    </li>
+                                    <li class="page-item @(CurrentPage <= 1 ? "disabled" : "")">
+                                        <button class="page-link rounded-1" @onclick="() => GoToPage(CurrentPage - 1)" title="Previous Page">
+                                            <i class="bi bi-chevron-left" style="font-size: 10px;"></i>
+                                        </button>
+                                    </li>
+
+                                    @foreach (var pageNum in GetVisiblePages())
+                                    {
+                                        if (pageNum == -1)
+                                        {
+                                            <li class="page-item disabled"><span class="page-link border-0">…</span></li>
+                                        }
+                                        else
+                                        {
+                                            <li class="page-item @(CurrentPage == pageNum ? "active" : "")">
+                                                <button class="page-link rounded-1" @onclick="() => GoToPage(pageNum)">
+                                                    @pageNum
+                                                </button>
+                                            </li>
+                                        }
+                                    }
+
+                                    <li class="page-item @(CurrentPage >= TotalPages ? "disabled" : "")">
+                                        <button class="page-link rounded-1" @onclick="() => GoToPage(CurrentPage + 1)" title="Next Page">
+                                            <i class="bi bi-chevron-right" style="font-size: 10px;"></i>
+                                        </button>
+                                    </li>
+                                    <li class="page-item @(CurrentPage >= TotalPages ? "disabled" : "")">
+                                        <button class="page-link rounded-1" @onclick="() => GoToPage(TotalPages)" title="Last Page">
+                                            <i class="bi bi-chevron-double-right" style="font-size: 10px;"></i>
+                                        </button>
+                                    </li>
+                                </ul>
+                            </nav>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+</CascadingValue>
+
+@code {
+    [Parameter] public IEnumerable<TItem>? Items { get; set; }
+    [Parameter] public bool IsLoading { get; set; }
+    [Parameter] public string SearchPlaceholder { get; set; } = "Search records...";
+    [Parameter] public Func<TItem, string, bool>? SearchPredicate { get; set; }
+    [Parameter] public RenderFragment? FilterToolbarContent { get; set; }
+    [Parameter] public RenderFragment? HeaderContent { get; set; }
+    [Parameter] public RenderFragment<DataGridRowContext<TItem>> RowTemplate { get; set; } = default!;
+    [Parameter] public int DefaultPageSize { get; set; } = 10;
+    [Parameter] public bool ShowSearch { get; set; } = true;
+    [Parameter] public bool ShowPagination { get; set; } = true;
+    [Parameter] public bool ShowPageSizeSelector { get; set; } = true;
+    [Parameter] public int ColSpan { get; set; } = 12;
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public bool ServerSide { get; set; }
+    [Parameter] public int ServerTotalCount { get; set; }
+    [Parameter] public EventCallback<PagedQueryRequest> OnServerQuery { get; set; }
+    [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? AdditionalAttributes { get; set; }
+
+    public string SearchTerm { get; set; } = string.Empty;
+    public int CurrentPage { get; set; } = 1;
+    public int PageSize { get; set; } = 10;
+    public string? CurrentSortColumn { get; private set; }
+    public bool IsSortAscending { get; private set; } = true;
+    private System.Threading.Timer? _searchDebounceTimer;
+
+
+    protected override void OnInitialized()
+    {
+        PageSize = DefaultPageSize > 0 ? DefaultPageSize : 10;
+    }
+
+    private void HandleSearchInput(ChangeEventArgs e)
+    {
+        var value = e.Value?.ToString() ?? string.Empty;
+        SearchTerm = value;
+        CurrentPage = 1;
+        if (ServerSide)
+        {
+            _searchDebounceTimer?.Dispose();
+            _searchDebounceTimer = new System.Threading.Timer(_ =>
+            {
+                _ = InvokeAsync(NotifyServerQueryAsync);
+            }, null, 300, System.Threading.Timeout.Infinite);
+        }
+        else
+        {
+            StateHasChanged();
+        }
+    }
+
+    private async Task ClearSearch()
+    {
+        SearchTerm = string.Empty;
+        CurrentPage = 1;
+        _searchDebounceTimer?.Dispose();
+        if (ServerSide)
+            await NotifyServerQueryAsync();
+        else
+            StateHasChanged();
+    }
+
+    public async void SortBy(string propertyName)
+    {
+        if (string.Equals(CurrentSortColumn, propertyName, StringComparison.OrdinalIgnoreCase))
+        {
+            IsSortAscending = !IsSortAscending;
+        }
+        else
+        {
+            CurrentSortColumn = propertyName;
+            IsSortAscending = true;
+        }
+        CurrentPage = 1;
+        if (ServerSide)
+            await InvokeAsync(NotifyServerQueryAsync);
+        else
+            StateHasChanged();
+    }
+
+    private async Task NotifyServerQueryAsync()
+    {
+        if (OnServerQuery.HasDelegate)
+        {
+            await OnServerQuery.InvokeAsync(new PagedQueryRequest(
+                CurrentPage,
+                PageSize,
+                string.IsNullOrWhiteSpace(SearchTerm) ? null : SearchTerm.Trim(),
+                CurrentSortColumn,
+                !IsSortAscending));
+        }
+    }
+
+    private int RawItemsCount => ServerSide ? ServerTotalCount : (Items?.Count() ?? 0);
+
+    private IEnumerable<TItem> FilteredItems
+    {
+        get
+        {
+            if (Items == null) return Enumerable.Empty<TItem>();
+
+            var list = Items.AsEnumerable();
+
+            // 1. Text Search Filter (Multi-Token Universal Search)
+            if (!string.IsNullOrWhiteSpace(SearchTerm))
+            {
+                var tokens = SearchTerm.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                if (tokens.Length > 0)
+                {
+                    if (SearchPredicate != null)
+                    {
+                        list = list.Where(item => tokens.All(t => SearchPredicate(item, t)));
+                    }
+                    else
+                    {
+                        var props = typeof(TItem).GetProperties().Where(p => p.CanRead).ToList();
+                        list = list.Where(item =>
+                        {
+                            return tokens.All(t =>
+                            {
+                                foreach (var prop in props)
+                                {
+                                    var val = prop.GetValue(item);
+                                    if (val != null)
+                                    {
+                                        var strVal = val.ToString();
+                                        if (!string.IsNullOrEmpty(strVal) && strVal.Contains(t, StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            return true;
+                                        }
+                                    }
+                                }
+                                return false;
+                            });
+                        });
+                    }
+                }
+            }
+
+            // 2. Sorting
+            if (!string.IsNullOrEmpty(CurrentSortColumn))
+            {
+                var prop = typeof(TItem).GetProperty(CurrentSortColumn, System.Reflection.BindingFlags.IgnoreCase | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+                if (prop != null)
+                {
+                    list = IsSortAscending
+                        ? list.OrderBy(x => prop.GetValue(x, null))
+                        : list.OrderByDescending(x => prop.GetValue(x, null));
+                }
+            }
+
+            return list;
+        }
+    }
+
+    private int TotalCount => ServerSide ? ServerTotalCount : FilteredItems.Count();
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling((double)TotalCount / PageSize));
+
+    private IEnumerable<TItem> PagedItems
+    {
+        get
+        {
+            if (ServerSide) return Items ?? Enumerable.Empty<TItem>();
+            if (!ShowPagination) return FilteredItems;
+            return FilteredItems.Skip((CurrentPage - 1) * PageSize).Take(PageSize);
+        }
+    }
+
+    private int StartRecordIndex => TotalCount == 0 ? 0 : (CurrentPage - 1) * PageSize + 1;
+    private int EndRecordIndex => Math.Min(CurrentPage * PageSize, TotalCount);
+
+    private async Task GoToPage(int page)
+    {
+        if (page < 1) page = 1;
+        if (page > TotalPages) page = TotalPages;
+        CurrentPage = page;
+        if (ServerSide)
+            await NotifyServerQueryAsync();
+        else
+            StateHasChanged();
+    }
+
+    private async Task HandlePageSizeChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var newSize) && newSize > 0)
+        {
+            PageSize = newSize;
+            CurrentPage = 1;
+            if (ServerSide)
+                await NotifyServerQueryAsync();
+            else
+                StateHasChanged();
+        }
+    }
+
+    public void Dispose()
+    {
+        _searchDebounceTimer?.Dispose();
+    }
+
+    private List<int> GetVisiblePages()
+    {
+        var pages = new List<int>();
+        int total = TotalPages;
+        int current = CurrentPage;
+
+        if (total <= 7)
+        {
+            for (int i = 1; i <= total; i++) pages.Add(i);
+            return pages;
+        }
+
+        pages.Add(1);
+        if (current > 3) pages.Add(-1); // -1 = ellipsis
+
+        int start = Math.Max(2, current - 1);
+        int end = Math.Min(total - 1, current + 1);
+
+        for (int i = start; i <= end; i++)
+        {
+            if (!pages.Contains(i)) pages.Add(i);
+        }
+
+        if (current < total - 2) pages.Add(-1);
+        if (!pages.Contains(total)) pages.Add(total);
+
+        return pages;
+    }
+}

@@ -1,0 +1,73 @@
+@namespace Arna.Aluminium.Extrusion.Web.Components.UI
+@using Microsoft.AspNetCore.Components.Web
+
+<button type="@Type"
+        class="@GetButtonClasses()"
+        disabled="@(Disabled || Loading)"
+        title="@Title"
+        @onclick="HandleClick"
+        @attributes="AdditionalAttributes">
+    @if (Loading)
+    {
+        <span class="spinner-border spinner-border-sm me-1.5" role="status" aria-hidden="true"></span>
+    }
+    else if (!string.IsNullOrEmpty(IconClass))
+    {
+        <i class="@IconClass me-1.5"></i>
+    }
+    @if (ChildContent != null)
+    {
+        @ChildContent
+    }
+    else if (!string.IsNullOrEmpty(Text))
+    {
+        <span>@Text</span>
+    }
+</button>
+
+@code {
+    [Parameter] public string? Text { get; set; }
+    [Parameter] public string Variant { get; set; } = "default"; // default, save, clear, destructive, danger, outline, secondary, ghost, link
+    [Parameter] public string Size { get; set; } = "default"; // default, sm, lg, icon
+    [Parameter] public string Type { get; set; } = "button";
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public bool Loading { get; set; }
+    [Parameter] public bool IsSubmitting { get => Loading; set => Loading = value; }
+    [Parameter] public string? Title { get; set; }
+    [Parameter] public string? IconClass { get; set; }
+    [Parameter] public string Class { get; set; } = string.Empty;
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public EventCallback<MouseEventArgs> OnClick { get; set; }
+    [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private string GetButtonClasses()
+    {
+        var variantClass = Variant.ToLowerInvariant() switch
+        {
+            "save" => "btn-erp-save",
+            "clear" => "btn-erp-clear",
+            "destructive" or "danger" => "btn btn-danger",
+            "outline" => "btn btn-outline-secondary",
+            "secondary" => "btn btn-light border text-secondary",
+            "ghost" => "btn btn-link text-secondary text-decoration-none p-1",
+            "link" => "btn btn-link text-primary p-0 text-decoration-none",
+            _ => "btn btn-primary"
+        };
+
+        var sizeClass = Size.ToLowerInvariant() switch
+        {
+            "sm" => "btn-sm",
+            "lg" => "btn-lg",
+            "icon" => "p-1 d-inline-flex align-items-center justify-content-center",
+            _ => ""
+        };
+
+        return $"d-inline-flex align-items-center justify-content-center {variantClass} {sizeClass} {Class}".Trim();
+    }
+
+    private async Task HandleClick(MouseEventArgs e)
+    {
+        if (Disabled || Loading) return;
+        await OnClick.InvokeAsync(e);
+    }
+}

@@ -1,0 +1,196 @@
+@page "/plant"
+@page "/plants"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IPlantService PlantService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.ViewModels.AccessControlViewModel
+@using BlazorBootstrap
+
+<PageTitle>Plants - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    @if (isLoading)
+    {
+        <div class="d-flex align-items-center justify-content-center min-vh-50 py-5">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Loading extrusion plants...</span>
+            </div>
+        </div>
+    }
+    else
+    {
+        <PageHeader Title="Plants" Description="Manage manufacturing extrusion facilities, plant codes, and locations." IconClass="bi bi-building-gear">
+            <button type="button" class="btn-modern-secondary" @onclick="LoadPlants" disabled="@isLoading">
+                <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+            </button>
+            @if (CanCreatePage)
+            {
+                <button type="button" class="btn-modern-primary" @onclick="NavigateToAdd">
+                    <i class="bi bi-plus-lg"></i> Add Plant
+                </button>
+            }
+        </PageHeader>
+
+        @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+        {
+            <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+                <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+                <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+            </div>
+        }
+
+        <DataGrid TItem="PlantViewModel"
+                  Items="@plantList"
+                  IsLoading="@isLoading"
+                  SearchPlaceholder="Search plant code, plant name, city, state..."
+                  SearchPredicate="@((p, term) =>
+                      (!string.IsNullOrEmpty(p.PlantCode) && p.PlantCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                      (!string.IsNullOrEmpty(p.PlantName) && p.PlantName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                      (!string.IsNullOrEmpty(p.City) && p.City.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                      (!string.IsNullOrEmpty(p.StateName) && p.StateName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                      (!string.IsNullOrEmpty(p.BranchName) && p.BranchName.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+                  DefaultPageSize="10"
+                  ColSpan="7">
+            <HeaderContent>
+                <th class="text-center" style="width: 60px;">NO</th>
+                <DataGridColumnHeader Title="PLANT CODE" PropertyName="PlantCode" Style="width: 130px;" />
+                <DataGridColumnHeader Title="PLANT NAME" PropertyName="PlantName" />
+                <DataGridColumnHeader Title="LOCATION / CITY" PropertyName="City" Style="width: 150px;" />
+                <DataGridColumnHeader Title="STATE" PropertyName="StateName" Style="width: 140px;" />
+                <th class="text-center" style="width: 110px;">STATUS</th>
+                @if (CanEditPage || CanDeletePage)
+                {
+                    <th class="text-center" style="width: 110px;">ACTIONS</th>
+                }
+            </HeaderContent>
+            <RowTemplate Context="row">
+                <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+                <td><code class="code-badge">@row.Item.PlantCode</code></td>
+                <td>
+                    <div class="d-flex align-items-center gap-2">
+                        <div class="header-icon-badge" style="width: 28px; height: 28px; font-size: 13px;">
+                            <i class="bi bi-building-gear text-primary" style="font-size: 14px !important;"></i>
+                        </div>
+                        <span class="cell-name-bold">@row.Item.PlantName</span>
+                    </div>
+                </td>
+                <td><span class="cell-desc-text">@(string.IsNullOrWhiteSpace(row.Item.City) ? "–" : row.Item.City)</span></td>
+                <td><span class="cell-desc-text">@(string.IsNullOrWhiteSpace(row.Item.StateName) ? "–" : row.Item.StateName)</span></td>
+                <td class="text-center">
+                    <FormBadge Variant="@(row.Item.IsActive ? "active" : "inactive")" />
+                </td>
+                @if (CanEditPage || CanDeletePage)
+                {
+                    <td class="text-center">
+                        <div class="action-buttons-group justify-content-center">
+                            @if (CanEditPage)
+                            {
+                                <button type="button" class="action-btn action-btn-edit" title="Edit Plant" @onclick="() => NavigateToEdit(row.Item.Id)">
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                            }
+                            @if (CanDeletePage)
+                            {
+                                <button type="button" class="action-btn action-btn-delete" title="Delete Plant" @onclick="() => DeletePlant(row.Item.Id)">
+                                    <i class="bi bi-trash3"></i>
+                                </button>
+                            }
+                        </div>
+                    </td>
+                }
+            </RowTemplate>
+        </DataGrid>
+    }
+}
+
+@code {
+    private bool isLoading = true;
+    private List<PlantViewModel> plantList = new();
+    private string? feedbackMessage;
+    private bool isSuccessFeedback = true;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadPlants();
+    }
+
+    private async Task LoadPlants()
+    {
+        try
+        {
+            isLoading = true;
+            feedbackMessage = null;
+            var targetBranchId = ShouldDisplayBranchField ? 0 : UserSessionState.BranchId;
+            var dtos = await PlantService.GetAllPlantsAsync(targetBranchId);
+            var mapped = dtos?.Select(d => new PlantViewModel
+            {
+                Id = d.Id,
+                BranchId = d.BranchId,
+                BranchName = d.BranchName,
+                PlantCode = d.PlantCode,
+                PlantName = d.PlantName,
+                Address1 = d.Address1,
+                StateId = d.StateId,
+                StateName = d.StateName,
+                City = d.City,
+                IsActive = d.IsActive
+            }).ToList() ?? new List<PlantViewModel>();
+
+            if (!ShouldDisplayPlantField && UserSessionState.PlantId.HasValue && UserSessionState.PlantId.Value > 0)
+            {
+                mapped = mapped.Where(p => p.Id == UserSessionState.PlantId.Value).ToList();
+            }
+
+            plantList = mapped;
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error loading plants: {ex.Message}";
+            isSuccessFeedback = false;
+            plantList = new List<PlantViewModel>();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task DeletePlant(int id)
+    {
+        bool confirm = await JS.InvokeAsync<bool>("confirm", "Are you sure you want to delete this plant?");
+        if (!confirm) return;
+
+        try
+        {
+            var success = await PlantService.DeleteAsync(id);
+            if (success)
+            {
+                feedbackMessage = "Plant deleted successfully.";
+                isSuccessFeedback = true;
+                await LoadPlants();
+            }
+            else
+            {
+                feedbackMessage = "Failed to delete plant.";
+                isSuccessFeedback = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error deleting plant: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+    }
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/plant/add");
+    private void NavigateToEdit(int id) => Navigation.NavigateTo($"/plant/edit/{id}");
+}

@@ -1,0 +1,676 @@
+@page "/techreview"
+@page "/technicalreview"
+@page "/technical-reviews"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject ISalesOrderService SalesOrderService
+@inject ITechnicalFeasibilityService TechReviewService
+@inject IDieMasterService DieService
+@inject IProcessRouteMasterService RouteService
+@inject IAlloyService AlloyService
+@inject ITemperService TemperService
+@inject IStatusMasterService StatusService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Technical Reviews - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Technical Reviews" Description="Tooling qualification, metallurgy validation, and order line sign-off." IconClass="bi bi-clipboard-check">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadData" disabled="@isLoading" title="Refresh technical review queue">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i>
+            <span>Refresh</span>
+        </button>
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <DataGrid TItem="SalesOrderPendingReviewItemDto"
+              Items="@FilteredLines"
+              IsLoading="@isLoading"
+              SearchPlaceholder="Search SO #, Customer, Item, Profile, Die, BOM, Status, Report..."
+              SearchPredicate="@((l, term) => MatchesSearch(l, term))"
+              DefaultPageSize="10"
+              ColSpan="10">
+        <FilterToolbarContent>
+            <div class="erp-filter-segmented d-flex" role="tablist" aria-label="Review status filters">
+                <button type="button"
+                        class="erp-filter-tab erp-filter-tab-pending @(selectedFilter == "PENDING" ? "active" : "")"
+                        @onclick="@(() => SetFilter("PENDING"))">
+                    <span class="erp-filter-dot dot-pending"></span>
+                    <span>Pending</span>
+                    <span class="erp-filter-badge erp-filter-badge-pending">@PendingCount</span>
+                </button>
+                <button type="button"
+                        class="erp-filter-tab erp-filter-tab-approved @(selectedFilter == "PASS" ? "active" : "")"
+                        @onclick="@(() => SetFilter("PASS"))">
+                    <span class="erp-filter-dot dot-approved"></span>
+                    <span>Approved</span>
+                    <span class="erp-filter-badge erp-filter-badge-approved">@ApprovedCount</span>
+                </button>
+                <button type="button"
+                        class="erp-filter-tab erp-filter-tab-conditional @(selectedFilter == "CONDITIONAL" ? "active" : "")"
+                        @onclick="@(() => SetFilter("CONDITIONAL"))">
+                    <span class="erp-filter-dot dot-conditional"></span>
+                    <span>Conditional</span>
+                    <span class="erp-filter-badge erp-filter-badge-conditional">@ConditionalCount</span>
+                </button>
+                <button type="button"
+                        class="erp-filter-tab erp-filter-tab-infeasible @(selectedFilter == "FAIL" ? "active" : "")"
+                        @onclick="@(() => SetFilter("FAIL"))">
+                    <span class="erp-filter-dot dot-infeasible"></span>
+                    <span>Infeasible</span>
+                    <span class="erp-filter-badge erp-filter-badge-infeasible">@FailCount</span>
+                </button>
+                <button type="button"
+                        class="erp-filter-tab erp-filter-tab-all @(selectedFilter == "ALL" ? "active" : "")"
+                        @onclick="@(() => SetFilter("ALL"))">
+                    <span class="erp-filter-dot dot-all"></span>
+                    <span>All Lines</span>
+                    <span class="erp-filter-badge">@reviewLines.Count</span>
+                </button>
+            </div>
+        </FilterToolbarContent>
+        <HeaderContent>
+            <th class="text-center" style="width: 60px;">NO</th>
+            <DataGridColumnHeader Title="SO NO" PropertyName="OrderNo" Style="width: 140px;" />
+            <DataGridColumnHeader Title="CUSTOMER" PropertyName="CustomerName" />
+            <DataGridColumnHeader Title="ITEM / PRODUCT" PropertyName="ItemCode" />
+            <DataGridColumnHeader Title="PROFILE" PropertyName="ProfileCode" Style="width: 150px;" />
+            <th style="width: 160px;">REQ. ALLOY/TEMPER</th>
+            <DataGridColumnHeader Title="QUANTITY" PropertyName="OrderQuantity" HeaderClass="text-end" Style="width: 130px;" />
+            <DataGridColumnHeader Title="REVIEW STATUS" PropertyName="TechnicalReviewStatusCode" Style="width: 150px;" />
+            <th style="width: 140px;">REQUIRED BOM</th>
+            <th style="width: 180px;">TECHNICAL REPORT</th>
+            @if (CanViewPage || CanCreatePage || CanEditPage || CanDeletePage || CanApproveRejectPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+            {
+                <th class="text-center" style="width: 190px; white-space: nowrap;">ACTIONS</th>
+            }
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+            <td>
+                <code class="code-badge">@row.Item.OrderNo</code>
+                <div class="text-muted small">Line #@row.Item.LineNo</div>
+            </td>
+            <td>
+                <div>
+                    <div class="cell-name-bold">@row.Item.CustomerName</div>
+                    <div class="text-muted small">@row.Item.CustomerCode</div>
+                </div>
+            </td>
+            <td>
+                <div>
+                    <span>@row.Item.ItemCode</span>
+                    <div class="text-muted small">@row.Item.ItemName</div>
+                </div>
+            </td>
+            <td>
+                @if (!string.IsNullOrEmpty(row.Item.ProfileCode))
+                {
+                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle">@row.Item.ProfileCode</span>
+                }
+                else
+                {
+                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Custom / New Dwg</span>
+                }
+                @if (!string.IsNullOrEmpty(row.Item.DrawingRevision))
+                {
+                    <div class="text-muted small mt-1"><i class="bi bi-file-earmark-code me-1"></i>Rev: @row.Item.DrawingRevision</div>
+                }
+            </td>
+            <td>
+                <div>
+                    <span class="badge bg-light text-dark border me-1">@(row.Item.AlloyCode ?? "-")</span>
+                    <span class="badge bg-light text-dark border">@(row.Item.TemperCode ?? "-")</span>
+                    @if (!string.IsNullOrEmpty(row.Item.FinishCode))
+                    {
+                        <div class="text-muted small mt-1">Finish: @row.Item.FinishCode</div>
+                    }
+                </div>
+            </td>
+            <td class="text-end">
+                <span>@row.Item.OrderQuantity.ToString("N2")</span> @row.Item.UomCode
+                @if (row.Item.RequiredLengthMm.HasValue)
+                {
+                    <div class="text-muted small">@row.Item.RequiredLengthMm.Value.ToString("N0") mm</div>
+                }
+            </td>
+            <td>
+                <span class="@GetReviewStatusBadgeClass(row.Item.TechnicalReviewStatusCode)">
+                    @(string.IsNullOrEmpty(row.Item.TechnicalReviewStatusCode) ? "PENDING REVIEW" : row.Item.TechnicalReviewStatusCode)
+                </span>
+                @if (row.Item.TechnicalReviewDate.HasValue)
+                {
+                    <div class="text-muted small mt-1">@row.Item.TechnicalReviewDate.Value.ToString("dd MMM yyyy")</div>
+                }
+            </td>
+            <td>
+                @if (row.Item.RequiredBOMId.HasValue && row.Item.RequiredBOMId.Value > 0)
+                {
+                    <span class="badge bg-light text-dark border">@(string.IsNullOrEmpty(row.Item.RequiredBOMCode) ? $"BOM #{row.Item.RequiredBOMId}" : row.Item.RequiredBOMCode)</span>
+                    <div class="text-muted small">BOM ID: @row.Item.RequiredBOMId</div>
+                }
+                else
+                {
+                    <span class="text-muted small">-</span>
+                }
+            </td>
+            <td>
+                @if (!string.IsNullOrWhiteSpace(row.Item.TechnicalReport))
+                {
+                    <div class="small text-truncate" style="max-width: 170px;" title="@row.Item.TechnicalReport">
+                        <i class="bi bi-file-earmark-text text-primary me-1"></i>@row.Item.TechnicalReport
+                    </div>
+                }
+                else
+                {
+                    <span class="text-muted small">No report logged</span>
+                }
+            </td>
+            @if (CanViewPage || CanCreatePage || CanEditPage || CanDeletePage || CanApproveRejectPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+            {
+                <td class="text-center" style="white-space: nowrap;">
+                    <div class="d-inline-flex justify-content-center align-items-center gap-1 flex-nowrap">
+                        @if (CanApproveRejectPage || CanReviewTechnicalFeasibility || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+                        {
+                            <button type="button"
+                                    class="action-btn @(CanQuickApprove(row.Item) ? "action-btn-approve" : "")"
+                                    style="@(CanQuickApprove(row.Item) ? "color: #15803d; background-color: #dcfce7; border-color: #bbf7d0;" : "color: #64748b; background-color: #f1f5f9; border-color: #cbd5e1; opacity: 0.7;")"
+                                    @onclick="@(() => QuickPassLine(row.Item))"
+                                    disabled="@(isActionInProgress || !CanQuickApprove(row.Item))"
+                                    title="@(CanQuickApprove(row.Item) ? "Approve Technical Feasibility (PASS)" : GetApprovalFreezeReason(row.Item))">
+                                <i class="bi @(CanQuickApprove(row.Item) ? "bi-check-lg" : "bi-lock-fill")"></i>
+                            </button>
+
+                            <button type="button"
+                                    class="action-btn action-btn-delete"
+                                    @onclick="@(() => QuickRejectLine(row.Item))"
+                                    disabled="@isActionInProgress"
+                                    title="Mark Infeasible (FAIL) / Reject">
+                                <i class="bi bi-x-lg"></i>
+                            </button>
+                        }
+
+                        @if (row.Item.TechnicalReviewStatusCode == "PASS" || row.Item.TechnicalReviewStatusCode == "TR_PASS")
+                        {
+                            @if (CanCreate("/productionorders") || CanCreatePage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+                            {
+                                <button type="button" class="action-btn action-btn-view" style="color: #7c3aed; background-color: #ede9fe; border-color: #ddd6fe;" @onclick="@(() => NavigateToCreateProductionOrder(row.Item.SalesOrderId))" disabled="@isActionInProgress" title="Plan Production Order for this Approved Sales Order">
+                                    <i class="bi bi-clipboard-plus"></i>
+                                </button>
+                            }
+                        }
+
+                        @if (row.Item.TechnicalReviewId.HasValue)
+                        {
+                            @if (CanEditPage && row.Item.CanEdit)
+                            {
+                                <button type="button" class="action-btn action-btn-review" @onclick="@(() => NavigateToReviewDetails(row.Item.TechnicalReviewId.Value))" disabled="@isActionInProgress" title="Edit Full Engineering Review">
+                                    <i class="bi bi-sliders"></i>
+                                </button>
+                                <button type="button" class="action-btn action-btn-edit" @onclick="@(() => ResetReview(row.Item))" disabled="@isActionInProgress" title="Cancel review & reset line to Pending">
+                                    <i class="bi bi-arrow-counterclockwise"></i>
+                                </button>
+                            }
+                        }
+                        else if (CanCreatePage || CanEditPage)
+                        {
+                            <button type="button" class="action-btn action-btn-review" @onclick="@(() => NavigateToCreateReview(row.Item.SalesOrderItemId))" disabled="@isActionInProgress" title="Perform Full Technical Review">
+                                <i class="bi bi-clipboard-check"></i>
+                            </button>
+                        }
+
+                        @if (row.Item.TechnicalReviewId.HasValue && CanDeletePage && row.Item.CanDelete && row.Item.TechnicalReviewStatusCode != "TR_PASS" && row.Item.TechnicalReviewStatusCode != "PASS")
+                        {
+                            <button type="button" class="action-btn action-btn-delete" @onclick="@(() => SoftDeleteReview(row.Item))" disabled="@isActionInProgress" title="Soft Delete Review">
+                                <i class="bi bi-trash3"></i>
+                            </button>
+                        }
+                    </div>
+                </td>
+            }
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    protected override string PagePermissionKey => "/technicalreview";
+
+    private bool isLoading = true;
+    private bool isActionInProgress = false;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback;
+    private string selectedFilter = "PENDING";
+    private List<SalesOrderPendingReviewItemDto> reviewLines = new();
+
+    private List<DieMasterDto> dieList = new();
+    private List<ProcessRouteMasterDto> routeList = new();
+    private List<AlloyDto> alloyList = new();
+    private List<TemperDto> temperList = new();
+    private List<StatusMasterDto> techStatusList = new();
+
+    private static bool MatchesSearch(SalesOrderPendingReviewItemDto l, string term)
+    {
+        if (string.IsNullOrWhiteSpace(term)) return true;
+        var t = term.Trim();
+        return (l.OrderNo != null && l.OrderNo.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               ("Line #" + l.LineNo).Contains(t, StringComparison.OrdinalIgnoreCase) ||
+               ("Line " + l.LineNo).Contains(t, StringComparison.OrdinalIgnoreCase) ||
+               l.LineNo.ToString().Contains(t, StringComparison.OrdinalIgnoreCase) ||
+               (l.CustomerName != null && l.CustomerName.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (l.CustomerCode != null && l.CustomerCode.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (l.ItemCode != null && l.ItemCode.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (l.ItemName != null && l.ItemName.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (l.ProfileCode != null && l.ProfileCode.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (l.AlloyCode != null && l.AlloyCode.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (l.TemperCode != null && l.TemperCode.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (l.FinishCode != null && l.FinishCode.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (l.UomCode != null && l.UomCode.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               l.OrderQuantity.ToString().Contains(t, StringComparison.OrdinalIgnoreCase) ||
+               l.OrderQuantity.ToString("N2").Contains(t, StringComparison.OrdinalIgnoreCase) ||
+               (l.RequiredLengthMm.HasValue && l.RequiredLengthMm.Value.ToString().Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (l.TechnicalReviewNo != null && l.TechnicalReviewNo.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (l.TechnicalReviewStatusCode != null && l.TechnicalReviewStatusCode.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (l.OrderItemStatusCode != null && l.OrderItemStatusCode.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (l.RequiredBOMCode != null && l.RequiredBOMCode.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (l.RequiredBOMId.HasValue && ("BOM #" + l.RequiredBOMId).Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (l.RequiredDieCode != null && l.RequiredDieCode.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (l.PlantName != null && l.PlantName.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (l.CustomerSpecification != null && l.CustomerSpecification.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (l.DrawingRevision != null && l.DrawingRevision.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (l.TechnicalReport != null && l.TechnicalReport.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (l.OrderDate != DateTime.MinValue && (l.OrderDate.ToString("dd-MMM-yyyy").Contains(t, StringComparison.OrdinalIgnoreCase) || l.OrderDate.ToString("dd MMM yyyy").Contains(t, StringComparison.OrdinalIgnoreCase))) ||
+               (l.TechnicalReviewDate.HasValue && (l.TechnicalReviewDate.Value.ToString("dd-MMM-yyyy").Contains(t, StringComparison.OrdinalIgnoreCase) || l.TechnicalReviewDate.Value.ToString("dd MMM yyyy").Contains(t, StringComparison.OrdinalIgnoreCase))) ||
+               (IsPendingStatus(l) && "pending".Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (IsApprovedStatus(l) && ("approved".Contains(t, StringComparison.OrdinalIgnoreCase) || "feasible".Contains(t, StringComparison.OrdinalIgnoreCase) || "pass".Contains(t, StringComparison.OrdinalIgnoreCase))) ||
+               (IsConditionalStatus(l) && "conditional".Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (IsFailStatus(l) && ("infeasible".Contains(t, StringComparison.OrdinalIgnoreCase) || "failed".Contains(t, StringComparison.OrdinalIgnoreCase) || "reject".Contains(t, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private static bool IsPendingStatus(SalesOrderPendingReviewItemDto l) =>
+        !l.TechnicalReviewId.HasValue ||
+        string.IsNullOrEmpty(l.TechnicalReviewStatusCode) ||
+        l.TechnicalReviewStatusCode == "PENDING" ||
+        l.TechnicalReviewStatusCode == "TR_PENDING" ||
+        l.TechnicalReviewStatusCode == "MANUFACTURE";
+
+    private static bool IsApprovedStatus(SalesOrderPendingReviewItemDto l) =>
+        l.TechnicalReviewStatusCode == "PASS" || l.TechnicalReviewStatusCode == "TR_PASS";
+
+    private static bool IsConditionalStatus(SalesOrderPendingReviewItemDto l) =>
+        l.TechnicalReviewStatusCode == "CONDITIONAL" || l.TechnicalReviewStatusCode == "TR_CONDITIONAL";
+
+    private static bool IsFailStatus(SalesOrderPendingReviewItemDto l) =>
+        l.TechnicalReviewStatusCode == "FAIL" || l.TechnicalReviewStatusCode == "TR_FAIL";
+
+    private int PendingCount => reviewLines.Count(IsPendingStatus);
+    private int ApprovedCount => reviewLines.Count(IsApprovedStatus);
+    private int ConditionalCount => reviewLines.Count(IsConditionalStatus);
+    private int FailCount => reviewLines.Count(IsFailStatus);
+
+    private IEnumerable<SalesOrderPendingReviewItemDto> FilteredLines
+    {
+        get
+        {
+            IEnumerable<SalesOrderPendingReviewItemDto> query;
+            if (selectedFilter == "PENDING")
+                query = reviewLines.Where(IsPendingStatus);
+            else if (selectedFilter == "PASS")
+                query = reviewLines.Where(IsApprovedStatus);
+            else if (selectedFilter == "CONDITIONAL")
+                query = reviewLines.Where(IsConditionalStatus);
+            else if (selectedFilter == "FAIL")
+                query = reviewLines.Where(IsFailStatus);
+            else
+                query = reviewLines;
+
+            return query.OrderBy(l => IsPendingStatus(l) ? 0 : 1)
+                        .ThenByDescending(l => l.OrderDate)
+                        .ThenBy(l => l.OrderNo)
+                        .ThenBy(l => l.LineNo);
+        }
+    }
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await Task.WhenAll(LoadDropdownsAsync(), LoadData());
+    }
+
+    private async Task LoadDropdownsAsync()
+    {
+        try
+        {
+            var dieTask = DieService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0);
+            var routeTask = RouteService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0);
+            var alloyTask = AlloyService.GetAllAsync(CurrentBranchId);
+            var temperTask = TemperService.GetAllAsync(CurrentBranchId);
+            var techStatusTask = StatusService.GetByGroupAsync("TECHNICAL_REVIEW", CurrentBranchId);
+
+            await Task.WhenAll(dieTask, routeTask, alloyTask, temperTask, techStatusTask);
+
+            dieList = (await dieTask) ?? new();
+            routeList = (await routeTask) ?? new();
+            alloyList = (await alloyTask) ?? new();
+            temperList = (await temperTask) ?? new();
+            techStatusList = (await techStatusTask) ?? new();
+        }
+        catch { }
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        feedbackMessage = null;
+        try
+        {
+            reviewLines = await SalesOrderService.GetPendingTechnicalReviewAsync(CurrentBranchId, CurrentPlantId ?? 0)
+                ?? new List<SalesOrderPendingReviewItemDto>();
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error loading engineering review queue: {ex.Message}";
+            isSuccessFeedback = false;
+            reviewLines = new List<SalesOrderPendingReviewItemDto>();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void SetFilter(string filter) => selectedFilter = filter;
+
+    private void ViewSalesOrderDocument(int salesOrderId)
+    {
+        Navigation.NavigateTo($"/salesorder/view/{salesOrderId}");
+    }
+
+    private void NavigateToCreateProductionOrder(int salesOrderId)
+    {
+        Navigation.NavigateTo($"/productionorder/add?salesOrderId={salesOrderId}");
+    }
+
+    private void NavigateToCreateReview(int orderItemId)
+    {
+        Navigation.NavigateTo($"/technicalreview/add?orderItemId={orderItemId}");
+    }
+
+    private void NavigateToReviewDetails(int reviewId)
+    {
+        Navigation.NavigateTo($"/technicalreview/edit/{reviewId}");
+    }
+
+    private bool CanQuickApprove(SalesOrderPendingReviewItemDto item) =>
+        item.TechnicalReviewId.HasValue && item.TechnicalReviewId.Value > 0 &&
+        item.ProfileId.HasValue && item.ProfileId.Value > 0 &&
+        item.RequiredDieId.HasValue && item.RequiredDieId.Value > 0 && item.IsDieActive &&
+        item.RequiredBOMId.HasValue && item.RequiredBOMId.Value > 0 && item.IsBOMApproved;
+
+    private string GetApprovalFreezeReason(SalesOrderPendingReviewItemDto item)
+    {
+        if (!item.TechnicalReviewId.HasValue || item.TechnicalReviewId.Value <= 0)
+            return "Approval Frozen: Open Full Engineering Review first to assign Profile, Die, and BOM.";
+        if (!item.ProfileId.HasValue || item.ProfileId.Value <= 0)
+            return "Approval Frozen: No confirmed Profile section assigned. Open Engineering Review to assign a Profile.";
+        if (!item.RequiredDieId.HasValue || item.RequiredDieId.Value <= 0)
+            return "Approval Frozen: No Extrusion Die selected. Open Engineering Review to assign an ACTIVE Die.";
+        if (!item.IsDieActive)
+            return $"Approval Frozen: Selected Die ({item.RequiredDieCode}) is not in ACTIVE status.";
+        if (!item.RequiredBOMId.HasValue || item.RequiredBOMId.Value <= 0)
+            return "Approval Frozen: No BOM selected. Open Engineering Review to assign an Approved BOM.";
+        if (!item.IsBOMApproved)
+            return $"Approval Frozen: Selected BOM ({item.RequiredBOMCode}) is not Approved.";
+        return "Ready for approval";
+    }
+
+    private async Task QuickPassLine(SalesOrderPendingReviewItemDto item)
+    {
+        if (!CanQuickApprove(item))
+        {
+            feedbackMessage = GetApprovalFreezeReason(item);
+            isSuccessFeedback = false;
+            return;
+        }
+
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", $"Approve technical feasibility (PASS) for order '{item.OrderNo}' Line #{item.LineNo} with Die '{item.RequiredDieCode}' and BOM '{item.RequiredBOMCode}'?");
+        if (!confirmed) return;
+
+        isActionInProgress = true;
+        try
+        {
+            var passStatus = techStatusList.FirstOrDefault(s => s.StatusCode == "PASS" || s.StatusCode == "TR_PASS");
+            if (passStatus == null)
+            {
+                feedbackMessage = "PASS technical review status is not configured in StatusMaster.";
+                isSuccessFeedback = false;
+                return;
+            }
+
+            var defaultEmp = ResolveLoggedInEmployeeId(item.BranchId);
+            var defaultAlloy = item.AlloyId ?? alloyList.FirstOrDefault()?.Id;
+            var defaultTemper = item.TemperId ?? temperList.FirstOrDefault()?.Id;
+            var defaultRoute = routeList.FirstOrDefault()?.Id;
+
+            if (!item.TechnicalReviewId.HasValue || item.TechnicalReviewId.Value <= 0)
+            {
+                feedbackMessage = "Please perform Full Engineering Review (clipboard icon) to manually select the Profile, Extrusion Die, and Approved BOM before approving.";
+                isSuccessFeedback = false;
+                return;
+            }
+
+            var existingReview = await TechReviewService.GetByIdAsync(item.TechnicalReviewId.Value);
+            if (existingReview == null)
+            {
+                feedbackMessage = "Technical review record could not be loaded.";
+                isSuccessFeedback = false;
+                return;
+            }
+
+            if (!existingReview.RequiredDieId.HasValue || existingReview.RequiredDieId.Value <= 0)
+            {
+                feedbackMessage = $"Please open Full Engineering Review for {item.OrderNo} Line #{item.LineNo} to manually select an ACTIVE Extrusion Die before approving.";
+                isSuccessFeedback = false;
+                return;
+            }
+
+            if (!existingReview.RequiredBOMId.HasValue || existingReview.RequiredBOMId.Value <= 0)
+            {
+                feedbackMessage = $"Please open Full Engineering Review for {item.OrderNo} Line #{item.LineNo} to manually select an Approved BOM before approving.";
+                isSuccessFeedback = false;
+                return;
+            }
+
+            var updateDto = new UpdateTechnicalFeasibilityReviewDto
+            {
+                Id = existingReview.Id,
+                BranchId = item.BranchId,
+                PlantId = item.PlantId,
+                SalesOrderItemId = item.SalesOrderItemId,
+                ReviewNo = existingReview.ReviewNo,
+                ReviewedByEmployeeId = existingReview.ReviewedByEmployeeId > 0 ? existingReview.ReviewedByEmployeeId : defaultEmp,
+                ReviewDate = existingReview.ReviewDate,
+                StatusId = passStatus.Id,
+                ConfirmedProfileId = existingReview.ProfileId ?? item.ProfileId,
+                NewCustomProfileRequired = existingReview.NewCustomProfileRequired,
+                NewCustomDieRequired = existingReview.NewCustomDieRequired,
+                RequiredAlloyId = existingReview.RequiredAlloyId ?? defaultAlloy,
+                RequiredTemperId = existingReview.RequiredTemperId ?? defaultTemper,
+                RequiredDieId = existingReview.RequiredDieId,
+                RequiredBOMId = existingReview.RequiredBOMId,
+                RequiredProcessRouteId = existingReview.RequiredProcessRouteId ?? defaultRoute,
+                RequiredFinishMasterId = existingReview.RequiredFinishMasterId ?? item.FinishMasterId,
+                TechnicalReport = existingReview.TechnicalReport,
+                Remarks = string.IsNullOrWhiteSpace(existingReview.Remarks) ? "Approved via Quick Feasibility Pass" : existingReview.Remarks,
+                ReportDocumentPath = existingReview.ReportDocumentPath,
+                IsActive = true,
+                UpdatedBy = CurrentUserId > 0 ? CurrentUserId : (UserSessionState.UserId > 0 ? UserSessionState.UserId : 1)
+            };
+            var ok = await TechReviewService.UpdateAsync(updateDto);
+            if (!ok)
+            {
+                feedbackMessage = "Approval failed: ensure the manually selected Die is ACTIVE and BOM is APPROVED inside Engineering Review.";
+                isSuccessFeedback = false;
+                return;
+            }
+
+            feedbackMessage = $"Order {item.OrderNo} Line #{item.LineNo} marked as Feasible (PASS).";
+            isSuccessFeedback = true;
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+        finally
+        {
+            isActionInProgress = false;
+        }
+    }
+
+    private async Task QuickRejectLine(SalesOrderPendingReviewItemDto item)
+    {
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", $"Reject / Mark order '{item.OrderNo}' Line #{item.LineNo} as INFEASIBLE?");
+        if (!confirmed) return;
+
+        isActionInProgress = true;
+        try
+        {
+            var failStatus = techStatusList.FirstOrDefault(s => s.StatusCode == "FAIL" || s.StatusCode == "TR_FAIL");
+            if (failStatus == null) return;
+            var defaultEmp = ResolveLoggedInEmployeeId(item.BranchId);
+
+            if (item.TechnicalReviewId.HasValue && item.TechnicalReviewId.Value > 0)
+            {
+                await TechReviewService.UpdateAsync(new UpdateTechnicalFeasibilityReviewDto
+                {
+                    Id = item.TechnicalReviewId.Value,
+                    BranchId = item.BranchId,
+                    PlantId = item.PlantId,
+                    SalesOrderItemId = item.SalesOrderItemId,
+                    ReviewNo = item.TechnicalReviewNo ?? $"TR-{DateTime.Now:yyyyMMdd}-{item.SalesOrderItemId}",
+                    ReviewedByEmployeeId = defaultEmp,
+                    ReviewDate = DateTime.Today,
+                    StatusId = failStatus.Id,
+                    Remarks = "Tooling or profile geometry exceeds press capability.",
+                    IsActive = true
+                });
+            }
+            else
+            {
+                await TechReviewService.CreateAsync(new CreateTechnicalFeasibilityReviewDto
+                {
+                    BranchId = item.BranchId,
+                    PlantId = item.PlantId,
+                    SalesOrderItemId = item.SalesOrderItemId,
+                    ReviewNo = $"TR-{DateTime.Now:yyyyMMdd}-{new Random().Next(100, 999)}",
+                    ReviewedByEmployeeId = defaultEmp,
+                    ReviewDate = DateTime.Today,
+                    StatusId = failStatus.Id,
+                    Remarks = "Tooling or profile geometry exceeds press capability.",
+                    IsActive = true
+                });
+            }
+
+            feedbackMessage = $"Order {item.OrderNo} Line #{item.LineNo} marked as Infeasible (FAIL).";
+            isSuccessFeedback = true;
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+        finally
+        {
+            isActionInProgress = false;
+        }
+    }
+
+    private int ResolveLoggedInEmployeeId(int branchId)
+    {
+        return CurrentUserId > 0 ? CurrentUserId : (UserSessionState.UserId > 0 ? UserSessionState.UserId : 1);
+    }
+
+    private async Task ResetReview(SalesOrderPendingReviewItemDto item)
+    {
+        if (!item.TechnicalReviewId.HasValue || item.TechnicalReviewId.Value <= 0) return;
+        isActionInProgress = true;
+
+        try
+        {
+            var success = await TechReviewService.DeleteAsync(item.TechnicalReviewId.Value);
+            if (success)
+            {
+                feedbackMessage = $"Review reset for Order {item.OrderNo} Line #{item.LineNo}. Line reverted to Pending.";
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error resetting review: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+        finally
+        {
+            isActionInProgress = false;
+        }
+    }
+
+    private async Task SoftDeleteReview(SalesOrderPendingReviewItemDto item)
+    {
+        if (!item.TechnicalReviewId.HasValue || item.TechnicalReviewId.Value <= 0) return;
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", $"Soft delete technical review '{item.TechnicalReviewNo}'? Line will be reset to Pending.");
+        if (!confirmed) return;
+
+        isActionInProgress = true;
+        try
+        {
+            var success = await TechReviewService.DeleteAsync(item.TechnicalReviewId.Value);
+            if (success)
+            {
+                feedbackMessage = $"Review '{item.TechnicalReviewNo}' soft-deleted successfully.";
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+        finally
+        {
+            isActionInProgress = false;
+        }
+    }
+
+    private string GetReviewStatusBadgeClass(string? code)
+    {
+        return code?.ToUpper() switch
+        {
+            "PASS" or "TR_PASS" or "FEASIBILITY_APPROVED" => "badge bg-success text-white",
+            "CONDITIONAL" or "TR_CONDITIONAL" => "badge bg-info text-white",
+            "FAIL" or "TR_FAIL" or "CANCELLED" => "badge bg-danger text-white",
+            _ => "badge bg-warning text-dark"
+        };
+    }
+}

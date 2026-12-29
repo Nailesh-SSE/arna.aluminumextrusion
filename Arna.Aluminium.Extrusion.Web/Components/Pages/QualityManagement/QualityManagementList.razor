@@ -1,0 +1,123 @@
+@page "/quality-management"
+
+<PageTitle>Quality Overview - Arna Aluminium ERP</PageTitle>
+@inherits SecuredPageBase
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@inject IQualityManagementService QaService
+
+<div class="container-fluid py-3">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h4 class="mb-0">Quality Overview</h4>
+            <small class="text-muted">Quality parameters, inspection plans, batch releases, NCRs, and rework orders.</small>
+        </div>
+        <button class="btn btn-outline-primary btn-sm" @onclick="LoadDataAsync">
+            <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+        </button>
+    </div>
+
+    <ul class="nav nav-tabs mb-3">
+        <li class="nav-item"><button class="nav-link @(_tab == "plans" ? "active" : "")" @onclick='() => _tab = "plans"'>Plans (@_plans.Count)</button></li>
+        <li class="nav-item"><button class="nav-link @(_tab == "releases" ? "active" : "")" @onclick='() => _tab = "releases"'>Releases (@_releases.Count)</button></li>
+        <li class="nav-item"><button class="nav-link @(_tab == "ncr" ? "active" : "")" @onclick='() => _tab = "ncr"'>NCRs (@_ncrs.Count)</button></li>
+        <li class="nav-item"><button class="nav-link @(_tab == "rework" ? "active" : "")" @onclick='() => _tab = "rework"'>Rework (@_reworks.Count)</button></li>
+        <li class="nav-item"><button class="nav-link @(_tab == "params" ? "active" : "")" @onclick='() => _tab = "params"'>Parameters (@_params.Count)</button></li>
+    </ul>
+
+    @if (_loading)
+    {
+        <div class="text-center py-4"><div class="spinner-border text-primary"></div></div>
+    }
+    else if (_tab == "plans")
+    {
+        <div class="card shadow-sm"><div class="table-responsive"><table class="table table-hover table-sm mb-0">
+            <thead class="table-light"><tr><th>Plan Code</th><th>Version</th><th>Effective From</th><th>Effective To</th><th>Status</th></tr></thead>
+            <tbody>
+                @foreach (var p in _plans)
+                {
+                    <tr><td class="fw-semibold">@p.QualityPlanCode</td><td>v@p.VersionNo</td><td>@p.EffectiveFrom</td><td>@p.EffectiveTo</td><td><span class="badge bg-secondary">@p.StatusCode</span></td></tr>
+                }
+                @if (_plans.Count == 0) { <tr><td colspan="5" class="text-center text-muted py-4">No quality plans found.</td></tr> }
+            </tbody>
+        </table></div></div>
+    }
+    else if (_tab == "releases")
+    {
+        <div class="card shadow-sm"><div class="table-responsive"><table class="table table-hover table-sm mb-0">
+            <thead class="table-light"><tr><th>Release No</th><th>WIP Batch Id</th><th class="text-end">Qty</th><th class="text-end">Weight (kg)</th><th>Date</th></tr></thead>
+            <tbody>
+                @foreach (var r in _releases)
+                {
+                    <tr><td class="fw-semibold">@r.ReleaseNo</td><td>@r.WIPBatchId</td><td class="text-end">@r.ReleasedQuantity.ToString("N2")</td><td class="text-end">@r.ReleasedWeight.ToString("N2")</td><td>@r.ReleaseDate.ToLocalTime().ToString("dd-MMM-yyyy")</td></tr>
+                }
+                @if (_releases.Count == 0) { <tr><td colspan="5" class="text-center text-muted py-4">No quality releases found.</td></tr> }
+            </tbody>
+        </table></div></div>
+    }
+    else if (_tab == "ncr")
+    {
+        <div class="card shadow-sm"><div class="table-responsive"><table class="table table-hover table-sm mb-0">
+            <thead class="table-light"><tr><th>NCR No</th><th>Severity</th><th>Disposition</th><th class="text-end">Affected Qty</th><th class="text-end">Weight</th></tr></thead>
+            <tbody>
+                @foreach (var n in _ncrs)
+                {
+                    <tr><td class="fw-semibold">@n.NCRNo</td><td><span class="badge bg-warning text-dark">@n.Severity</span></td><td>@(n.Disposition ?? "-")</td><td class="text-end">@(n.AffectedQuantity?.ToString("N2") ?? "-")</td><td class="text-end">@(n.AffectedWeight?.ToString("N2") ?? "-")</td></tr>
+                }
+                @if (_ncrs.Count == 0) { <tr><td colspan="5" class="text-center text-muted py-4">No non-conformances found.</td></tr> }
+            </tbody>
+        </table></div></div>
+    }
+    else if (_tab == "rework")
+    {
+        <div class="card shadow-sm"><div class="table-responsive"><table class="table table-hover table-sm mb-0">
+            <thead class="table-light"><tr><th>Rework No</th><th>NCR Id</th><th>Source WIP</th><th class="text-end">Planned Qty</th><th class="text-end">Planned Wt</th></tr></thead>
+            <tbody>
+                @foreach (var w in _reworks)
+                {
+                    <tr><td class="fw-semibold">@w.ReworkNo</td><td>@w.NonConformanceId</td><td>@w.SourceWIPBatchId</td><td class="text-end">@w.PlannedQuantity.ToString("N2")</td><td class="text-end">@w.PlannedWeight.ToString("N2")</td></tr>
+                }
+                @if (_reworks.Count == 0) { <tr><td colspan="5" class="text-center text-muted py-4">No rework orders found.</td></tr> }
+            </tbody>
+        </table></div></div>
+    }
+    else
+    {
+        <div class="card shadow-sm"><div class="table-responsive"><table class="table table-hover table-sm mb-0">
+            <thead class="table-light"><tr><th>Code</th><th>Name</th><th>Type</th><th>Active</th></tr></thead>
+            <tbody>
+                @foreach (var p in _params)
+                {
+                    <tr><td class="fw-semibold">@p.ParameterCode</td><td>@p.ParameterName</td><td>@p.ParameterType</td><td>@(p.IsActive ? "Yes" : "No")</td></tr>
+                }
+                @if (_params.Count == 0) { <tr><td colspan="4" class="text-center text-muted py-4">No quality parameters found.</td></tr> }
+            </tbody>
+        </table></div></div>
+    }
+</div>
+
+@code {
+    private string _tab = "plans";
+    private bool _loading;
+    private List<QualityParameterMasterDto> _params = new();
+    private List<QualityPlanDto> _plans = new();
+    private List<QualityReleaseDto> _releases = new();
+    private List<NonConformanceDto> _ncrs = new();
+    private List<ReworkOrderDto> _reworks = new();
+
+    protected override async Task OnInitializedAsync() => await LoadDataAsync();
+
+    private async Task LoadDataAsync()
+    {
+        _loading = true;
+        try
+        {
+            _params = await QaService.GetParametersAsync();
+            _plans = await QaService.GetPlansAsync();
+            _releases = await QaService.GetReleasesAsync();
+            _ncrs = await QaService.GetNonConformancesAsync();
+            _reworks = await QaService.GetReworkOrdersAsync();
+        }
+        finally { _loading = false; }
+    }
+}

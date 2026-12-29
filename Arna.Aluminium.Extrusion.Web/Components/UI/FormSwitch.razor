@@ -1,0 +1,52 @@
+@namespace Arna.Aluminium.Extrusion.Web.Components.UI
+
+<div class="form-check form-switch erp-form-switch @(Disabled ? "opacity-50" : "") @Class">
+    <input type="checkbox"
+           class="form-check-input"
+           role="switch"
+           checked="@CurrentValue"
+           @onchange="HandleChange"
+           disabled="@Disabled"
+           id="@SwitchId" />
+    @if (ChildContent != null)
+    {
+        <label class="form-check-label select-none ms-1" for="@SwitchId">@ChildContent</label>
+    }
+    else if (!string.IsNullOrEmpty(Label))
+    {
+        <label class="form-check-label select-none ms-1" for="@SwitchId">@Label</label>
+    }
+</div>
+
+@code {
+    [Parameter] public string? Id { get; set; }
+    [Parameter] public string? Label { get; set; }
+
+    [Parameter] public bool Checked { get; set; }
+    [Parameter] public EventCallback<bool> CheckedChanged { get; set; }
+
+    [Parameter] public bool? Value { get; set; }
+    [Parameter] public EventCallback<bool> ValueChanged { get; set; }
+
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public string Class { get; set; } = string.Empty;
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private bool CurrentValue => Value ?? Checked;
+
+    private string SwitchId => !string.IsNullOrEmpty(Id) ? Id : "sw-" + Math.Abs((Label ?? GetHashCode().ToString()).GetHashCode());
+
+    private async Task HandleChange(ChangeEventArgs e)
+    {
+        if (Disabled) return;
+        var isChecked = (bool)(e.Value ?? false);
+        Checked = isChecked;
+        if (Value.HasValue) Value = isChecked;
+
+        if (CheckedChanged.HasDelegate)
+            await CheckedChanged.InvokeAsync(isChecked);
+
+        if (ValueChanged.HasDelegate)
+            await ValueChanged.InvokeAsync(isChecked);
+    }
+}

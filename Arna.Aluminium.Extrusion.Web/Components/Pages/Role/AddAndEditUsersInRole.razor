@@ -1,0 +1,569 @@
+@page "/usersinrole/add"
+@page "/usersinrole/edit/{Id:int}"
+@page "/users-in-role/add"
+@page "/users-in-role/edit/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IUsersInRoleService UsersInRoleService
+@inject IUserService UserService
+@inject IRoleService RoleService
+@inject IBranchService BranchService
+@inject ICompanyService CompanyService
+@inject IPlantService PlantService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Share.Enums
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.ViewModels.AccessControlViewModel
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>@(IsEdit ? "Edit User Role Assignment" : "Assign User to Role") - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess || (IsEdit && !CanEditPage) || (!IsEdit && !CanCreatePage) || isAccessDenied)
+{
+    <AccessDenied ReturnUrl="/users-in-role" ButtonText="Back to Assignments" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <!-- 1. Fixed Top Header Card -->
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-person-gear"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">@(IsEdit ? "Edit User Role Assignment" : "Assign User to Security Role")</h3>
+                    <p class="erp-header-subtitle">@(Id > 0 ? "Modify authorization tier, assigned branch, and plant access scopes." : "Attach an enterprise security role, branch scope, and specific plant permissions to a user.")</p>
+                </div>
+            </div>
+            <button type="button" class="btn-erp-back" @onclick="Back">
+                <i class="bi bi-arrow-left"></i> Back to List
+            </button>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+            </div>
+        }
+
+        <!-- 2. Form with Scrollable Body & Fixed Footer -->
+        <EditForm Model="@model" OnValidSubmit="HandleSubmit" autocomplete="off" class="erp-form-flex-container">
+            <DataAnnotationsValidator />
+
+            <div class="erp-form-scrollable-body">
+                <!-- 1. User & Role Assignment Section Card -->
+                <div class="erp-section-card">
+                    <div class="d-flex align-items-center gap-2 mb-3 fw-bold text-dark" style="font-size: 0.9375rem;">
+                        <i class="bi bi-person-badge text-dark"></i>
+                        <span>User & Security Role Mapping</span>
+                    </div>
+
+                    <div class="row g-3">
+                        <!-- User Account -->
+                        <div class="col-12 col-md-6">
+                            <label class="form-label">User Account <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int"
+                                              @bind-Value="model.UserId"
+                                              Options="@(userList.Select(u => new SelectOption<int>(u.Id, u.UserName, $"({u.Name})")))"
+                                              Placeholder="-- Select User Account --" />
+                            <div class="text-danger small mt-1">
+                                <ValidationMessage For="@(() => model.UserId)" />
+                            </div>
+                        </div>
+
+                        <!-- Role -->
+                        <div class="col-12 col-md-6">
+                            <label class="form-label">Security Role <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int"
+                                              @bind-Value="model.RoleId"
+                                              Options="@(roleList.Select(r => new SelectOption<int>(r.Id, r.RoleName)))"
+                                              Placeholder="-- Select Security Role --" />
+                            <div class="text-danger small mt-1">
+                                <ValidationMessage For="@(() => model.RoleId)" />
+                            </div>
+                        </div>
+
+                        @if (ShouldDisplayBranchField)
+                        {
+                            <!-- Company (before Branch) -->
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Company</label>
+                                <SearchableSelect TValue="int"
+                                                  Value="@(model.CompanyId ?? 0)"
+                                                  ValueChanged="OnCompanySelectedAsync"
+                                                  Options="@(companyList.Select(h => new SelectOption<int>(h.Id, $"{h.CompanyCode} - {h.CompanyName}")))"
+                                                  Placeholder="-- All / Optional Company --" />
+                            </div>
+
+                            <!-- Branch -->
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Branch <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int"
+                                                  Value="@model.BranchId"
+                                                  OnChange="OnBranchSelectedAsync"
+                                                  Options="@(FilteredBranchList.Select(c => new SelectOption<int>(c.Id, c.BranchName)))"
+                                                  Placeholder="-- Select Branch --" />
+                                <div class="text-danger small mt-1">
+                                    <ValidationMessage For="@(() => model.BranchId)" />
+                                </div>
+                            </div>
+                        }
+
+                        <!-- Access Scope -->
+                        <div class="col-12 col-md-6">
+                            <label class="form-label">Access Scope <span class="text-danger">*</span></label>
+                            @if (!ShouldDisplayPlantField)
+                            {
+                                <input type="text" class="form-control text-muted" value="Plant Restricted" readonly disabled />
+                            }
+                            else
+                            {
+                                <SearchableSelect TValue="AccessScope"
+                                                  Value="@model.AccessScope"
+                                                  OnChange="OnAccessScopeSelected"
+                                                  Options="@accessScopeOptions"
+                                                  Placeholder="-- Select Access Scope --" />
+                            }
+                            <p class="text-muted small mt-1 mb-0">
+                                @if (!ShouldDisplayPlantField)
+                                {
+                                    <span>User can only access data for your assigned plant.</span>
+                                }
+                                else if (model.AccessScope == AccessScope.Branch)
+                                {
+                                    <span>User can access and view all plant data belonging to the selected branch.</span>
+                                }
+                                else
+                                {
+                                    <span>User can only access and view data for the explicitly assigned plant(s) below.</span>
+                                }
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. Plant Scope Selection Section Card (when Scope == Plant and ShouldDisplayPlantField) -->
+                @if (model.AccessScope == AccessScope.Plant && ShouldDisplayPlantField)
+                {
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center justify-content-between mb-3">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-building-gear text-dark"></i>
+                                <span>Restricted Plant Scope Assignments</span>
+                            </div>
+                            @if (plantList.Count > 1 && model.SelectedPlantIds.Count < plantList.Count && model.SelectedPlantIds.All(id => id > 0))
+                            {
+                                <button type="button" class="btn-modern-primary py-1 px-3" @onclick="AddPlantDropdown" title="Add another plant">
+                                    <i class="bi bi-plus-lg"></i> Add Plant
+                                </button>
+                            }
+                        </div>
+
+                        @if (isLoadingPlants)
+                        {
+                            <div class="d-flex align-items-center gap-2 text-muted small py-2">
+                                <span class="spinner-border spinner-border-sm text-primary" role="status"></span>
+                                <span>Loading branch plants...</span>
+                            </div>
+                        }
+                        else if (!plantList.Any())
+                        {
+                            <div class="alert alert-warning py-2 px-3 small rounded-3 mb-0">
+                                <i class="bi bi-exclamation-circle me-1"></i> No active plants found for this branch. Please create a plant first.
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="d-flex flex-column gap-2">
+                                @for (int i = 0; i < model.SelectedPlantIds.Count; i++)
+                                {
+                                    var index = i;
+                                    var currentSelectedId = model.SelectedPlantIds[index];
+                                    var availableForThisRow = GetAvailablePlantsForRow(index);
+
+                                    <div class="d-flex align-items-center gap-2">
+                                        <div class="flex-grow-1">
+                                            <SearchableSelect TValue="int"
+                                                              Value="@currentSelectedId"
+                                                              OnChange="@((int plantId) => OnPlantSelected(index, plantId))"
+                                                              Options="@(availableForThisRow.Select(plant => new SelectOption<int>(plant.Id, plant.PlantName, $"({plant.PlantCode}) - {plant.City}")))"
+                                                              Placeholder="-- Select Plant --"
+                                                              HasError="@(currentSelectedId <= 0)" />
+                                        </div>
+
+                                        @if (model.SelectedPlantIds.Count > 1)
+                                        {
+                                            <button type="button" class="action-btn action-btn-delete"
+                                                    @onclick="() => RemovePlantDropdown(index)" title="Delete this plant assignment">
+                                                <i class="bi bi-trash3"></i>
+                                            </button>
+                                        }
+                                    </div>
+                                }
+                            </div>
+
+                            @if (model.SelectedPlantIds.Any(id => id <= 0))
+                            {
+                                <div class="text-danger small mt-2">
+                                    <i class="bi bi-exclamation-circle me-1"></i> Please select a valid plant for all plant selection dropdowns.
+                                </div>
+                            }
+                        }
+                    </div>
+                }
+            </div>
+
+            <!-- 3. Fixed Footer Action Buttons -->
+            <div class="erp-form-footer">
+                <FormButton Variant="clear" OnClick="ClearForm" IconClass="bi bi-arrow-clockwise">
+                    Clear
+                </FormButton>
+                <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check-circle">
+                    @(IsEdit ? "Update Assignment" : "Assign Role")
+                </FormButton>
+            </div>
+        </EditForm>
+    </div>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    private bool IsEdit => Id.HasValue && Id.Value > 0;
+
+    private UsersInRoleViewModel model = new();
+    private List<UserDto> userList = new();
+    private List<RoleDto> roleList = new();
+    private List<CompanyDto> companyList = new();
+    private List<BranchDto> branchList = new();
+    private IEnumerable<BranchDto> FilteredBranchList =>
+        model.CompanyId.HasValue && model.CompanyId.Value > 0
+            ? branchList.Where(c => c.CompanyId == model.CompanyId.Value)
+            : branchList;
+    private List<PlantDto> plantList = new();
+    private bool isLoadingPlants = false;
+    private bool isSubmitting = false;
+    private bool isAccessDenied = false;
+    private string? errorMessage;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadLookups();
+        if (IsEdit)
+        {
+            await LoadMapping();
+        }
+    }
+
+    private async Task LoadLookups()
+    {
+        try
+        {
+            int branchFilter = UserSessionState.IsGlobal ? 0 : UserSessionState.BranchId;
+            var uRes = await UserService.GetUsersAsync(branchFilter);
+            if (uRes != null)
+            {
+                userList = UserSessionState.IsGlobal ? uRes : uRes.Where(u => !u.IsGlobal).ToList();
+            }
+
+            var rRes = await RoleService.GetRolesAsync(branchId: branchFilter);
+            if (rRes != null)
+            {
+                roleList = UserSessionState.IsGlobal
+                    ? rRes
+                    : rRes.Where(r => r.Id != 1 && r.BranchId.HasValue && r.BranchId.Value > 0).ToList();
+            }
+
+            if (UserSessionState.IsGlobal)
+            {
+                companyList = await CompanyService.GetAllAsync() ?? new();
+                var cRes = await BranchService.GetBranchesAsync();
+                if (cRes != null)
+                {
+                    branchList = cRes;
+                    if (!IsEdit && branchList.Any())
+                    {
+                        model.BranchId = branchList.First().Id;
+                        await LoadPlantsForBranch(model.BranchId);
+                    }
+                }
+            }
+            else
+            {
+                model.BranchId = UserSessionState.BranchId;
+                if (!ShouldDisplayPlantField && UserSessionState.PlantId.HasValue && UserSessionState.PlantId.Value > 0)
+                {
+                    model.AccessScope = AccessScope.Plant;
+                    model.SelectedPlantIds = new List<int> { UserSessionState.PlantId.Value };
+                }
+                await LoadPlantsForBranch(model.BranchId);
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Error loading users and roles: " + ex.Message;
+        }
+    }
+
+    private async Task LoadMapping()
+    {
+        try
+        {
+            var d = await UsersInRoleService.GetByIdAsync(Id!.Value);
+            if (d != null)
+            {
+                if (!UserSessionState.IsGlobal && (d.RoleId == 1 || d.BranchId != UserSessionState.BranchId))
+                {
+                    isAccessDenied = true;
+                    return;
+                }
+
+                model = new UsersInRoleViewModel
+                {
+                    Id = d.Id,
+                    UserId = d.UserId,
+                    RoleId = d.RoleId,
+                    CompanyId = d.CompanyId,
+                    CompanyName = d.CompanyName,
+                    BranchId = d.BranchId,
+                    AccessScope = d.AccessScope,
+                    SelectedPlantIds = (d.SelectedPlantIds != null && d.SelectedPlantIds.Any())
+                        ? d.SelectedPlantIds
+                        : new List<int> { 0 },
+                    PlantIds = d.PlantIds,
+                    PlantNamesDisplay = d.PlantNamesDisplay
+                };
+
+                if (!model.SelectedPlantIds.Any())
+                {
+                    model.SelectedPlantIds.Add(0);
+                }
+
+                await LoadPlantsForBranch(model.BranchId);
+            }
+            else
+            {
+                errorMessage = "Could not load user role assignment details.";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Error loading assignment: " + ex.Message;
+        }
+    }
+
+    private readonly List<SelectOption<AccessScope>> accessScopeOptions = new()
+    {
+        new(AccessScope.Company, "Company", "Access to all branches & plants under this Company"),
+        new(AccessScope.Branch, "Branch", "Access to all plants of this branch"),
+        new(AccessScope.Plant, "Plant", "Access restricted to specific plant(s)")
+    };
+
+    private async Task OnCompanySelectedAsync(int companyId)
+    {
+        model.CompanyId = companyId > 0 ? companyId : null;
+        var filtered = FilteredBranchList.ToList();
+        if (filtered.Any() && !filtered.Any(c => c.Id == model.BranchId))
+        {
+            model.BranchId = filtered.First().Id;
+            await LoadPlantsForBranch(model.BranchId);
+        }
+    }
+
+    private async Task OnBranchSelectedAsync(int branchId)
+    {
+        model.BranchId = branchId;
+        model.SelectedPlantIds = new List<int> { 0 };
+        await LoadPlantsForBranch(branchId);
+    }
+
+    private async Task LoadPlantsForBranch(int branchId)
+    {
+        if (branchId <= 0)
+        {
+            plantList.Clear();
+            return;
+        }
+
+        isLoadingPlants = true;
+        try
+        {
+            var res = await PlantService.GetPlantsByBranchAsync(branchId);
+            plantList = res ?? new List<PlantDto>();
+
+            if (model.AccessScope == AccessScope.Plant && !model.SelectedPlantIds.Any())
+            {
+                model.SelectedPlantIds.Add(0);
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Error loading plants: " + ex.Message;
+        }
+        finally
+        {
+            isLoadingPlants = false;
+        }
+    }
+
+    private void OnAccessScopeSelected(AccessScope scope)
+    {
+        model.AccessScope = scope;
+        if (scope == AccessScope.Plant && !model.SelectedPlantIds.Any())
+        {
+            model.SelectedPlantIds = new List<int> { 0 };
+        }
+        else if (scope == AccessScope.Branch)
+        {
+            model.SelectedPlantIds.Clear();
+        }
+    }
+
+    private List<PlantDto> GetAvailablePlantsForRow(int rowIndex)
+    {
+        var currentSelectedId = (rowIndex >= 0 && rowIndex < model.SelectedPlantIds.Count)
+            ? model.SelectedPlantIds[rowIndex]
+            : 0;
+
+        var selectedOtherRowIds = model.SelectedPlantIds
+            .Where((id, idx) => idx != rowIndex && id > 0)
+            .ToHashSet();
+
+        return plantList
+            .Where(p => !selectedOtherRowIds.Contains(p.Id) || p.Id == currentSelectedId)
+            .ToList();
+    }
+
+    private void OnPlantSelected(int rowIndex, int plantId)
+    {
+        if (rowIndex >= 0 && rowIndex < model.SelectedPlantIds.Count)
+        {
+            model.SelectedPlantIds[rowIndex] = plantId;
+        }
+    }
+
+    private void AddPlantDropdown()
+    {
+        if (plantList.Count > model.SelectedPlantIds.Count)
+        {
+            model.SelectedPlantIds.Add(0);
+        }
+    }
+
+    private void RemovePlantDropdown(int rowIndex)
+    {
+        if (rowIndex >= 0 && rowIndex < model.SelectedPlantIds.Count && model.SelectedPlantIds.Count > 1)
+        {
+            model.SelectedPlantIds.RemoveAt(rowIndex);
+        }
+    }
+
+    private async Task HandleSubmit()
+    {
+        if (!ShouldDisplayBranchField && UserSessionState.BranchId > 0)
+        {
+            model.BranchId = UserSessionState.BranchId;
+        }
+        if (!ShouldDisplayPlantField && UserSessionState.PlantId.HasValue && UserSessionState.PlantId.Value > 0)
+        {
+            model.AccessScope = AccessScope.Plant;
+            model.SelectedPlantIds = new List<int> { UserSessionState.PlantId.Value };
+        }
+
+        if (model.UserId <= 0 || model.RoleId <= 0 || model.BranchId <= 0)
+        {
+            errorMessage = "Please select user, role, and branch.";
+            return;
+        }
+
+        if (model.AccessScope == AccessScope.Plant)
+        {
+            var validPlantIds = model.SelectedPlantIds.Where(id => id > 0).Distinct().ToList();
+            if (!validPlantIds.Any())
+            {
+                errorMessage = "Please select at least one plant for Plant-level access scope.";
+                return;
+            }
+            model.SelectedPlantIds = validPlantIds;
+        }
+
+        isSubmitting = true;
+        errorMessage = null;
+
+        try
+        {
+            if (IsEdit)
+            {
+                var updateDto = new UpdateUsersInRoleDto
+                {
+                    Id = model.Id,
+                    UserId = model.UserId,
+                    RoleId = model.RoleId,
+                    CompanyId = model.CompanyId,
+                    BranchId = model.BranchId,
+                    AccessScope = model.AccessScope,
+                    SelectedPlantIds = model.SelectedPlantIds,
+                    IsActive = model.IsActive,
+                    UpdatedBy = CurrentUserId
+                };
+
+                var success = await UsersInRoleService.UpdateAsync(updateDto);
+                if (success)
+                {
+                    Navigation.NavigateTo("/users-in-role");
+                }
+                else
+                {
+                    errorMessage = "Failed to update role assignment.";
+                }
+            }
+            else
+            {
+                var dto = new CreateUsersInRoleDto
+                {
+                    UserId = model.UserId,
+                    RoleId = model.RoleId,
+                    CompanyId = model.CompanyId,
+                    BranchId = model.BranchId,
+                    AccessScope = model.AccessScope,
+                    SelectedPlantIds = model.SelectedPlantIds,
+                    IsActive = model.IsActive,
+                    CreatedBy = CurrentUserId
+                };
+
+                var newId = await UsersInRoleService.CreateAsync(dto);
+                if (newId > 0)
+                {
+                    Navigation.NavigateTo("/users-in-role");
+                }
+                else
+                {
+                    errorMessage = "Failed to assign role to user.";
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Error: " + ex.Message;
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private void ClearForm()
+    {
+        model = new UsersInRoleViewModel
+        {
+            BranchId = branchList.FirstOrDefault()?.Id ?? 1,
+            RoleId = roleList.FirstOrDefault()?.Id ?? 1
+        };
+        errorMessage = null;
+    }
+
+    private void Back() => Navigation.NavigateTo("/users-in-role");
+}

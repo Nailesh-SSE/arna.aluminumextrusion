@@ -1,0 +1,417 @@
+@page "/supplier/add"
+@page "/supplier/edit/{Id:int}"
+@page "/supplier/view/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject ISupplierService SupplierService
+@inject IBranchService BranchService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Arna.Aluminium.Extrusion.Web.Components.Common
+
+<PageTitle>@PageTitleText - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess || (IsEditMode && !CanEditPage) || (!IsEditMode && !IsViewMode && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/supplier" ButtonText="Back to Suppliers" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-truck"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">@PageTitleText</h3>
+                    <p class="erp-header-subtitle">@PageDescriptionText</p>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                @if (IsViewMode && CanEditPage)
+                {
+                    <button type="button" class="btn-modern-primary" @onclick="@(() => Navigation.NavigateTo($"/supplier/edit/{Id}"))">
+                        <i class="bi bi-pencil"></i> Edit Supplier
+                    </button>
+                }
+                <button type="button" class="btn-erp-back" @onclick="NavigateBack">
+                    <i class="bi bi-arrow-left"></i> Back to List
+                </button>
+            </div>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading supplier...</span>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                    <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+                </div>
+            }
+
+            <EditForm Model="model" OnValidSubmit="HandleSubmit" autocomplete="off" class="erp-form-flex-container">
+                <DataAnnotationsValidator />
+
+                <div class="erp-form-scrollable-body">
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-building text-primary"></i>
+                                <span>Vendor & Supplier Profile</span>
+                            </div>
+                            @if (IsViewMode)
+                            {
+                                <span class="badge bg-secondary-subtle text-secondary border">Read-Only Mode</span>
+                            }
+                        </div>
+                        <div class="row g-3">
+                        @if (ShouldDisplayBranchField)
+                        {
+                            <div class="col-md-6">
+                                <label class="form-label fw-medium">Branch <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int"
+                                                  @bind-Value="model.BranchId"
+                                                  For="@(() => model.BranchId)"
+                                                  Options="@branchOptions"
+                                                  Placeholder="-- Select Branch --"
+                                                  Disabled="@IsViewMode" />
+                                <ValidationMessage For="@(() => model.BranchId)" class="text-danger small mt-1" />
+                            </div>
+                        }
+
+                        <div class="col-md-6">
+                            <FormInput Label="Supplier Code"
+                                       @bind-Value="model.SupplierCode"
+                                       For="@(() => model.SupplierCode)"
+                                       Required="true"
+                                       Placeholder="e.g. SUP-HINDALCO"
+                                       Disabled="@(IsViewMode || IsEditMode)" />
+                        </div>
+
+                        <div class="col-md-6">
+                            <FormInput Label="Supplier / Vendor Name"
+                                       @bind-Value="model.SupplierName"
+                                       For="@(() => model.SupplierName)"
+                                       Required="true"
+                                       Placeholder="e.g. Hindalco Industries Ltd."
+                                       Disabled="@IsViewMode" />
+                        </div>
+
+                        <div class="col-md-6">
+                            <FormInput Label="Contact Person"
+                                       @bind-Value="model.ContactPerson"
+                                       For="@(() => model.ContactPerson)"
+                                       Required="true"
+                                       Placeholder="e.g. Rajesh Sharma"
+                                       Disabled="@IsViewMode" />
+                        </div>
+
+                        <div class="col-md-6">
+                            <FormInput Label="Email Address"
+                                       @bind-Value="model.Email"
+                                       For="@(() => model.Email)"
+                                       Type="email"
+                                       Required="true"
+                                       Placeholder="e.g. vendor@supplier.com"
+                                       Disabled="@IsViewMode" />
+                        </div>
+
+                        <div class="col-md-6">
+                            <FormInput Label="Phone Number"
+                                       @bind-Value="model.Phone"
+                                       For="@(() => model.Phone)"
+                                       Required="true"
+                                       Placeholder="e.g. +91 98765 43210"
+                                       Disabled="@IsViewMode" />
+                        </div>
+
+                        <div class="col-md-6">
+                            <FormInput Label="GST Number"
+                                       @bind-Value="model.GstNumber"
+                                       For="@(() => model.GstNumber)"
+                                       Required="true"
+                                       Placeholder="e.g. 24AAACV1234F1Z5"
+                                       Disabled="@IsViewMode" />
+                        </div>
+
+                        <div class="col-md-6">
+                            <FormInput Label="PAN Number"
+                                       @bind-Value="model.PanNumber"
+                                       For="@(() => model.PanNumber)"
+                                       Placeholder="e.g. AAACV1234F"
+                                       Disabled="@IsViewMode" />
+                        </div>
+
+                        <div class="col-md-6">
+                            <FormInput Label="Payment Terms"
+                                       @bind-Value="model.PaymentTerms"
+                                       For="@(() => model.PaymentTerms)"
+                                       Required="true"
+                                       Placeholder="e.g. Net 30 Days / LC 60 Days"
+                                       Disabled="@IsViewMode" />
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label fw-medium">Status</label>
+                            <div class="form-check form-switch mt-2">
+                                <input class="form-check-input" type="checkbox" id="isActiveSwitch" @bind="model.IsActive" disabled="@IsViewMode" />
+                                <label class="form-check-label ms-2" for="isActiveSwitch">
+                                    @(model.IsActive ? "Active" : "Inactive")
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label fw-medium">Office &amp; Plant Address <span class="text-danger">*</span></label>
+                            <textarea class="form-control" rows="2" @bind="model.Address" placeholder="Street, Industrial Area, City, State, Pincode" disabled="@IsViewMode"></textarea>
+                            <ValidationMessage For="@(() => model.Address)" class="text-danger small mt-1" />
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label fw-medium">Remarks / Notes</label>
+                            <textarea class="form-control" rows="2" @bind="model.Remarks" placeholder="Additional vendor instructions or bank details" disabled="@IsViewMode"></textarea>
+                            <ValidationMessage For="@(() => model.Remarks)" class="text-danger small mt-1" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            @if (!IsViewMode)
+            {
+                <div class="erp-form-footer">
+                    <FormButton Variant="clear" OnClick="NavigateBack" IconClass="bi bi-x-circle" Disabled="@isSubmitting">
+                        Cancel
+                    </FormButton>
+                    <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check-circle">
+                        @(IsEditMode ? "Save Changes" : "Create Supplier")
+                    </FormButton>
+                </div>
+            }
+            else
+            {
+                <div class="erp-form-footer">
+                    <FormButton Variant="clear" OnClick="NavigateBack" IconClass="bi bi-arrow-left">
+                        Back to Suppliers
+                    </FormButton>
+                </div>
+            }
+        </EditForm>
+    }
+</div>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private SupplierViewModel model = new();
+    private SupplierViewModel initialModel = new();
+    private List<SelectOption<int>> branchOptions = new();
+
+    private bool isLoading = true;
+    private bool isSubmitting;
+    private string? errorMessage;
+
+    private bool IsEditMode => Id.HasValue && Navigation.Uri.Contains("/edit/", StringComparison.OrdinalIgnoreCase);
+    private bool IsViewMode => Id.HasValue && Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
+
+    private string PageTitleText => IsViewMode ? "View Supplier" : IsEditMode ? "Edit Supplier" : "Add Supplier";
+    private string PageDescriptionText => IsViewMode ? "Viewing vendor profile and details." : IsEditMode ? "Update supplier registration and terms." : "Register a new raw material or tooling supplier.";
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadDropdownsAndData();
+    }
+
+    private async Task LoadDropdownsAndData()
+    {
+        isLoading = true;
+        errorMessage = null;
+        try
+        {
+            var branchesTask = BranchService.GetAllBranchesAsync();
+            await Task.WhenAll(branchesTask);
+
+            var branches = await branchesTask;
+            branchOptions = branches?.Select(c => new SelectOption<int>(c.Id, c.BranchName)).ToList() ?? new();
+
+            if (Id.HasValue && Id.Value > 0)
+            {
+                var dto = await SupplierService.GetByIdAsync(Id.Value);
+                if (dto != null)
+                {
+                    model = new SupplierViewModel
+                    {
+                        Id = dto.Id,
+                        BranchId = dto.BranchId,
+                        BranchName = dto.BranchName,
+                        SupplierCode = dto.SupplierCode,
+                        SupplierName = dto.SupplierName,
+                        ContactPerson = dto.ContactPerson ?? string.Empty,
+                        Email = dto.Email ?? string.Empty,
+                        Phone = dto.Phone ?? string.Empty,
+                        Address = dto.Address ?? string.Empty,
+                        GstNumber = dto.GstNumber ?? string.Empty,
+                        PanNumber = dto.PanNumber,
+                        PaymentTerms = dto.PaymentTerms ?? string.Empty,
+                        Remarks = dto.Remarks,
+                        IsActive = dto.IsActive,
+                        CreatedOn = dto.CreatedOn
+                    };
+
+                    initialModel = CloneModel(model);
+                }
+                else
+                {
+                    errorMessage = "Supplier record not found.";
+                }
+            }
+            else
+            {
+                model.BranchId = (!ShouldDisplayBranchField || model.BranchId <= 0) 
+                    ? (CurrentBranchId > 0 ? CurrentBranchId : 1) 
+                    : (branchOptions.FirstOrDefault()?.Value ?? 1);
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error initializing form: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task HandleSubmit()
+    {
+        if (IsViewMode) return;
+
+        // Zero-change dirty check in Edit mode
+        if (IsEditMode && !IsModelDirty())
+        {
+            Navigation.NavigateTo("/supplier");
+            return;
+        }
+
+        isSubmitting = true;
+        errorMessage = null;
+
+        try
+        {
+            if (IsEditMode)
+            {
+                var updateDto = new UpdateSupplierDto
+                {
+                    Id = model.Id,
+                    BranchId = model.BranchId,
+                    SupplierCode = model.SupplierCode,
+                    SupplierName = model.SupplierName,
+                    ContactPerson = model.ContactPerson,
+                    Email = model.Email,
+                    Phone = model.Phone,
+                    Address = model.Address,
+                    GstNumber = model.GstNumber,
+                    PanNumber = model.PanNumber,
+                    PaymentTerms = model.PaymentTerms,
+                    Remarks = model.Remarks,
+                    IsActive = model.IsActive,
+                    UpdatedBy = CurrentUserId
+                };
+
+                var success = await SupplierService.UpdateAsync(updateDto);
+                if (success)
+                {
+                    Navigation.NavigateTo("/supplier");
+                }
+                else
+                {
+                    errorMessage = "Failed to update supplier. Please check fields or duplicate code.";
+                }
+            }
+            else
+            {
+                var createDto = new CreateSupplierDto
+                {
+                    BranchId = model.BranchId,
+                    SupplierCode = model.SupplierCode,
+                    SupplierName = model.SupplierName,
+                    ContactPerson = model.ContactPerson,
+                    Email = model.Email,
+                    Phone = model.Phone,
+                    Address = model.Address,
+                    GstNumber = model.GstNumber,
+                    PanNumber = model.PanNumber,
+                    PaymentTerms = model.PaymentTerms,
+                    Remarks = model.Remarks,
+                    IsActive = model.IsActive,
+                    CreatedBy = CurrentUserId
+                };
+
+                var newId = await SupplierService.CreateAsync(createDto);
+                if (newId > 0)
+                {
+                    Navigation.NavigateTo("/supplier");
+                }
+                else
+                {
+                    errorMessage = "Failed to create supplier. Please verify code uniqueness.";
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error saving supplier: {ex.Message}";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private bool IsModelDirty()
+    {
+        return model.SupplierName != initialModel.SupplierName ||
+               model.ContactPerson != initialModel.ContactPerson ||
+               model.Email != initialModel.Email ||
+               model.Phone != initialModel.Phone ||
+               model.Address != initialModel.Address ||
+               model.GstNumber != initialModel.GstNumber ||
+               model.PanNumber != initialModel.PanNumber ||
+               model.PaymentTerms != initialModel.PaymentTerms ||
+               model.Remarks != initialModel.Remarks ||
+               model.IsActive != initialModel.IsActive;
+    }
+
+    private static SupplierViewModel CloneModel(SupplierViewModel s) => new()
+    {
+        Id = s.Id,
+        BranchId = s.BranchId,
+        SupplierCode = s.SupplierCode,
+        SupplierName = s.SupplierName,
+        ContactPerson = s.ContactPerson,
+        Email = s.Email,
+        Phone = s.Phone,
+        Address = s.Address,
+        GstNumber = s.GstNumber,
+        PanNumber = s.PanNumber,
+        PaymentTerms = s.PaymentTerms,
+        Remarks = s.Remarks,
+        IsActive = s.IsActive
+    };
+
+    private void NavigateBack() => Navigation.NavigateTo("/supplier");
+}
+

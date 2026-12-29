@@ -1,0 +1,1174 @@
+@page "/bom/add"
+@page "/bom/edit/{Id:int}"
+@page "/bom/view/{Id:int}"
+@page "/boms/add"
+@page "/boms/edit/{Id:int}"
+@page "/boms/view/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IBillOfMaterialService BOMService
+@inject IBranchService BranchService
+@inject IPlantService PlantService
+@inject IItemMasterService ItemService
+@inject IProfileMasterService ProfileService
+@inject IUomService UomService
+@inject IProcessRouteMasterService RouteService
+@inject IProcessMasterService ProcessService
+@inject IDieMasterService DieService
+@inject IAlloyService AlloyService
+@inject IStatusMasterService StatusService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>@(IsViewMode ? "View BOM" : (IsEdit ? "Edit BOM" : "Create BOM")) - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (IsCreate && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/bom" ButtonText="Back to BOM List" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-diagram-3"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">
+                        @(IsViewMode ? $"View BOM: {model.BOMCode} (v{model.VersionNo})" : (IsEdit ? $"Edit BOM: {model.BOMCode} (v{model.VersionNo})" : "Create Bill of Materials (BOM) Version"))
+                    </h3>
+                    <p class="erp-header-subtitle">
+                        @(IsViewMode ? "Read-only material recipe, scrap allowances, and assigned extrusion tooling." : (IsEdit ? "Modify material recipe, scrap percentages, or qualified tooling assignments." : "Define extrusion billet mix, component proportions, scrap allowances, and qualified dies."))
+                    </p>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                @if (IsViewMode && CanEditPage)
+                {
+                    <button type="button" class="btn-modern-primary" @onclick="@(() => Navigation.NavigateTo($"/bom/edit/{Id}"))">
+                        <i class="bi bi-pencil"></i> Edit BOM
+                    </button>
+                }
+                <button type="button" class="btn-erp-back" @onclick="Back">
+                    <i class="bi bi-arrow-left"></i> Back to List
+                </button>
+            </div>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading BOM details...</span>
+                </div>
+            </div>
+        }
+        else if (notFound)
+        {
+            <div class="p-4 text-center flex-grow-1">
+                <div class="alert alert-warning d-inline-block shadow-sm">
+                    <h5 class="fw-bold">BOM Not Found</h5>
+                    <p class="mb-3">The requested Bill of Materials record could not be found.</p>
+                    <button type="button" class="btn-modern-primary" @onclick="Back">Back to BOM List</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                    <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+                </div>
+            }
+
+            <EditForm Model="@model" OnValidSubmit="SaveAsync" autocomplete="off" class="erp-form-flex-container">
+                <DataAnnotationsValidator />
+
+                <div class="erp-form-scrollable-body">
+                    <!-- BOM Header Section -->
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-card-checklist text-primary"></i>
+                                <span>BOM Header & Version Specifications</span>
+                            </div>
+                            @if (IsViewMode)
+                            {
+                                <span class="badge bg-secondary-subtle text-secondary border">Read-Only Mode</span>
+                            }
+                        </div>
+
+                        <div class="row g-3">
+                            @if (ShouldDisplayBranchField)
+                            {
+                                <div class="col-md-3">
+                                    <label class="form-label erp-field-label">Branch <span class="text-danger">*</span></label>
+                                    <SearchableSelect TValue="int"
+                                                      @bind-Value="model.BranchId"
+                                                      Options="@branchOptions"
+                                                      Placeholder="-- Select Branch --"
+                                                      Disabled="@IsViewMode"
+                                                      For="@(() => model.BranchId)" />
+                                    <ValidationMessage For="@(() => model.BranchId)" class="text-danger small" />
+                                </div>
+                            }
+
+                            @if (ShouldDisplayPlantField)
+                            {
+                                <div class="col-md-3">
+                                    <label class="form-label erp-field-label">Plant <span class="text-danger">*</span></label>
+                                    <SearchableSelect TValue="int"
+                                                      @bind-Value="model.PlantId"
+                                                      Options="@plantOptions"
+                                                      Placeholder="-- Select Plant --"
+                                                      Disabled="@IsViewMode"
+                                                      For="@(() => model.PlantId)" />
+                                    <ValidationMessage For="@(() => model.PlantId)" class="text-danger small" />
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="col-md-3">
+                                    <label class="form-label erp-field-label">
+                                        Plant <span class="text-danger">*</span>
+                                        <i class="bi bi-lock-fill text-muted ms-1" title="Locked to current session plant"></i>
+                                    </label>
+                                    <div class="input-group">
+                                        <span class="input-group-text bg-light text-muted border-end-0"><i class="bi bi-geo-alt"></i></span>
+                                        <input type="text"
+                                               class="form-control form-control-modern bg-light border-start-0 fw-semibold text-dark"
+                                               value="@(!string.IsNullOrWhiteSpace(model.PlantName) ? model.PlantName : (CurrentPlantName ?? "Primary Plant"))"
+                                               readonly
+                                               disabled
+                                               title="Plant is automatically assigned from your session" />
+                                    </div>
+                                    <input type="hidden" value="@model.PlantId" />
+                                    <ValidationMessage For="@(() => model.PlantId)" class="text-danger small" />
+                                </div>
+                            }
+
+                            <div class="col-md-3">
+                                <FormInput Label="BOM Code" Required="true" FilterMode="InputFilterMode.Code" AutoUpperCase="true" MaxLength="50" Placeholder="e.g. BOM-6063-T6" @bind-Value="model.BOMCode" For="@(() => model.BOMCode)" Disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-md-3">
+                                <FormInput Label="BOM Name" Required="true" FilterMode="InputFilterMode.AlphaNumericWithSpaces" MaxLength="150" Placeholder="e.g. 6063 Architectural Tube BOM" @bind-Value="model.BOMName" For="@(() => model.BOMName)" Disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-md-4">
+                                <label class="form-label erp-field-label">Parent Manufactured Item <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int"
+                                                  @bind-Value="model.ParentItemId"
+                                                  Options="@itemOptions"
+                                                  Placeholder="-- Select Item --"
+                                                  Disabled="@IsViewMode"
+                                                  For="@(() => model.ParentItemId)" />
+                                <ValidationMessage For="@(() => model.ParentItemId)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-md-4">
+                                <label class="form-label erp-field-label">Extrusion Profile Section</label>
+                                <SearchableSelect TValue="int?"
+                                                  @bind-Value="model.ProfileId"
+                                                  Options="@profileOptions"
+                                                  Placeholder="-- None / Custom Section --"
+                                                  AllowClear="true"
+                                                  Disabled="@IsViewMode"
+                                                  For="@(() => model.ProfileId)" />
+                            </div>
+
+                            <div class="col-md-2">
+                                <label class="form-label erp-field-label">Version No <span class="text-danger">*</span></label>
+                                <InputNumber class="form-control form-control-modern" @bind-Value="model.VersionNo" disabled="@IsViewMode" />
+                                <ValidationMessage For="@(() => model.VersionNo)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-md-2">
+                                <label class="form-label erp-field-label">Base Quantity <span class="text-danger">*</span></label>
+                                <InputNumber class="form-control form-control-modern" @bind-Value="model.BaseQuantity" disabled="@IsViewMode" />
+                                <ValidationMessage For="@(() => model.BaseQuantity)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label erp-field-label">Base UOM <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int"
+                                                  @bind-Value="model.BaseUomId"
+                                                  Options="@uomOptions"
+                                                  Placeholder="-- Select UOM --"
+                                                  Disabled="@IsViewMode"
+                                                  For="@(() => model.BaseUomId)" />
+                                <ValidationMessage For="@(() => model.BaseUomId)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label erp-field-label">Process Route</label>
+                                <SearchableSelect TValue="int?"
+                                                  @bind-Value="model.ProcessRouteId"
+                                                  Options="@routeOptions"
+                                                  Placeholder="-- Default / Standard Route --"
+                                                  AllowClear="true"
+                                                  Disabled="@IsViewMode"
+                                                  For="@(() => model.ProcessRouteId)" />
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label erp-field-label">Effective From <span class="text-danger">*</span></label>
+                                <InputDate class="form-control form-control-modern" @bind-Value="model.EffectiveFrom" disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label erp-field-label">Effective To</label>
+                                <InputDate class="form-control form-control-modern" @bind-Value="model.EffectiveTo" disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label erp-field-label">BOM Status</label>
+                                <SearchableSelect TValue="int"
+                                                  @bind-Value="model.StatusId"
+                                                  Options="@bomStatusOptions"
+                                                  Placeholder="-- Select Status --"
+                                                  Disabled="@IsViewMode"
+                                                  For="@(() => model.StatusId)" />
+                            </div>
+
+                            <div class="col-md-3 d-flex align-items-center mt-4">
+                                <div class="form-check form-switch mt-2">
+                                    <InputCheckbox class="form-check-input" @bind-Value="model.IsDefault" id="bomDefault" disabled="@IsViewMode" />
+                                    <label class="form-check-label fw-medium ms-2" for="bomDefault">Default Production Version</label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Component Items Section -->
+                    <div class="erp-section-card mt-3">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-box-seam text-primary"></i>
+                                <span>BOM Materials & Component Ingredients</span>
+                                <span class="badge bg-primary-subtle text-primary border ms-2">@model.Items.Count Items</span>
+                            </div>
+                            @if (!IsViewMode)
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="AddNewBOMItemLine">
+                                    <i class="bi bi-plus-lg me-1"></i> Add Material
+                                </button>
+                            }
+                        </div>
+
+                        @if (!model.Items.Any())
+                        {
+                            <div class="alert alert-light border text-center py-4 text-muted">
+                                <i class="bi bi-layers text-secondary fs-3 d-block mb-2"></i>
+                                No materials or components defined for this BOM yet.
+                                @if (!IsViewMode)
+                                {
+                                    <div class="mt-2">
+                                        <button type="button" class="btn btn-sm btn-primary" @onclick="AddNewBOMItemLine">
+                                            <i class="bi bi-plus-lg me-1"></i> Add Primary Billet Material
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="table-responsive border rounded shadow-xs" style="overflow-x: auto; -webkit-overflow-scrolling: touch;">
+                                <table class="table table-bordered table-sm align-middle m-0 modern-grid-table bom-items-table" style="min-width: 1450px; table-layout: fixed;">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th style="width: 45px;" class="text-center">#</th>
+                                            <th style="width: 280px;">Component Item <span class="text-danger">*</span></th>
+                                            <th style="width: 140px;">Alloy</th>
+                                            <th style="width: 130px;">Qty / Base <span class="text-danger">*</span></th>
+                                            <th style="width: 120px;">UOM <span class="text-danger">*</span></th>
+                                            <th style="width: 110px;">Scrap %</th>
+                                            <th style="width: 220px;">Issue Stage Process</th>
+                                            <th style="width: 90px;" class="text-center">Req.</th>
+                                            <th style="width: 220px;">Remarks</th>
+                                            @if (!IsViewMode)
+                                            {
+                                                <th style="width: 60px;" class="text-center">Action</th>
+                                            }
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var item in model.Items)
+                                        {
+                                            <tr>
+                                                <td class="text-center text-muted">@item.LineNo</td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <div><span>@item.ComponentItemCode</span> - @item.ComponentItemName</div>
+                                                    }
+                                                    else
+                                                    {
+                                                        <SearchableSelect TValue="int"
+                                                                          Class="searchable-select-sm"
+                                                                          @bind-Value="item.ComponentItemId"
+                                                                          Options="@itemOptions"
+                                                                          Placeholder="-- Select Component --" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@(string.IsNullOrEmpty(item.AlloyCode) ? "-" : item.AlloyCode)</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <SearchableSelect TValue="int?"
+                                                                          Class="searchable-select-sm"
+                                                                          @bind-Value="item.AlloyId"
+                                                                          Options="@alloyOptions"
+                                                                          Placeholder="-- Alloy --"
+                                                                          AllowClear="true" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@item.QuantityPerBase.ToString("N3")</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="number" step="0.001" class="form-control form-control-sm" @bind="item.QuantityPerBase" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@item.UomCode</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <SearchableSelect TValue="int"
+                                                                          Class="searchable-select-sm"
+                                                                          @bind-Value="item.UomId"
+                                                                          Options="@uomOptions"
+                                                                          Placeholder="UOM" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@item.ScrapPercent.ToString("N1")%</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="number" step="0.1" class="form-control form-control-sm" @bind="item.ScrapPercent" placeholder="%" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@(string.IsNullOrEmpty(item.IssueStageProcessName) ? "Extrusion Press" : item.IssueStageProcessName)</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <SearchableSelect TValue="int?"
+                                                                          Class="searchable-select-sm"
+                                                                          @bind-Value="item.IssueStageProcessId"
+                                                                          Options="@processOptions"
+                                                                          Placeholder="-- Process Stage --"
+                                                                          AllowClear="true" />
+                                                    }
+                                                </td>
+                                                <td class="text-center">
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@(item.IsRequired ? "Yes" : "Opt.")</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="checkbox" class="form-check-input" @bind="item.IsRequired" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span class="small text-muted">@item.Remarks</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="text" class="form-control form-control-sm" @bind="item.Remarks" placeholder="Notes" />
+                                                    }
+                                                </td>
+                                                @if (!IsViewMode)
+                                                {
+                                                    <td class="text-center">
+                                                        <button type="button" class="btn btn-sm btn-link text-danger p-0" @onclick="() => RemoveBOMItemLine(item)" title="Remove Component">
+                                                            <i class="bi bi-trash"></i>
+                                                        </button>
+                                                    </td>
+                                                }
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                    </div>
+
+                    <!-- Qualified Tooling / Die Assignments Section -->
+                    <div class="erp-section-card mt-3">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-disc text-primary"></i>
+                                <span>Qualified Extrusion Dies & Tooling Priority</span>
+                                <span class="badge bg-secondary-subtle text-secondary border ms-2">@model.DieAssignments.Count Tooling</span>
+                            </div>
+                            @if (!IsViewMode)
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="AddNewDieAssignmentLine">
+                                    <i class="bi bi-plus-lg me-1"></i> Assign Die
+                                </button>
+                            }
+                        </div>
+
+                        @if (!model.DieAssignments.Any())
+                        {
+                            <div class="alert alert-light border text-center py-4 text-muted">
+                                <i class="bi bi-disc text-secondary fs-3 d-block mb-2"></i>
+                                No qualified dies currently assigned to this BOM version.
+                                @if (!IsViewMode)
+                                {
+                                    <div class="mt-2">
+                                        <button type="button" class="btn btn-sm btn-primary" @onclick="AddNewDieAssignmentLine">
+                                            <i class="bi bi-plus-lg me-1"></i> Assign Qualified Die
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="table-responsive">
+                                <table class="table table-bordered table-sm align-middle m-0 modern-grid-table">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th style="min-width: 200px;">Qualified Extrusion Die <span class="text-danger">*</span></th>
+                                            <th style="width: 120px;">Priority # <span class="text-danger">*</span></th>
+                                            <th style="width: 140px;">Effective From</th>
+                                            <th style="width: 140px;">Effective To</th>
+                                            <th style="width: 90px;" class="text-center">Default Die</th>
+                                            @if (!IsViewMode)
+                                            {
+                                                <th style="width: 50px;" class="text-center">Action</th>
+                                            }
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var die in model.DieAssignments)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@die.DieCode</span> <span class="text-muted small">(@die.DieDescription)</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <SearchableSelect TValue="int"
+                                                                          Class="searchable-select-sm"
+                                                                          @bind-Value="die.DieId"
+                                                                          Options="@dieOptions"
+                                                                          Placeholder="-- Select Tooling --" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span class="badge bg-light text-dark border">Priority @die.PriorityNo</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="number" min="1" max="100" class="form-control form-control-sm" @bind="die.PriorityNo" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@die.EffectiveFrom.ToString("dd MMM yyyy")</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="date" class="form-control form-control-sm" @bind="die.EffectiveFrom" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@(die.EffectiveTo?.ToString("dd MMM yyyy") ?? "-")</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="date" class="form-control form-control-sm" @bind="die.EffectiveTo" />
+                                                    }
+                                                </td>
+                                                <td class="text-center">
+                                                    @if (IsViewMode)
+                                                    {
+                                                        @if (die.IsDefault)
+                                                        {
+                                                            <span class="badge bg-success-subtle text-success border"><i class="bi bi-check-lg"></i> Default</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="text-muted small">No</span>
+                                                        }
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="checkbox" class="form-check-input" checked="@die.IsDefault" @onchange="@((ChangeEventArgs e) => OnDefaultDieChanged(die, e))" />
+                                                    }
+                                                </td>
+                                                @if (!IsViewMode)
+                                                {
+                                                    <td class="text-center">
+                                                        <button type="button" class="btn btn-sm btn-link text-danger p-0" @onclick="() => RemoveDieAssignmentLine(die)" title="Remove Die">
+                                                            <i class="bi bi-trash"></i>
+                                                        </button>
+                                                    </td>
+                                                }
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <div class="erp-section-card mt-3">
+                    <FormSwitch @bind-Value="model.IsActive" Label="Active" Disabled="@IsViewMode" />
+                </div>
+
+                <!-- Footer Bar -->
+                <div class="erp-form-footer">
+                    @if (IsViewMode)
+                    {
+                        @if (CanEditPage)
+                        {
+                            <FormButton Variant="save" OnClick="@(() => Navigation.NavigateTo($"/bom/edit/{Id}"))" IconClass="bi bi-pencil">
+                                Edit BOM
+                            </FormButton>
+                        }
+                        <FormButton Variant="clear" OnClick="Back" IconClass="bi bi-x-circle">
+                            Close
+                        </FormButton>
+                    }
+                    else
+                    {
+                        <FormButton Variant="clear" OnClick="Back" IconClass="bi bi-x-circle" Disabled="@isSaving">
+                            Cancel
+                        </FormButton>
+                        <FormButton Variant="save" Type="submit" Loading="@isSaving" IconClass="bi bi-check2">
+                            @(IsEdit ? "Update BOM Version" : "Save BOM Version")
+                        </FormButton>
+                    }
+                </div>
+            </EditForm>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    [SupplyParameterFromQuery(Name = "profileId")] public int? QueryProfileId { get; set; }
+    [SupplyParameterFromQuery(Name = "dieId")] public int? QueryDieId { get; set; }
+
+    protected override string PagePermissionKey => "/bom";
+
+    private bool IsEdit => Id > 0 && Navigation.Uri.Contains("/edit", StringComparison.OrdinalIgnoreCase);
+    private bool IsViewMode => Id > 0 && (Navigation.Uri.Contains("/view", StringComparison.OrdinalIgnoreCase) || Navigation.Uri.Contains("/details", StringComparison.OrdinalIgnoreCase));
+    private bool IsCreate => Id == 0;
+
+    private bool isLoading = true;
+    private bool isSaving = false;
+    private bool notFound = false;
+    private string? errorMessage;
+
+    private BillOfMaterialViewModel model = new();
+    private List<BranchDto> branchList = new();
+    private List<PlantDto> plantList = new();
+    private List<ItemMasterDto> itemList = new();
+    private List<ProfileMasterDto> profileList = new();
+    private List<UomDto> uomList = new();
+    private List<ProcessRouteMasterDto> routeList = new();
+    private List<ProcessMasterDto> processList = new();
+    private List<DieMasterDto> dieList = new();
+    private List<AlloyDto> alloyList = new();
+    private List<StatusMasterDto> bomStatusList = new();
+
+    private List<SelectOption<int>> branchOptions = new();
+    private List<SelectOption<int>> plantOptions = new();
+    private List<SelectOption<int>> itemOptions = new();
+    private List<SelectOption<int?>> profileOptions = new();
+    private List<SelectOption<int>> uomOptions = new();
+    private List<SelectOption<int?>> routeOptions = new();
+    private List<SelectOption<int?>> alloyOptions = new();
+    private List<SelectOption<int?>> processOptions = new();
+    private List<SelectOption<int>> dieOptions = new();
+    private List<SelectOption<int>> bomStatusOptions = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+        await LoadDropdownsAsync();
+
+        if (Id > 0)
+        {
+            await LoadBOMAsync();
+        }
+        else
+        {
+            var targetBranchId = CurrentBranchId > 0 ? CurrentBranchId : (branchList.FirstOrDefault()?.Id ?? 1);
+            var sessionPlantId = (CurrentPlantId.HasValue && CurrentPlantId.Value > 0)
+                ? CurrentPlantId.Value
+                : (AllowedPlantIds.FirstOrDefault() > 0 ? AllowedPlantIds.FirstOrDefault() : (plantList.FirstOrDefault()?.Id ?? 1));
+
+            var sessionPlantName = !string.IsNullOrWhiteSpace(CurrentPlantName)
+                ? CurrentPlantName
+                : (plantList.FirstOrDefault(p => p.Id == sessionPlantId)?.PlantName ?? "Primary Plant");
+
+            model = new BillOfMaterialViewModel
+            {
+                BranchId = targetBranchId,
+                PlantId = sessionPlantId,
+                PlantName = sessionPlantName,
+                BOMCode = $"BOM-{DateTime.Now:yyyyMMdd}-{new Random().Next(100, 999)}",
+                BOMName = "Standard Aluminium Extrusion BOM",
+                VersionNo = 1,
+                BaseQuantity = 1000m,
+                EffectiveFrom = DateTime.Today,
+                IsActive = true
+            };
+
+            if (CurrentBranchId <= 0 && targetBranchId > 0)
+            {
+                bomStatusList = await StatusService.GetByGroupAsync("BOM_STATUS", targetBranchId) ?? new List<StatusMasterDto>();
+                BuildSelectOptions();
+            }
+
+            if (uomList.Any())
+            {
+                model.BaseUomId = uomList.FirstOrDefault(u => u.UomCode.ToUpper() == "KG")?.Id ?? uomList.First().Id;
+            }
+            if (bomStatusList.Any())
+            {
+                model.StatusId = bomStatusList.FirstOrDefault(s => s.StatusCode == "BOM_APPROVED")?.Id ?? bomStatusList.First().Id;
+            }
+
+            // Streamlined Auto-Fill from Query Parameters (e.g. from Technical Review or Die Trial)
+            if (QueryProfileId.HasValue && QueryProfileId.Value > 0)
+            {
+                var profile = profileList.FirstOrDefault(p => p.Id == QueryProfileId.Value);
+                if (profile != null)
+                {
+                    model.ProfileId = profile.Id;
+                    if (profile.ItemId > 0)
+                    {
+                        model.ParentItemId = profile.ItemId;
+                    }
+                    model.BOMCode = $"BOM-{profile.ProfileCode}-01";
+                    model.BOMName = $"BOM Recipe for {profile.ProfileCode}";
+                }
+            }
+
+            // Auto-assign qualified die if query param passed or active die exists for profile
+            int? autoDieId = (QueryDieId.HasValue && QueryDieId.Value > 0)
+                ? QueryDieId.Value
+                : (model.ProfileId.HasValue ? dieList.FirstOrDefault(d => d.ProfileId == model.ProfileId.Value && string.Equals(d.StatusCode, "ACTIVE", StringComparison.OrdinalIgnoreCase))?.Id : null);
+
+            if (autoDieId.HasValue && autoDieId.Value > 0)
+            {
+                var die = dieList.FirstOrDefault(d => d.Id == autoDieId.Value);
+                if (die != null)
+                {
+                    model.DieAssignments.Add(new BOMDieAssignmentViewModel
+                    {
+                        DieId = die.Id,
+                        DieCode = die.DieCode,
+                        DieDescription = die.DieName,
+                        PriorityNo = 1,
+                        IsDefault = true,
+                        EffectiveFrom = DateTime.Today,
+                        IsActive = true
+                    });
+                }
+            }
+
+            AddNewBOMItemLine();
+            isLoading = false;
+        }
+    }
+
+    private void BuildSelectOptions()
+    {
+        branchOptions = branchList
+            .Select(c => new SelectOption<int>(c.Id, c.Name))
+            .ToList();
+
+        plantOptions = plantList
+            .Select(p => new SelectOption<int>(p.Id, $"{p.PlantCode} - {p.PlantName}", p.PlantName))
+            .ToList();
+
+        itemOptions = itemList
+            .Select(i => new SelectOption<int>(i.Id, $"{i.ItemCode} - {i.ItemName}", i.ItemType))
+            .ToList();
+
+        profileOptions = profileList
+            .Select(p => new SelectOption<int?>(p.Id, $"{p.ProfileCode} - {p.ProfileName}"))
+            .ToList();
+
+        uomOptions = uomList
+            .Select(u => new SelectOption<int>(u.Id, $"{u.UomCode} ({u.UomName})"))
+            .ToList();
+
+        routeOptions = routeList
+            .Select(r => new SelectOption<int?>(r.Id, $"{r.RouteCode} - {r.RouteName}"))
+            .ToList();
+
+        alloyOptions = alloyList
+            .Select(a => new SelectOption<int?>(a.Id, $"{a.AlloyCode} - {a.AlloyName}"))
+            .ToList();
+
+        processOptions = processList
+            .Select(p => new SelectOption<int?>(p.Id, $"{p.ProcessCode} - {p.ProcessName}", p.ProcessCategory))
+            .ToList();
+
+        dieOptions = dieList
+            .OrderByDescending(d => model.ProfileId.HasValue && d.ProfileId == model.ProfileId.Value)
+            .ThenByDescending(d => string.Equals(d.StatusCode, "ACTIVE", StringComparison.OrdinalIgnoreCase))
+            .Select(d => new SelectOption<int>(d.Id, $"{d.DieCode} ({d.DieName} - {d.CavityCount} Cav. [{(string.IsNullOrWhiteSpace(d.StatusName) ? d.StatusCode : d.StatusName)}])", $"{d.CavityCount} Cavity"))
+            .ToList();
+
+        bomStatusOptions = bomStatusList
+            .Select(s => new SelectOption<int>(s.Id, s.StatusName, s.StatusCode))
+            .ToList();
+    }
+
+    private async Task LoadDropdownsAsync()
+    {
+        try
+        {
+            var branchTask = BranchService.GetAllBranchesAsync();
+            var plantTask = PlantService.GetAllPlantsAsync(CurrentBranchId);
+            var itemTask = ItemService.GetAllAsync(CurrentBranchId);
+            var profileTask = ProfileService.GetAllAsync(CurrentBranchId);
+            var uomTask = UomService.GetAllAsync(CurrentBranchId);
+            var routeTask = RouteService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0);
+            var processTask = ProcessService.GetAllAsync(CurrentBranchId);
+            var dieTask = DieService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0);
+            var alloyTask = AlloyService.GetAllAsync(CurrentBranchId);
+            var bomStatusTask = StatusService.GetByGroupAsync("BOM_STATUS", CurrentBranchId);
+
+            await Task.WhenAll(
+                branchTask, plantTask, itemTask, profileTask, uomTask,
+                routeTask, processTask, dieTask, alloyTask, bomStatusTask);
+
+            branchList = (await branchTask) ?? new List<BranchDto>();
+            plantList = (await plantTask) ?? new List<PlantDto>();
+            itemList = (await itemTask) ?? new List<ItemMasterDto>();
+            profileList = (await profileTask) ?? new List<ProfileMasterDto>();
+            uomList = (await uomTask) ?? new List<UomDto>();
+            routeList = (await routeTask) ?? new List<ProcessRouteMasterDto>();
+            processList = (await processTask) ?? new List<ProcessMasterDto>();
+            dieList = (await dieTask) ?? new List<DieMasterDto>();
+            alloyList = (await alloyTask) ?? new List<AlloyDto>();
+            bomStatusList = (await bomStatusTask) ?? new List<StatusMasterDto>();
+
+            BuildSelectOptions();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading master data: {ex.Message}";
+        }
+    }
+
+    private async Task LoadBOMAsync()
+    {
+        isLoading = true;
+        notFound = false;
+        errorMessage = null;
+
+        try
+        {
+            var dto = await BOMService.GetByIdAsync(Id);
+            if (dto == null)
+            {
+                notFound = true;
+                return;
+            }
+
+            model = new BillOfMaterialViewModel
+            {
+                Id = dto.Id,
+                BranchId = dto.BranchId,
+                BranchName = dto.BranchName,
+                PlantId = dto.PlantId,
+                PlantCode = dto.PlantCode,
+                PlantName = dto.PlantName,
+                BOMCode = dto.BOMCode,
+                BOMName = dto.BOMName,
+                ParentItemId = dto.ParentItemId,
+                ParentItemCode = dto.ParentItemCode,
+                ParentItemName = dto.ParentItemName,
+                ProfileId = dto.ProfileId,
+                ProfileCode = dto.ProfileCode,
+                ProfileName = dto.ProfileDescription,
+                VersionNo = dto.VersionNo,
+                BaseQuantity = dto.BaseQuantity,
+                BaseUomId = dto.BaseUomId,
+                BaseUomCode = dto.BaseUomCode,
+                ProcessRouteId = dto.ProcessRouteId,
+                ProcessRouteCode = dto.ProcessRouteCode,
+                ProcessRouteName = dto.ProcessRouteName,
+                EffectiveFrom = dto.EffectiveFrom,
+                EffectiveTo = dto.EffectiveTo,
+                StatusId = dto.StatusId,
+                StatusCode = dto.StatusCode,
+                StatusName = dto.StatusName,
+                IsDefault = dto.IsDefault,
+                IsActive = dto.IsActive,
+                Items = dto.Items.Select(i => new BillOfMaterialItemViewModel
+                {
+                    Id = i.Id,
+                    BillOfMaterialId = i.BillOfMaterialId,
+                    LineNo = i.LineNo,
+                    ComponentItemId = i.ComponentItemId,
+                    ComponentItemCode = i.ComponentItemCode,
+                    ComponentItemName = i.ComponentItemName,
+                    AlloyId = i.AlloyId,
+                    AlloyCode = i.AlloyCode,
+                    QuantityPerBase = i.QuantityPerBase,
+                    UomId = i.UomId,
+                    UomCode = i.UomCode,
+                    ScrapPercent = i.ScrapPercent,
+                    IssueStageProcessId = i.IssueStageProcessId,
+                    IssueStageProcessName = i.IssueStageProcessName,
+                    IsRequired = i.IsRequired,
+                    Remarks = i.Remarks,
+                    IsActive = i.IsActive
+                }).ToList(),
+                DieAssignments = dto.DieAssignments.Select(d => new BOMDieAssignmentViewModel
+                {
+                    Id = d.Id,
+                    BillOfMaterialId = d.BillOfMaterialId,
+                    DieId = d.DieId,
+                    DieCode = d.DieCode,
+                    DieDescription = d.DieDescription,
+                    PriorityNo = d.PriorityNo,
+                    EffectiveFrom = d.EffectiveFrom,
+                    EffectiveTo = d.EffectiveTo,
+                    IsDefault = d.IsDefault,
+                    IsActive = d.IsActive
+                }).ToList()
+            };
+
+            if (string.IsNullOrWhiteSpace(model.PlantName))
+            {
+                model.PlantName = plantList.FirstOrDefault(p => p.Id == model.PlantId)?.PlantName ?? CurrentPlantName ?? "Primary Plant";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading BOM record: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void AddNewBOMItemLine()
+    {
+        var nextLine = model.Items.Any() ? model.Items.Max(i => i.LineNo) + 1 : 1;
+        model.Items.Add(new BillOfMaterialItemViewModel
+        {
+            BillOfMaterialId = model.Id,
+            LineNo = nextLine,
+            ComponentItemId = itemList.FirstOrDefault()?.Id ?? 0,
+            UomId = model.BaseUomId > 0 ? model.BaseUomId : (uomList.FirstOrDefault()?.Id ?? 0),
+            QuantityPerBase = 1000m,
+            ScrapPercent = 3.5m,
+            IsRequired = true,
+            IsActive = true
+        });
+    }
+
+    private void RemoveBOMItemLine(BillOfMaterialItemViewModel item)
+    {
+        model.Items.Remove(item);
+        int line = 1;
+        foreach (var i in model.Items)
+        {
+            i.LineNo = line++;
+        }
+    }
+
+    private void AddNewDieAssignmentLine()
+    {
+        var nextPriority = model.DieAssignments.Any() ? model.DieAssignments.Max(d => d.PriorityNo) + 1 : 1;
+        model.DieAssignments.Add(new BOMDieAssignmentViewModel
+        {
+            BillOfMaterialId = model.Id,
+            DieId = dieList.FirstOrDefault()?.Id ?? 0,
+            PriorityNo = nextPriority,
+            EffectiveFrom = DateTime.Today,
+            IsDefault = !model.DieAssignments.Any(d => d.IsDefault),
+            IsActive = true
+        });
+    }
+
+    private void RemoveDieAssignmentLine(BOMDieAssignmentViewModel die)
+    {
+        model.DieAssignments.Remove(die);
+    }
+
+    private void OnDefaultDieChanged(BOMDieAssignmentViewModel die, ChangeEventArgs e)
+    {
+        bool isDefault = (bool)(e.Value ?? false);
+        if (isDefault)
+        {
+            foreach (var d in model.DieAssignments)
+            {
+                d.IsDefault = false;
+            }
+        }
+        die.IsDefault = isDefault;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (IsViewMode) return;
+
+        isSaving = true;
+        errorMessage = null;
+
+        try
+        {
+            if (model.ParentItemId <= 0)
+            {
+                errorMessage = "Parent manufactured item is required.";
+                isSaving = false;
+                return;
+            }
+            if (model.BaseQuantity <= 0)
+            {
+                errorMessage = "Base quantity must be greater than zero.";
+                isSaving = false;
+                return;
+            }
+            if (model.BaseUomId <= 0)
+            {
+                errorMessage = "Base UOM is required.";
+                isSaving = false;
+                return;
+            }
+
+            foreach (var item in model.Items)
+            {
+                if (item.ComponentItemId <= 0)
+                {
+                    errorMessage = $"Component Item is required on material line {item.LineNo}.";
+                    isSaving = false;
+                    return;
+                }
+                if (item.QuantityPerBase <= 0)
+                {
+                    errorMessage = $"Quantity per base must be greater than zero on line {item.LineNo}.";
+                    isSaving = false;
+                    return;
+                }
+                if (item.UomId <= 0)
+                {
+                    errorMessage = $"UOM is required on line {item.LineNo}.";
+                    isSaving = false;
+                    return;
+                }
+            }
+
+            foreach (var die in model.DieAssignments)
+            {
+                if (die.DieId <= 0)
+                {
+                    errorMessage = "Qualified die must be selected for all tooling assignments.";
+                    isSaving = false;
+                    return;
+                }
+            }
+
+            if (IsEdit)
+            {
+                var updateDto = new UpdateBillOfMaterialDto
+                {
+                    Id = model.Id,
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    BOMCode = model.BOMCode,
+                    BOMName = model.BOMName,
+                    ParentItemId = model.ParentItemId,
+                    ProfileId = model.ProfileId,
+                    VersionNo = model.VersionNo,
+                    BaseQuantity = model.BaseQuantity,
+                    BaseUomId = model.BaseUomId,
+                    ProcessRouteId = model.ProcessRouteId,
+                    EffectiveFrom = model.EffectiveFrom,
+                    EffectiveTo = model.EffectiveTo,
+                    StatusId = model.StatusId,
+                    IsDefault = model.IsDefault,
+                    IsActive = model.IsActive,
+                    Items = model.Items.Select(i => new UpdateBillOfMaterialItemDto
+                    {
+                        Id = i.Id,
+                        LineNo = i.LineNo,
+                        ComponentItemId = i.ComponentItemId,
+                        AlloyId = i.AlloyId,
+                        QuantityPerBase = i.QuantityPerBase,
+                        UomId = i.UomId,
+                        ScrapPercent = i.ScrapPercent,
+                        IssueStageProcessId = i.IssueStageProcessId,
+                        IsRequired = i.IsRequired,
+                        Remarks = i.Remarks,
+                        IsActive = i.IsActive,
+                        IsDelete = false
+                    }).ToList(),
+                    DieAssignments = model.DieAssignments.Select(d => new UpdateBOMDieAssignmentDto
+                    {
+                        Id = d.Id,
+                        DieId = d.DieId,
+                        PriorityNo = d.PriorityNo,
+                        EffectiveFrom = d.EffectiveFrom,
+                        EffectiveTo = d.EffectiveTo,
+                        IsDefault = d.IsDefault,
+                        IsActive = d.IsActive,
+                        IsDelete = false
+                    }).ToList()
+                };
+
+                var success = await BOMService.UpdateAsync(updateDto);
+                if (!success)
+                {
+                    errorMessage = "Failed to update BOM. Verify unique version number for this branch and BOM code.";
+                    isSaving = false;
+                    return;
+                }
+
+                Navigation.NavigateTo("/bom");
+            }
+            else
+            {
+                var createDto = new CreateBillOfMaterialDto
+                {
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    BOMCode = model.BOMCode,
+                    BOMName = model.BOMName,
+                    ParentItemId = model.ParentItemId,
+                    ProfileId = model.ProfileId,
+                    VersionNo = model.VersionNo,
+                    BaseQuantity = model.BaseQuantity,
+                    BaseUomId = model.BaseUomId,
+                    ProcessRouteId = model.ProcessRouteId,
+                    EffectiveFrom = model.EffectiveFrom,
+                    EffectiveTo = model.EffectiveTo,
+                    StatusId = model.StatusId,
+                    IsDefault = model.IsDefault,
+                    IsActive = model.IsActive,
+                    Items = model.Items.Select(i => new CreateBillOfMaterialItemDto
+                    {
+                        LineNo = i.LineNo,
+                        ComponentItemId = i.ComponentItemId,
+                        AlloyId = i.AlloyId,
+                        QuantityPerBase = i.QuantityPerBase,
+                        UomId = i.UomId,
+                        ScrapPercent = i.ScrapPercent,
+                        IssueStageProcessId = i.IssueStageProcessId,
+                        IsRequired = i.IsRequired,
+                        Remarks = i.Remarks,
+                        IsActive = i.IsActive
+                    }).ToList(),
+                    DieAssignments = model.DieAssignments.Select(d => new CreateBOMDieAssignmentDto
+                    {
+                        DieId = d.DieId,
+                        PriorityNo = d.PriorityNo,
+                        EffectiveFrom = d.EffectiveFrom,
+                        EffectiveTo = d.EffectiveTo,
+                        IsDefault = d.IsDefault,
+                        IsActive = d.IsActive
+                    }).ToList()
+                };
+
+                var newId = await BOMService.CreateAsync(createDto);
+                if (newId <= 0)
+                {
+                    errorMessage = "Failed to create BOM. A BOM with this code and version number already exists.";
+                    isSaving = false;
+                    return;
+                }
+
+                Navigation.NavigateTo("/bom");
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"An unexpected error occurred: {ex.Message}";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void Back() => Navigation.NavigateTo("/bom");
+}
+
+<style>
+    .bom-items-table {
+        min-width: 1450px !important;
+        table-layout: fixed !important;
+    }
+    .bom-items-table thead th {
+        white-space: nowrap !important;
+        font-size: 0.75rem !important;
+        font-weight: 700 !important;
+        letter-spacing: 0.03em !important;
+        text-transform: uppercase !important;
+        background-color: #f8fafc !important;
+        color: #475569 !important;
+        padding: 8px 10px !important;
+        vertical-align: middle !important;
+    }
+    .bom-items-table tbody td {
+        padding: 6px 8px !important;
+        vertical-align: middle !important;
+        background-color: #ffffff !important;
+    }
+    .bom-items-table select.form-select-sm,
+    .bom-items-table input.form-control-sm {
+        font-size: 0.8125rem !important;
+        height: 33px !important;
+        border-radius: 4px !important;
+        border: 1px solid #cbd5e1 !important;
+        box-shadow: none !important;
+    }
+    .bom-items-table select.form-select-sm {
+        padding-right: 1.85rem !important;
+        text-overflow: ellipsis !important;
+        white-space: nowrap !important;
+    }
+    .bom-items-table tr:hover td {
+        background-color: #f8fafc !important;
+    }
+</style>

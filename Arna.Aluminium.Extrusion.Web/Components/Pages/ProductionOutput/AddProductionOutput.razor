@@ -1,0 +1,272 @@
+@page "/productionoutput/add"
+@page "/productionoutput/edit/{Id:int}"
+@page "/productionoutput/view/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IProductionOutputService OutputService
+@inject IProductionBatchService BatchService
+@inject IProductionOperationService OperationService
+@inject IUomService UomService
+@inject IWarehouseLocationService LocationService
+@inject IStatusMasterService StatusService
+@inject IReasonCodeService ReasonCodeService
+@inject IPlantService PlantService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>@(IsViewMode ? "View Production Output" : (IsEdit ? "Confirm Production Output" : "Record Production Output")) - Arna Aluminium ERP</PageTitle>
+
+@if (IsCheckingAuth) { <div class="d-flex justify-content-center py-5"><div class="spinner-border text-primary"></div></div> }
+else if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (!IsEdit && !IsViewMode && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/productionoutput" ButtonText="Back" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-box"><i class="bi bi-box-arrow-in-right"></i></div>
+                <div>
+                    <h4 class="erp-header-title">@(IsViewMode ? "View Production Output" : (IsEdit ? "Confirm Output & Rejections" : "Record Production Output"))</h4>
+                    <p class="erp-header-subtitle">Post accepted production output and log any rejected scrap pieces against the cut batch.</p>
+                </div>
+            </div>
+            <FormButton Variant="clear" OnClick="@(() => Navigation.NavigateTo("/productionoutput"))" IconClass="bi bi-arrow-left">Back</FormButton>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage)) { <div class="alert alert-danger mb-3">@errorMessage</div> }
+
+        <EditForm Model="model" OnValidSubmit="SaveAsync">
+            <div class="erp-form-card">
+                <div class="erp-section-card">
+                    <div class="row g-3">
+                        @if (ShouldDisplayPlantField)
+                        {
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Plant <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int" @bind-Value="model.PlantId" Options="@(plantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))" Placeholder="-- Plant --" Disabled="@IsViewMode" />
+                            </div>
+                        }
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Production Batch <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" Value="model.ProductionBatchId" ValueChanged="OnBatchChanged" Options="@(batchList.Select(b => new SelectOption<int>(b.Id, $"{b.BatchNo} ({b.ItemCode})")))" Placeholder="-- Select Batch --" Disabled="@(IsViewMode || IsEdit)" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Production Operation <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" Value="model.ProductionOperationId" ValueChanged="OnOperationChanged" Options="@(opList.Select(o => new SelectOption<int>(o.Id, $"{o.ProductionOrderNo} | Seq #{o.SequenceNo} - {o.ProcessName}")))" Placeholder="-- Select Operation --" Disabled="@(IsViewMode || IsEdit)" />
+                        </div>
+                        <div class="col-md-3"><label class="form-label fw-semibold">Good / Accepted Quantity <span class="text-danger">*</span></label><InputNumber class="form-control" @bind-Value="model.Quantity" disabled="@IsViewMode" /></div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">UOM <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" @bind-Value="model.UomId" Options="@(uomList.Select(u => new SelectOption<int>(u.Id, u.UomCode)))" Placeholder="-- UOM --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-3"><label class="form-label fw-semibold">Accepted Weight <span class="text-danger">*</span></label><InputNumber class="form-control" @bind-Value="model.Weight" disabled="@IsViewMode" /></div>
+                        <div class="col-md-3"><label class="form-label fw-semibold">Output Date/Time</label><InputDate Type="InputDateType.DateTimeLocal" class="form-control" @bind-Value="model.OutputDateTime" disabled="@IsViewMode" /></div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Staging Warehouse Location</label>
+                            <SearchableSelect TValue="int?" @bind-Value="model.WarehouseLocationId" Options="@(locList.Select(l => new SelectOption<int?>(l.Id, $"{l.LocationCode} - {l.LocationName}")))" Placeholder="-- Optional Location --" AllowClear="true" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Status <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" @bind-Value="model.StatusId" Options="@(statusList.Select(s => new SelectOption<int>(s.Id, s.StatusName)))" Placeholder="-- Status --" Disabled="@IsViewMode" />
+                        </div>
+
+                        @if (IsEdit && !IsViewMode)
+                        {
+                            <div class="col-12 mt-3 pt-2 border-top">
+                                <h6 class="fw-bold text-danger mb-2"><i class="bi bi-exclamation-triangle me-1"></i>Optional Scrap / Rejection Logging (from same cut batch)</h6>
+                                <div class="row g-3">
+                                    <div class="col-md-3"><label class="form-label fw-semibold">Rejected Qty</label><InputNumber class="form-control" @bind-Value="rejectedQuantity" /></div>
+                                    <div class="col-md-3"><label class="form-label fw-semibold">Rejected Weight</label><InputNumber class="form-control" @bind-Value="rejectedWeight" /></div>
+                                    <div class="col-md-3">
+                                        <label class="form-label fw-semibold">Reason Code</label>
+                                        <SearchableSelect TValue="int?" @bind-Value="reasonCodeId" Options="@(reasonList.Select(r => new SelectOption<int?>(r.Id, $"{r.ReasonCode} - {r.ReasonName}")))" Placeholder="-- Reason --" AllowClear="true" />
+                                    </div>
+                                    <div class="col-md-3">
+                                        <label class="form-label fw-semibold">Disposition</label>
+                                        <select class="form-select" @bind="dispositionType">
+                                            <option value="SCRAP">Scrap / Remelt</option>
+                                            <option value="REWORK">Rework</option>
+                                            <option value="QUALITY_HOLD">Quality Hold</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-12"><label class="form-label fw-semibold">Rejection Remarks</label><InputText class="form-control" @bind-Value="rejectionRemarks" placeholder="Optional rejection notes..." /></div>
+                                </div>
+                            </div>
+                        }
+
+                        @if (outputContext != null)
+                        {
+                            <div class="col-12">
+                                <div class="alert alert-info py-2 px-3 small mb-0 d-flex flex-wrap gap-3">
+                                    <span><strong>Cutting:</strong> @outputContext.CuttingLogSummary</span>
+                                    @if (!string.IsNullOrWhiteSpace(outputContext.JobCardNo)) { <span><strong>Job Card:</strong> @outputContext.JobCardNo</span> }
+                                    @if (!string.IsNullOrWhiteSpace(outputContext.ProfileName)) { <span><strong>Profile:</strong> @outputContext.ProfileName</span> }
+                                    @if (!string.IsNullOrWhiteSpace(outputContext.AlloyCode)) { <span><strong>Alloy:</strong> @outputContext.AlloyCode</span> }
+                                    <span><strong>Total Cut:</strong> @outputContext.TotalCutPieces.ToString("0.###") pcs / @outputContext.TotalCutWeight.ToString("0.###") wt</span>
+                                    <span><strong>Remaining:</strong> @outputContext.RemainingPieces.ToString("0.###") pcs / @outputContext.RemainingWeight.ToString("0.###") wt</span>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            @if (!IsViewMode)
+            {
+                <div class="erp-form-footer">
+                    <FormButton Variant="clear" OnClick="@(() => Navigation.NavigateTo("/productionoutput"))" IconClass="bi bi-x-circle" Disabled="@isSubmitting">Cancel</FormButton>
+                    <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check2">@(IsEdit ? "Confirm & Post Output" : "Save Output")</FormButton>
+                </div>
+            }
+        </EditForm>
+    </div>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    private bool IsEdit => Id.HasValue && Id.Value > 0 && !IsViewMode;
+    private bool IsViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
+
+    private CreateProductionOutputDto model = new() { IsActive = true, OutputDateTime = DateTime.UtcNow };
+    private List<PlantDto> plantList = new();
+    private List<ProductionBatchDto> batchList = new();
+    private List<ProductionOperationDto> opList = new();
+    private List<UomDto> uomList = new();
+    private List<WarehouseLocationDto> locList = new();
+    private List<StatusMasterDto> statusList = new();
+    private List<ReasonCodeDto> reasonList = new();
+    private OutputRejectionContextDto? outputContext;
+    private decimal? rejectedQuantity;
+    private decimal? rejectedWeight;
+    private int? reasonCodeId;
+    private string dispositionType = "SCRAP";
+    private string? rejectionRemarks;
+    private bool isSubmitting;
+    private string? errorMessage;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        int cid = CurrentBranchId > 0 ? CurrentBranchId : 1;
+        int pid = CurrentPlantId ?? 0;
+        model.BranchId = cid; model.PlantId = pid;
+
+        var tPlant = PlantService.GetPlantsByBranchAsync(cid);
+        var tBatch = BatchService.GetAllAsync(cid, pid);
+        var tOp = OperationService.GetAllAsync(cid, pid);
+        var tUom = UomService.GetAllAsync(cid);
+        var tLoc = LocationService.GetAllAsync(cid, pid);
+        var tStatus = StatusService.GetByGroupAsync("PRODUCTION_OUTPUT", cid);
+        var tReason = ReasonCodeService.GetAllAsync(cid);
+        await Task.WhenAll(tPlant, tBatch, tOp, tUom, tLoc, tStatus, tReason);
+
+        plantList = await tPlant ?? new();
+        batchList = await tBatch ?? new();
+        opList = await tOp ?? new();
+        uomList = await tUom ?? new();
+        locList = await tLoc ?? new();
+        statusList = await tStatus ?? new();
+        reasonList = await tReason ?? new();
+
+        if (model.PlantId <= 0 && plantList.Any()) model.PlantId = plantList.First().Id;
+        if (uomList.Any()) model.UomId = uomList.First().Id;
+        if (statusList.Any()) model.StatusId = statusList.First().Id;
+
+        if (Id.HasValue && Id.Value > 0)
+        {
+            var dto = await OutputService.GetByIdAsync(Id.Value);
+            if (dto != null)
+            {
+                var postedStatus = statusList.FirstOrDefault(s => string.Equals(s.StatusCode, "POSTED", StringComparison.OrdinalIgnoreCase));
+                model = new CreateProductionOutputDto
+                {
+                    BranchId = dto.BranchId,
+                    PlantId = dto.PlantId,
+                    ProductionBatchId = dto.ProductionBatchId,
+                    ProductionOperationId = dto.ProductionOperationId,
+                    OperatorUserId = dto.OperatorUserId,
+                    Quantity = dto.Quantity,
+                    UomId = dto.UomId,
+                    Weight = dto.Weight,
+                    OutputDateTime = dto.OutputDateTime,
+                    WarehouseLocationId = dto.WarehouseLocationId,
+                    StatusId = IsEdit && dto.StatusCode is "PENDING" or "STAGED" && postedStatus != null ? postedStatus.Id : dto.StatusId,
+                    IsFinalConfirmation = true,
+                    IsActive = dto.IsActive
+                };
+                await LoadContextAsync();
+            }
+        }
+    }
+
+    private async Task OnBatchChanged(int batchId)
+    {
+        model.ProductionBatchId = batchId;
+        await LoadContextAsync();
+    }
+
+    private async Task OnOperationChanged(int opId)
+    {
+        model.ProductionOperationId = opId;
+        await LoadContextAsync();
+    }
+
+    private async Task LoadContextAsync()
+    {
+        outputContext = null;
+        if (model.ProductionBatchId <= 0) return;
+
+        outputContext = await OperationService.GetOutputRejectionContextAsync(model.ProductionOperationId, model.ProductionBatchId, IsEdit ? Id : null);
+        if (outputContext == null) return;
+
+        if (outputContext.UomId > 0)
+            model.UomId = outputContext.UomId.Value;
+    }
+
+    private async Task SaveAsync()
+    {
+        errorMessage = null; isSubmitting = true;
+        try
+        {
+            if (IsEdit)
+            {
+                var res = await OutputService.UpdateAsync(new UpdateProductionOutputDto
+                {
+                    Id = Id!.Value,
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    ProductionBatchId = model.ProductionBatchId,
+                    ProductionOperationId = model.ProductionOperationId,
+                    OperatorUserId = UserSessionState.UserId > 0 ? UserSessionState.UserId : model.OperatorUserId,
+                    Quantity = model.Quantity,
+                    UomId = model.UomId,
+                    Weight = model.Weight,
+                    OutputDateTime = model.OutputDateTime,
+                    WarehouseLocationId = model.WarehouseLocationId,
+                    StatusId = model.StatusId,
+                    IsFinalConfirmation = model.IsFinalConfirmation,
+                    IsActive = model.IsActive,
+                    UpdatedBy = UserSessionState.UserId,
+                    RejectedQuantity = rejectedQuantity,
+                    RejectedWeight = rejectedWeight,
+                    ReasonCodeId = reasonCodeId,
+                    DispositionType = dispositionType,
+                    RejectionRemarks = rejectionRemarks
+                });
+                if (res.IsSuccess) Navigation.NavigateTo("/productionoutput"); else errorMessage = res.Message;
+            }
+            else
+            {
+                model.CreatedBy = UserSessionState.UserId;
+                var res = await OutputService.CreateAsync(model);
+                if (res.IsSuccess) Navigation.NavigateTo("/productionoutput"); else errorMessage = res.Message;
+            }
+        }
+        finally { isSubmitting = false; }
+    }
+}

@@ -1,0 +1,228 @@
+@page "/productionoperation"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IProductionOperationService OperationService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Share.Models
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Production Operations - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Production Operations" Description="Route-step execution operations and operator assignments per production order line." IconClass="bi bi-list-task">
+        <FormButton Variant="clear" OnClick="LoadData" Disabled="@isLoading" IconClass="@($"bi bi-arrow-clockwise {(isLoading ? "spin" : "")}")">Refresh</FormButton>
+        @if (CanCreatePage)
+        {
+            <FormButton Variant="save" OnClick="@(() => Navigation.NavigateTo("/productionoperation/add"))" IconClass="bi bi-plus-lg">Create Operation</FormButton>
+        }
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <DataGrid TItem="ProductionOperationDto"
+              Items="@filteredList"
+              IsLoading="@isLoading"
+              ServerSide="@(selectedStatus == "ALL")"
+              ServerTotalCount="@serverTotalCount"
+              OnServerQuery="HandleServerQuery"
+              SearchPlaceholder="Search PO #, Item, Process, Machine, Status..."
+              SearchPredicate="@((x, term) =>
+                  (!string.IsNullOrEmpty(x.ProductionOrderNo) && x.ProductionOrderNo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(x.ItemCode) && x.ItemCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(x.ProcessName) && x.ProcessName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(x.MachineName) && x.MachineName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(x.StatusName) && x.StatusName.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+              DefaultPageSize="25"
+              ColSpan="9">
+        <FilterToolbarContent>
+            <div class="erp-filter-segmented d-flex" role="tablist">
+                <button type="button" class="erp-filter-tab @(selectedStatus == "ALL" ? "active" : "")" @onclick='@(() => SetStatusFilter("ALL"))'>
+                    <span>All</span><span class="erp-filter-badge">@list.Count</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedStatus == "PENDING" ? "active" : "")" @onclick='@(() => SetStatusFilter("PENDING"))'>
+                    <span class="text-warning">Pending</span><span class="erp-filter-badge">@list.Count(x => IsPendingStatus(x.StatusCode))</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedStatus == "NOT_STARTED" ? "active" : "")" @onclick='@(() => SetStatusFilter("NOT_STARTED"))'>
+                    <span>Not Started</span><span class="erp-filter-badge">@list.Count(x => x.StatusCode == "NOT_STARTED")</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedStatus == "IN_PROGRESS" ? "active" : "")" @onclick='@(() => SetStatusFilter("IN_PROGRESS"))'>
+                    <span class="text-primary">In Progress</span><span class="erp-filter-badge">@list.Count(x => x.StatusCode == "IN_PROGRESS")</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedStatus == "PARTIALLY_COMPLETED" ? "active" : "")" @onclick='@(() => SetStatusFilter("PARTIALLY_COMPLETED"))'>
+                    <span class="text-info">Partial</span><span class="erp-filter-badge">@list.Count(x => x.StatusCode == "PARTIALLY_COMPLETED")</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedStatus == "HOLD" ? "active" : "")" @onclick='@(() => SetStatusFilter("HOLD"))'>
+                    <span class="text-warning">On Hold</span><span class="erp-filter-badge">@list.Count(x => x.StatusCode == "HOLD")</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedStatus == "COMPLETED" ? "active" : "")" @onclick='@(() => SetStatusFilter("COMPLETED"))'>
+                    <span class="text-success">Completed</span><span class="erp-filter-badge">@list.Count(x => x.StatusCode == "COMPLETED")</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedStatus == "CANCELLED" ? "active" : "")" @onclick='@(() => SetStatusFilter("CANCELLED"))'>
+                    <span class="text-danger">Cancelled</span><span class="erp-filter-badge">@list.Count(x => x.StatusCode == "CANCELLED")</span>
+                </button>
+            </div>
+        </FilterToolbarContent>
+        <HeaderContent>
+            <th class="text-center" style="width: 55px;">NO</th>
+            <DataGridColumnHeader Title="PRODUCTION ORDER" PropertyName="ProductionOrderNo" Style="width: 160px;" />
+            <DataGridColumnHeader Title="ITEM" PropertyName="ItemCode" />
+            <DataGridColumnHeader Title="SEQ" PropertyName="SequenceNo" HeaderClass="text-center" Style="width: 70px;" />
+            <DataGridColumnHeader Title="PROCESS" PropertyName="ProcessName" Style="width: 160px;" />
+            <DataGridColumnHeader Title="MACHINE" PropertyName="MachineName" Style="width: 150px;" />
+            <th style="width: 190px;">SCHEDULE (PLAN / ACTUAL)</th>
+            <DataGridColumnHeader Title="STATUS" PropertyName="StatusName" HeaderClass="text-center" Style="width: 130px;" />
+            <th class="text-center" style="width: 130px;">ACTIONS</th>
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted small fw-semibold">@row.Index</td>
+            <td><code class="code-badge">@row.Item.ProductionOrderNo</code><div class="text-muted small">Line #@row.Item.LineNo</div></td>
+            <td><span class="fw-semibold">@row.Item.ItemCode</span><div class="text-muted small">@row.Item.ItemName</div></td>
+            <td class="text-center"><span class="badge bg-light text-dark border">#@row.Item.SequenceNo</span></td>
+            <td>@row.Item.ProcessName</td>
+            <td>@(row.Item.MachineName ?? "-")</td>
+            <td class="small">
+                <div><span class="text-muted">Plan:</span> @(row.Item.PlannedStart?.ToString("dd-MMM") ?? "-") → @(row.Item.PlannedEnd?.ToString("dd-MMM") ?? "-")</div>
+                @if (row.Item.ActualStart.HasValue || row.Item.ActualEnd.HasValue)
+                {
+                    <div><span class="text-muted">Act:</span> @(row.Item.ActualStart?.ToString("dd-MMM HH:mm") ?? "-") → @(row.Item.ActualEnd?.ToString("dd-MMM HH:mm") ?? "-")</div>
+                }
+                @if (!string.IsNullOrWhiteSpace(row.Item.StartScheduleStatus))
+                {
+                    var sCls = row.Item.StartScheduleStatus == "LATE_START" ? "bg-danger-subtle text-danger"
+                        : row.Item.StartScheduleStatus == "EARLY_START" ? "bg-info-subtle text-info"
+                        : "bg-success-subtle text-success";
+                    <span class="badge @sCls border mt-1 me-1">@row.Item.StartScheduleStatus.Replace("_", " ")</span>
+                }
+                @if (!string.IsNullOrWhiteSpace(row.Item.FinishScheduleStatus))
+                {
+                    var fCls = row.Item.FinishScheduleStatus == "LATE_FINISH" ? "bg-danger-subtle text-danger"
+                        : row.Item.FinishScheduleStatus == "EARLY_FINISH" ? "bg-info-subtle text-info"
+                        : "bg-success-subtle text-success";
+                    <span class="badge @fCls border mt-1">@row.Item.FinishScheduleStatus.Replace("_", " ")</span>
+                }
+            </td>
+            <td class="text-center">
+                <span class="badge bg-primary-subtle text-primary border">@row.Item.StatusName</span>
+                @if (!row.Item.IsActive)
+                {
+                    <span class="badge bg-secondary ms-1">Inactive</span>
+                }
+            </td>
+            <td class="text-center">
+                <div class="d-flex justify-content-center gap-1">
+                    @if (CanEditRow(row.Item))
+                    {
+                        <button type="button" class="action-btn action-btn-edit" title="@GetNextStageLabel(row.Item)" @onclick="@(() => NavigateToNextStage(row.Item))"><i class="bi bi-play-fill"></i></button>
+                    }
+                    <button type="button" class="action-btn action-btn-view" title="View" @onclick="@(() => Navigation.NavigateTo($"/productionoperation/view/{row.Item.Id}"))"><i class="bi bi-eye"></i></button>
+                    @if (CanEditPage && CanEditRow(row.Item))
+                    {
+                        <button type="button" class="action-btn action-btn-edit" title="@GetEditTooltip(row.Item)" @onclick="@(() => Navigation.NavigateTo($"/productionoperation/edit/{row.Item.Id}"))"><i class="bi bi-pencil"></i></button>
+                    }
+                    @if (CanDeletePage && CanDeleteRow(row.Item))
+                    {
+                        <button type="button" class="action-btn action-btn-delete" title="@GetDeleteTooltip(row.Item)" @onclick="@(() => ConfirmDelete(row.Item))"><i class="bi bi-trash"></i></button>
+                    }
+                </div>
+            </td>
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    private List<ProductionOperationDto> list = new();
+    private string selectedStatus = "ALL";
+    private IEnumerable<ProductionOperationDto> filteredList => selectedStatus == "ALL"
+        ? list
+        : selectedStatus == "PENDING"
+            ? list.Where(x => IsPendingStatus(x.StatusCode))
+            : list.Where(x => string.Equals(x.StatusCode, selectedStatus, StringComparison.OrdinalIgnoreCase));
+    private static bool IsPendingStatus(string? code) => code is not ("COMPLETED" or "CANCELLED");
+    private static string GetNextStageLabel(ProductionOperationDto item)
+    {
+        var p = (item.ProcessName ?? string.Empty).ToUpperInvariant();
+        if (p.Contains("HEAT")) return "Start Heating";
+        if (p.Contains("EXTRU")) return "Start Extrusion";
+        if (p.Contains("COOL") || p.Contains("QUENCH")) return "Start Cooling";
+        if (p.Contains("STRETCH")) return "Start Stretching";
+        if (p.Contains("CUT")) return "Start Cutting";
+        return "Start Stage";
+    }
+    private void NavigateToNextStage(ProductionOperationDto item)
+    {
+        var p = (item.ProcessName ?? string.Empty).ToUpperInvariant();
+        if (p.Contains("HEAT")) Navigation.NavigateTo("/billetheating/add");
+        else if (p.Contains("EXTRU")) Navigation.NavigateTo("/extrusionrun/add");
+        else if (p.Contains("COOL") || p.Contains("QUENCH")) Navigation.NavigateTo("/coolinglog/add");
+        else if (p.Contains("STRETCH")) Navigation.NavigateTo("/stretchinglog/add");
+        else if (p.Contains("CUT")) Navigation.NavigateTo("/cuttinglog/add");
+        else Navigation.NavigateTo($"/productionoperation/edit/{item.Id}");
+    }
+    private async Task SetStatusFilter(string status)
+    {
+        selectedStatus = status;
+        await LoadData();
+    }
+    private static bool CanEditRow(ProductionOperationDto item) => item.CanEdit && item.StatusCode is not ("COMPLETED" or "CANCELLED");
+    private static bool CanDeleteRow(ProductionOperationDto item) => item.CanDelete && item.StatusCode is not ("COMPLETED" or "CANCELLED");
+    private static string GetEditTooltip(ProductionOperationDto item) => CanEditRow(item) ? "Edit" : (item.ActionLockReason ?? $"Locked: {item.StatusName} operations cannot be edited");
+    private static string GetDeleteTooltip(ProductionOperationDto item) => CanDeleteRow(item) ? "Delete" : (item.ActionLockReason ?? $"Locked: {item.StatusName} operations cannot be deleted");
+    private bool isLoading = true;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback;
+    private int serverTotalCount;
+    private PagedQueryRequest currentPaging = new(1, 25);
+
+    protected override async Task OnPageInitializedAsync() => await LoadData();
+
+    private Task HandleServerQuery(PagedQueryRequest paging)
+    {
+        currentPaging = paging;
+        return LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            if (selectedStatus == "ALL")
+            {
+                var paged = await OperationService.GetPagedAsync(currentPaging, CurrentBranchId, CurrentPlantId ?? 0);
+                list = paged.Items;
+                serverTotalCount = paged.TotalCount;
+            }
+            else
+            {
+                list = await OperationService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0);
+                serverTotalCount = list.Count;
+            }
+        }
+        finally { isLoading = false; }
+    }
+
+    private async Task ConfirmDelete(ProductionOperationDto item)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Delete operation Seq #{item.SequenceNo} ({item.ProcessName})?")) return;
+        if (await OperationService.DeleteAsync(item.Id))
+        {
+            feedbackMessage = "Production operation deleted.";
+            isSuccessFeedback = true;
+            await LoadData();
+        }
+    }
+}

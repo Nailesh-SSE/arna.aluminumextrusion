@@ -1,0 +1,171 @@
+@page "/jobcard"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IJobCardService JobCardService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Share.Models
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Job Cards - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Job Cards" Description="Manage production job cards and assigned route operations." IconClass="bi bi-card-checklist">
+        <FormButton Variant="clear" OnClick="LoadData" Disabled="@isLoading" IconClass="@($"bi bi-arrow-clockwise {(isLoading ? "spin" : "")}")">Refresh</FormButton>
+        @if (CanCreatePage)
+        {
+            <FormButton Variant="save" OnClick="@(() => Navigation.NavigateTo("/jobcard/add"))" IconClass="bi bi-plus-lg">Create Job Card</FormButton>
+        }
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">@feedbackMessage<button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button></div>
+    }
+
+    <DataGrid TItem="JobCardDto"
+              Items="@filteredList"
+              IsLoading="@isLoading"
+              ServerSide="@(selectedStatus == "ALL")"
+              ServerTotalCount="@serverTotalCount"
+              OnServerQuery="HandleServerQuery"
+              SearchPlaceholder="Search Job Card #, PO #, Assigned User, Status..."
+              SearchPredicate="@((x, term) =>
+                  (!string.IsNullOrEmpty(x.JobCardNo) && x.JobCardNo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(x.ProductionOrderNo) && x.ProductionOrderNo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(x.AssignedUserName) && x.AssignedUserName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(x.StatusName) && x.StatusName.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+              DefaultPageSize="25"
+              ColSpan="6">
+        <FilterToolbarContent>
+            <div class="erp-filter-segmented d-flex" role="tablist">
+                <button type="button" class="erp-filter-tab @(selectedStatus == "ALL" ? "active" : "")" @onclick='@(() => SetStatusFilter("ALL"))'>
+                    <span>All</span><span class="erp-filter-badge">@list.Count</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedStatus == "DRAFT" ? "active" : "")" @onclick='@(() => SetStatusFilter("DRAFT"))'>
+                    <span>Draft</span><span class="erp-filter-badge">@list.Count(x => x.StatusCode == "DRAFT")</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedStatus == "ASSIGNED" ? "active" : "")" @onclick='@(() => SetStatusFilter("ASSIGNED"))'>
+                    <span class="text-info">Assigned</span><span class="erp-filter-badge">@list.Count(x => x.StatusCode == "ASSIGNED")</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedStatus == "IN_PROGRESS" ? "active" : "")" @onclick='@(() => SetStatusFilter("IN_PROGRESS"))'>
+                    <span class="text-primary">In Progress</span><span class="erp-filter-badge">@list.Count(x => x.StatusCode == "IN_PROGRESS")</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedStatus == "COMPLETED" ? "active" : "")" @onclick='@(() => SetStatusFilter("COMPLETED"))'>
+                    <span class="text-success">Completed</span><span class="erp-filter-badge">@list.Count(x => x.StatusCode == "COMPLETED")</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedStatus == "CANCELLED" ? "active" : "")" @onclick='@(() => SetStatusFilter("CANCELLED"))'>
+                    <span class="text-danger">Cancelled</span><span class="erp-filter-badge">@list.Count(x => x.StatusCode == "CANCELLED")</span>
+                </button>
+            </div>
+        </FilterToolbarContent>
+        <HeaderContent>
+            <th class="text-center" style="width: 55px;">NO</th>
+            <DataGridColumnHeader Title="JOB CARD #" PropertyName="JobCardNo" Style="width: 170px;" />
+            <DataGridColumnHeader Title="PRODUCTION ORDER" PropertyName="ProductionOrderNo" Style="width: 170px;" />
+            <DataGridColumnHeader Title="ASSIGNED TO" PropertyName="AssignedUserName" />
+            <th style="width: 190px;">SCHEDULE (PLAN / ACTUAL)</th>
+            <DataGridColumnHeader Title="STATUS" PropertyName="StatusName" HeaderClass="text-center" Style="width: 140px;" />
+            <th class="text-center" style="width: 130px;">ACTIONS</th>
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted small fw-semibold">@row.Index</td>
+            <td><code class="code-badge">@row.Item.JobCardNo</code></td>
+            <td><span class="fw-semibold">@row.Item.ProductionOrderNo</span></td>
+            <td>@(row.Item.AssignedUserName ?? "-")</td>
+            <td class="small">
+                <div><span class="text-muted">Plan:</span> @(row.Item.PlannedStart?.ToString("dd-MMM") ?? "-") → @(row.Item.PlannedEnd?.ToString("dd-MMM") ?? "-")</div>
+                @if (row.Item.ActualStart.HasValue || row.Item.ActualEnd.HasValue)
+                {
+                    <div><span class="text-muted">Act:</span> @(row.Item.ActualStart?.ToString("dd-MMM HH:mm") ?? "-") → @(row.Item.ActualEnd?.ToString("dd-MMM HH:mm") ?? "-")</div>
+                }
+            </td>
+            <td class="text-center">
+                <span class="badge bg-primary-subtle text-primary border">@row.Item.StatusName</span>
+                @if (!row.Item.IsActive)
+                {
+                    <span class="badge bg-secondary ms-1">Inactive</span>
+                }
+            </td>
+            <td class="text-center">
+                <div class="d-flex justify-content-center gap-1">
+                    <button type="button" class="action-btn action-btn-view" title="View" @onclick="@(() => Navigation.NavigateTo($"/jobcard/view/{row.Item.Id}"))"><i class="bi bi-eye"></i></button>
+                    @if (CanEditPage && CanEditRow(row.Item))
+                    {
+                        <button type="button" class="action-btn action-btn-edit" title="@GetEditTooltip(row.Item)" @onclick="@(() => Navigation.NavigateTo($"/jobcard/edit/{row.Item.Id}"))"><i class="bi bi-pencil"></i></button>
+                    }
+                    @if (CanDeletePage && CanDeleteRow(row.Item))
+                    {
+                        <button type="button" class="action-btn action-btn-delete" title="@GetDeleteTooltip(row.Item)" @onclick="@(() => ConfirmDelete(row.Item))"><i class="bi bi-trash"></i></button>
+                    }
+                </div>
+            </td>
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    private List<JobCardDto> list = new();
+    private string selectedStatus = "ALL";
+    private int serverTotalCount;
+    private PagedQueryRequest currentPaging = new(1, 25);
+    private IEnumerable<JobCardDto> filteredList => selectedStatus == "ALL" ? list : list.Where(x => string.Equals(x.StatusCode, selectedStatus, StringComparison.OrdinalIgnoreCase));
+    private async Task SetStatusFilter(string status)
+    {
+        selectedStatus = status;
+        await LoadData();
+    }
+    private static bool CanEditRow(JobCardDto item) => item.CanEdit && item.StatusCode is not ("COMPLETED" or "CANCELLED");
+    private static bool CanDeleteRow(JobCardDto item) => item.CanDelete && item.StatusCode is not ("COMPLETED" or "CANCELLED");
+    private static string GetEditTooltip(JobCardDto item) => CanEditRow(item) ? "Edit" : (item.ActionLockReason ?? $"Locked: {item.StatusName} job cards cannot be edited");
+    private static string GetDeleteTooltip(JobCardDto item) => CanDeleteRow(item) ? "Delete" : (item.ActionLockReason ?? $"Locked: {item.StatusName} job cards cannot be deleted");
+    private bool isLoading = true;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback;
+
+    protected override async Task OnPageInitializedAsync() => await LoadData();
+
+    private Task HandleServerQuery(PagedQueryRequest paging)
+    {
+        currentPaging = paging;
+        return LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            if (selectedStatus == "ALL")
+            {
+                var paged = await JobCardService.GetPagedAsync(currentPaging, CurrentBranchId, CurrentPlantId ?? 0);
+                list = paged.Items;
+                serverTotalCount = paged.TotalCount;
+            }
+            else
+            {
+                list = await JobCardService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0);
+                serverTotalCount = list.Count;
+            }
+        }
+        finally { isLoading = false; }
+    }
+
+    private async Task ConfirmDelete(JobCardDto item)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Delete Job Card '{item.JobCardNo}'?")) return;
+        if (await JobCardService.DeleteAsync(item.Id))
+        {
+            feedbackMessage = $"Job Card '{item.JobCardNo}' deleted.";
+            isSuccessFeedback = true;
+            await LoadData();
+        }
+    }
+}

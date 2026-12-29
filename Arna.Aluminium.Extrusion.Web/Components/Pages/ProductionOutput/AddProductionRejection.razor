@@ -1,0 +1,160 @@
+@page "/productionrejection/add"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IProductionRejectionService RejectionService
+@inject IProductionBatchService BatchService
+@inject IProductionOperationService OperationService
+@inject IReasonCodeService ReasonCodeService
+@inject IUomService UomService
+@inject IPlantService PlantService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Log Production Rejection - Arna Aluminium ERP</PageTitle>
+
+@if (IsCheckingAuth) { <div class="d-flex justify-content-center py-5"><div class="spinner-border text-primary"></div></div> }
+else if (!HasAccess) { <AccessDenied ReturnUrl="/productionoutput" ButtonText="Back" /> }
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-box"><i class="bi bi-exclamation-triangle"></i></div>
+                <div>
+                    <h4 class="erp-header-title">Log Production Rejection / Scrap</h4>
+                    <p class="erp-header-subtitle">Record rejected quantity, scrap weight, and defect reason code at a production operation.</p>
+                </div>
+            </div>
+            <FormButton Variant="clear" OnClick="@(() => Navigation.NavigateTo("/productionoutput"))" IconClass="bi bi-arrow-left">Back</FormButton>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage)) { <div class="alert alert-danger mb-3">@errorMessage</div> }
+
+        <EditForm Model="model" OnValidSubmit="SaveAsync">
+            <div class="erp-form-card">
+                <div class="erp-section-card">
+                    <div class="row g-3">
+                        @if (ShouldDisplayPlantField)
+                        {
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Plant <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int" @bind-Value="model.PlantId" Options="@(plantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))" Placeholder="-- Plant --" />
+                            </div>
+                        }
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Production Operation <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" Value="model.ProductionOperationId" ValueChanged="OnOperationChanged" Options="@(opList.Select(o => new SelectOption<int>(o.Id, $"{o.ProductionOrderNo} | Seq #{o.SequenceNo} - {o.ProcessName}")))" Placeholder="-- Select Operation --" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Production Batch (Optional)</label>
+                            <SearchableSelect TValue="int?" Value="model.ProductionBatchId" ValueChanged="OnBatchChanged" Options="@(batchList.Select(b => new SelectOption<int?>(b.Id, $"{b.BatchNo} ({b.ItemCode})")))" Placeholder="-- Optional Batch --" AllowClear="true" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Reason Code <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" @bind-Value="model.ReasonCodeId" Options="@(reasonList.Select(r => new SelectOption<int>(r.Id, $"{r.ReasonCode} - {r.ReasonName}")))" Placeholder="-- Select Reason --" />
+                        </div>
+                        <div class="col-md-3"><label class="form-label fw-semibold">Rejected Qty <span class="text-danger">*</span></label><InputNumber class="form-control" @bind-Value="model.RejectedQuantity" /></div>
+                        <div class="col-md-2">
+                            <label class="form-label fw-semibold">UOM <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" @bind-Value="model.UomId" Options="@(uomList.Select(u => new SelectOption<int>(u.Id, u.UomCode)))" Placeholder="-- UOM --" />
+                        </div>
+                        <div class="col-md-3"><label class="form-label fw-semibold">Rejected Weight <span class="text-danger">*</span></label><InputNumber class="form-control" @bind-Value="model.RejectedWeight" /></div>
+                        <div class="col-md-4"><label class="form-label fw-semibold">Rejection Date/Time</label><InputDate Type="InputDateType.DateTimeLocal" class="form-control" @bind-Value="model.RejectionDateTime" /></div>
+                        <div class="col-md-8"><label class="form-label fw-semibold">Remarks</label><InputText class="form-control" @bind-Value="model.Remarks" /></div>
+                        @if (rejectionContext != null)
+                        {
+                            <div class="col-12">
+                                <div class="alert alert-info py-2 px-3 small mb-0 d-flex flex-wrap gap-3">
+                                    <span><strong>Cutting:</strong> @rejectionContext.CuttingLogSummary</span>
+                                    @if (!string.IsNullOrWhiteSpace(rejectionContext.JobCardNo)) { <span><strong>Job Card:</strong> @rejectionContext.JobCardNo</span> }
+                                    @if (!string.IsNullOrWhiteSpace(rejectionContext.ProfileName)) { <span><strong>Profile:</strong> @rejectionContext.ProfileName</span> }
+                                    @if (!string.IsNullOrWhiteSpace(rejectionContext.AlloyCode)) { <span><strong>Alloy:</strong> @rejectionContext.AlloyCode</span> }
+                                    <span><strong>Total Cut:</strong> @rejectionContext.TotalCutPieces.ToString("0.###") pcs / @rejectionContext.TotalCutWeight.ToString("0.###") wt</span>
+                                    <span><strong>Remaining:</strong> @rejectionContext.RemainingPieces.ToString("0.###") pcs / @rejectionContext.RemainingWeight.ToString("0.###") wt</span>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <div class="erp-form-footer">
+                <FormButton Variant="clear" OnClick="@(() => Navigation.NavigateTo("/productionoutput"))" IconClass="bi bi-x-circle" Disabled="@isSubmitting">Cancel</FormButton>
+                <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check2">Save Rejection</FormButton>
+            </div>
+        </EditForm>
+    </div>
+}
+
+@code {
+    private CreateProductionRejectionDto model = new() { IsActive = true, RejectionDateTime = DateTime.UtcNow };
+    private List<PlantDto> plantList = new();
+    private List<ProductionBatchDto> batchList = new();
+    private List<ProductionOperationDto> opList = new();
+    private List<ReasonCodeDto> reasonList = new();
+    private List<UomDto> uomList = new();
+    private OutputRejectionContextDto? rejectionContext;
+    private bool isSubmitting;
+    private string? errorMessage;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        int cid = CurrentBranchId > 0 ? CurrentBranchId : 1;
+        int pid = CurrentPlantId ?? 0;
+        model.BranchId = cid; model.PlantId = pid;
+
+        var tPlant = PlantService.GetPlantsByBranchAsync(cid);
+        var tBatch = BatchService.GetAllAsync(cid, pid);
+        var tOp = OperationService.GetAllAsync(cid, pid);
+        var tReason = ReasonCodeService.GetAllAsync(cid);
+        var tUom = UomService.GetAllAsync(cid);
+        await Task.WhenAll(tPlant, tBatch, tOp, tReason, tUom);
+
+        plantList = await tPlant ?? new();
+        batchList = await tBatch ?? new();
+        opList = await tOp ?? new();
+        reasonList = await tReason ?? new();
+        uomList = await tUom ?? new();
+
+        if (model.PlantId <= 0 && plantList.Any()) model.PlantId = plantList.First().Id;
+        if (uomList.Any()) model.UomId = uomList.First().Id;
+    }
+
+    private async Task OnOperationChanged(int opId)
+    {
+        model.ProductionOperationId = opId;
+        await LoadContextAsync();
+    }
+
+    private async Task OnBatchChanged(int? batchId)
+    {
+        model.ProductionBatchId = batchId;
+        await LoadContextAsync();
+    }
+
+    private async Task LoadContextAsync()
+    {
+        rejectionContext = null;
+        if (!model.ProductionBatchId.HasValue || model.ProductionBatchId.Value <= 0) return;
+
+        rejectionContext = await OperationService.GetOutputRejectionContextAsync(model.ProductionOperationId, model.ProductionBatchId.Value);
+        if (rejectionContext?.UomId > 0)
+            model.UomId = rejectionContext.UomId.Value;
+    }
+
+    private async Task SaveAsync()
+    {
+        errorMessage = null; isSubmitting = true;
+        try
+        {
+            model.CreatedBy = UserSessionState.UserId;
+            var res = await RejectionService.CreateAsync(model);
+            if (res.IsSuccess) Navigation.NavigateTo("/productionoutput"); else errorMessage = res.Message;
+        }
+        finally { isSubmitting = false; }
+    }
+}

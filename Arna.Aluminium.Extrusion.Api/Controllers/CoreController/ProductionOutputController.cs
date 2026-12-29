@@ -1,0 +1,74 @@
+using Arna.Aluminium.Extrusion.Api.Extensions;
+using Arna.Aluminium.Extrusion.Application.Core.ProductionOutput.Commands;
+using Arna.Aluminium.Extrusion.Application.Core.ProductionOutput.Queries;
+using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos;
+using Arna.Aluminium.Extrusion.Share.Models;
+using MediatR;
+using Microsoft.AspNetCore.Mvc;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
+namespace Arna.Aluminium.Extrusion.Api.Controllers.CoreController;
+
+[ApiController]
+[Route("api/productionoutput")]
+public class ProductionOutputController : ControllerBase
+{
+    private readonly ISender _sender;
+    public ProductionOutputController(ISender sender) => _sender = sender;
+
+    [HttpGet]
+    public async Task<ActionResult<List<ProductionOutputDto>>> GetAll([FromQuery] int branchId = 0, [FromQuery] int plantId = 0, [FromQuery] int? pageNumber = null, [FromQuery] int? pageSize = null, [FromQuery] string? searchTerm = null)
+    {
+        var (effBranchId, effPlantId, allowedPlants) = Request.ResolveScopeWithAllowedPlants(branchId, plantId);
+        var filterByUserId = await Request.ResolveOperatorFilterUserIdAsync();
+        return Ok(await _sender.Send(new GetAllProductionOutputsQuery(effBranchId, effPlantId, allowedPlants, filterByUserId, pageNumber, pageSize, searchTerm)));
+    }
+
+    [HttpGet("paged")]
+    public async Task<ActionResult<PagedResult<ProductionOutputDto>>> GetPaged([FromQuery] int branchId = 0, [FromQuery] int plantId = 0, [FromQuery] int pageNumber = 1, [FromQuery] int pageSize = 50, [FromQuery] string? searchTerm = null, [FromQuery] string? sortBy = null, [FromQuery] bool sortDescending = false)
+    {
+        var (effBranchId, effPlantId, allowedPlants) = Request.ResolveScopeWithAllowedPlants(branchId, plantId);
+        var filterByUserId = await Request.ResolveOperatorFilterUserIdAsync();
+        return Ok(await _sender.Send(new GetPagedProductionOutputsQuery(effBranchId, effPlantId, allowedPlants, filterByUserId, new PagedQueryRequest(pageNumber, pageSize, searchTerm, sortBy, sortDescending))));
+    }
+
+    [HttpGet("{id:int}")]
+    public async Task<ActionResult<ProductionOutputDto>> GetById(int id)
+    {
+        var (effBranchId, _, allowedPlants) = Request.ResolveScopeWithAllowedPlants();
+        var result = await _sender.Send(new GetProductionOutputByIdQuery(id));
+        if (result == null || (effBranchId > 0 && result.BranchId != effBranchId) || (allowedPlants != null && allowedPlants.Any() && !allowedPlants.Contains(result.PlantId)))
+            return NotFound();
+        return Ok(result);
+    }
+
+    [HttpPost("create")]
+    public async Task<ActionResult<Result<int>>> Create([FromBody] CreateProductionOutputDto dto)
+    {
+        var (effBranchId, effPlantId) = Request.ResolveScope(dto.BranchId, dto.PlantId);
+        dto.BranchId = effBranchId;
+        if (effPlantId > 0) dto.PlantId = effPlantId;
+        dto.CreatedBy = Request.ResolveUserId(dto.CreatedBy);
+        var result = await _sender.Send(new CreateProductionOutputCommand(dto));
+        return result.IsSuccess ? Ok(result) : BadRequest(result);
+    }
+
+    [HttpPost("update")]
+    public async Task<ActionResult<Result>> Update([FromBody] UpdateProductionOutputDto dto)
+    {
+        var (effBranchId, effPlantId) = Request.ResolveScope(dto.BranchId, dto.PlantId);
+        dto.BranchId = effBranchId;
+        if (effPlantId > 0) dto.PlantId = effPlantId;
+        dto.UpdatedBy = Request.ResolveUserId(dto.UpdatedBy);
+        var result = await _sender.Send(new UpdateProductionOutputCommand(dto));
+        return result.IsSuccess ? Ok(result) : BadRequest(result);
+    }
+
+    [HttpPost("delete/{id:int}")]
+    public async Task<ActionResult<Result>> Delete(int id)
+    {
+        var result = await _sender.Send(new DeleteProductionOutputCommand(id, Request.ResolveUserId(1)));
+        return result.IsSuccess ? Ok(result) : BadRequest(result);
+    }
+}

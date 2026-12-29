@@ -1,0 +1,430 @@
+@page "/diepreparation"
+@page "/die-preparation"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IDiePreparationService PreparationService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Die Preparations - Arna Aluminium ERP</PageTitle>
+
+@if (IsCheckingAuth)
+{
+    <div class="d-flex align-items-center justify-content-center min-vh-50 py-5">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Checking authorization...</span>
+        </div>
+    </div>
+}
+else if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Die Preparations" Description="Toolroom manufacturing, Wire EDM, bearing relief polishing, and maintenance before extrusion trials." IconClass="bi bi-tools">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadData" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+        @if (CanCreatePage)
+        {
+            <button type="button" class="btn-modern-primary" @onclick="NavigateToAdd">
+                <i class="bi bi-plus-lg"></i> Add Preparation
+            </button>
+        }
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <DataGrid TItem="DiePreparationViewModel"
+              Items="@FilteredList"
+              IsLoading="@isLoading"
+              SearchPlaceholder="Search Prep #, Die Code, Blueprint #, Type, Technician, Status, Remarks..."
+              SearchPredicate="@((item, term) => MatchesSearch(item, term))"
+              DefaultPageSize="10"
+              ColSpan="10">
+        <FilterToolbarContent>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <div style="width: 200px;">
+                    <SearchableSelect TValue="string"
+                                      Class="searchable-select-sm"
+                                      Value="@selectedType"
+                                      ValueChanged="@((string val) => { selectedType = val ?? ""; ApplyFilters(); })"
+                                      Options="@preparationTypeOptions"
+                                      Placeholder="All Preparation Types"
+                                      AllowClear="true" />
+                </div>
+
+                <div class="erp-filter-segmented d-flex" role="tablist">
+                    <button type="button"
+                            class="erp-filter-tab @(selectedStatus == "ALL" ? "active" : "")"
+                            @onclick='@(() => SetStatusFilter("ALL"))'>
+                        <span>All</span>
+                        <span class="erp-filter-badge">@allList.Count</span>
+                    </button>
+                    <button type="button"
+                            class="erp-filter-tab @(selectedStatus == "PENDING" ? "active" : "")"
+                            @onclick='@(() => SetStatusFilter("PENDING"))'>
+                        <span>Pending</span>
+                        <span class="erp-filter-badge bg-secondary-subtle text-secondary">@allList.Count(x => IsPendingStatus(x))</span>
+                    </button>
+                    <button type="button"
+                            class="erp-filter-tab @(selectedStatus == "IN_PROGRESS" ? "active" : "")"
+                            @onclick='@(() => SetStatusFilter("IN_PROGRESS"))'>
+                        <span class="text-warning">In Progress</span>
+                        <span class="erp-filter-badge bg-warning-subtle text-warning">@allList.Count(x => IsInProgressStatus(x))</span>
+                    </button>
+                    <button type="button"
+                            class="erp-filter-tab @(selectedStatus == "CORRECTION" ? "active" : "")"
+                            @onclick='@(() => SetStatusFilter("CORRECTION"))'>
+                        <span class="text-info">Correction</span>
+                        <span class="erp-filter-badge bg-info-subtle text-info">@allList.Count(x => IsCorrectionStatus(x))</span>
+                    </button>
+                    <button type="button"
+                            class="erp-filter-tab @(selectedStatus == "CLEANING" ? "active" : "")"
+                            @onclick='@(() => SetStatusFilter("CLEANING"))'>
+                        <span class="text-primary">Cleaning</span>
+                        <span class="erp-filter-badge bg-primary-subtle text-primary">@allList.Count(x => IsCleaningStatus(x))</span>
+                    </button>
+                    <button type="button"
+                            class="erp-filter-tab @(selectedStatus == "BROKEN" ? "active" : "")"
+                            @onclick='@(() => SetStatusFilter("BROKEN"))'>
+                        <span class="text-danger">Broken</span>
+                        <span class="erp-filter-badge bg-danger-subtle text-danger">@allList.Count(x => IsBrokenStatus(x))</span>
+                    </button>
+                    <button type="button"
+                            class="erp-filter-tab @(selectedStatus == "COMPLETED" ? "active" : "")"
+                            @onclick='@(() => SetStatusFilter("COMPLETED"))'>
+                        <span class="text-success">Ready</span>
+                        <span class="erp-filter-badge bg-success-subtle text-success">@allList.Count(x => IsCompletedStatus(x))</span>
+                    </button>
+                </div>
+            </div>
+        </FilterToolbarContent>
+        <HeaderContent>
+            <th class="text-center" style="width: 60px;">NO</th>
+            <DataGridColumnHeader Title="PREP NO" PropertyName="PreparationNo" Style="width: 150px;" />
+            <DataGridColumnHeader Title="DIE" PropertyName="DieCode" Style="width: 150px;" />
+            <DataGridColumnHeader Title="TYPE / CAVITIES" PropertyName="DieType" Style="width: 140px;" />
+            <DataGridColumnHeader Title="WORK DESCRIPTION" PropertyName="WorkDescription" />
+            @if (ShouldDisplayPlantField)
+            {
+                <DataGridColumnHeader Title="PLANT" PropertyName="PlantName" Style="width: 140px;" />
+            }
+            <DataGridColumnHeader Title="TECHNICIAN" PropertyName="PreparedByUserName" Style="width: 150px;" />
+            <DataGridColumnHeader Title="START DATE" PropertyName="StartDate" Style="width: 130px;" />
+            <DataGridColumnHeader Title="STATUS" PropertyName="StatusName" Style="width: 140px;" />
+            @if (CanViewPage || CanEditPage || CanDeletePage)
+            {
+                <th class="text-center" style="width: 140px;">ACTIONS</th>
+            }
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+            <td>
+                <code class="code-badge">@row.Item.PreparationNo</code>
+                @if (row.Item.HasReadyForTrial)
+                {
+                    <span class="badge bg-success-subtle text-success border border-success-subtle ms-1" title="Ready for Trial Press">
+                        <i class="bi bi-check-circle-fill"></i> Ready for Trial
+                    </span>
+                }
+                else
+                {
+                    <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle ms-1" title="Machining in Progress">
+                        <i class="bi bi-clock"></i> In Toolroom
+                    </span>
+                }
+                @if (!string.IsNullOrWhiteSpace(row.Item.BlueprintImage) || !string.IsNullOrWhiteSpace(row.Item.BlueprintDocument))
+                {
+                    <span class="badge bg-info-subtle text-info border border-info-subtle ms-1" title="CAD Blueprint Available">
+                        <i class="bi bi-file-earmark-ruled"></i> CAD
+                    </span>
+                }
+                @if (!string.IsNullOrWhiteSpace(row.Item.BreakdownReason))
+                {
+                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle ms-1" title="@row.Item.BreakdownReason">
+                        <i class="bi bi-exclamation-triangle-fill"></i> Broken
+                    </span>
+                }
+                <div class="text-muted small">@row.Item.PreparationType</div>
+            </td>
+            <td>
+                <div>
+                    <span class="cell-name-bold"><i class="bi bi-disc text-primary me-1"></i>@row.Item.DieCode</span>
+                    <div class="text-muted small">@row.Item.DieName</div>
+                </div>
+            </td>
+            <td>
+                <span class="badge bg-light text-dark border">
+                    @(string.IsNullOrWhiteSpace(row.Item.DieType) ? "SOLID" : row.Item.DieType)
+                </span>
+                <span class="badge bg-secondary-subtle text-secondary border ms-1">
+                    @(row.Item.CavityCount > 0 ? row.Item.CavityCount : 1) Cav
+                </span>
+            </td>
+            <td>
+                <span class="text-truncate d-inline-block" style="max-width: 280px;" title="@row.Item.WorkDescription">@row.Item.WorkDescription</span>
+            </td>
+            @if (ShouldDisplayPlantField)
+            {
+                <td>
+                    <span class="badge bg-light text-dark border">@row.Item.PlantName</span>
+                </td>
+            }
+            <td>
+                <span class="small">@row.Item.PreparedByUserName</span>
+            </td>
+            <td>
+                <span>@row.Item.StartDate.ToString("dd-MMM-yyyy")</span>
+            </td>
+            <td>
+                <span class="@GetStatusBadgeClass(row.Item.StatusCode)">
+                    @(string.IsNullOrWhiteSpace(row.Item.StatusName) ? "Pending" : row.Item.StatusName)
+                </span>
+            </td>
+            @if (CanViewPage || CanEditPage || CanDeletePage)
+            {
+                <td class="text-center">
+                    <div class="action-buttons-group justify-content-center">
+                        @if (CanViewPage)
+                        {
+                            <button type="button" class="action-btn action-btn-view" title="View Preparation" @onclick="() => NavigateToView(row.Item.Id)">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                        }
+                        @if (CanEditPage && row.Item.CanEdit)
+                        {
+                            <button type="button" class="action-btn action-btn-edit" title="Edit Preparation" @onclick="() => NavigateToEdit(row.Item.Id)">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                        }
+                        @if (CanDeletePage && row.Item.CanDelete)
+                        {
+                            <button type="button" class="action-btn action-btn-delete" title="Delete Preparation" @onclick="() => ConfirmDelete(row.Item)">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        }
+                    </div>
+                </td>
+            }
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    private List<DiePreparationViewModel> allList = new();
+    private List<DiePreparationViewModel> FilteredList = new();
+    private bool isLoading = true;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback = true;
+    private string selectedType = "";
+    private string selectedStatus = "ALL";
+
+    private readonly List<SelectOption<string>> preparationTypeOptions = new()
+    {
+        new SelectOption<string>("NEW_MANUFACTURE", "New Manufacture"),
+        new SelectOption<string>("REPAIR", "Repair"),
+        new SelectOption<string>("CLEANING", "Cleaning & Nitriding"),
+        new SelectOption<string>("MODIFICATION", "Modification")
+    };
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            var branchId = UserSessionState.BranchId;
+            var plantId = UserSessionState.PlantId ?? 0;
+            var dtos = await PreparationService.GetAllAsync(branchId, plantId);
+
+            allList = dtos?.Select(d => new DiePreparationViewModel
+            {
+                Id = d.Id,
+                BranchId = d.BranchId,
+                BranchName = d.BranchName,
+                PlantId = d.PlantId,
+                PlantName = d.PlantName,
+                DieId = d.DieId,
+                DieCode = d.DieCode,
+                DieName = d.DieName,
+                PreparationNo = d.PreparationNo,
+                PreparedByUserId = d.PreparedByUserId,
+                PreparedByUserName = d.PreparedByUserName,
+                WorkDescription = d.WorkDescription,
+                StartDate = d.StartDate,
+                EndDate = d.EndDate,
+                PreparationType = d.PreparationType,
+                ProofReference = d.ProofReference,
+                StatusId = d.StatusId,
+                StatusCode = d.StatusCode,
+                StatusName = d.StatusName,
+                HasReadyForTrial = d.HasReadyForTrial,
+                BlueprintImage = d.BlueprintImage,
+                BlueprintDocument = d.BlueprintDocument,
+                BlueprintNo = d.BlueprintNo,
+                BreakdownReason = d.BreakdownReason,
+                DieType = d.DieType,
+                CavityCount = d.CavityCount,
+                IsActive = d.IsActive,
+                CanEdit = d.CanEdit,
+                CanDelete = d.CanDelete,
+                CanToggleActive = d.CanToggleActive,
+                ActionLockReason = d.ActionLockReason
+            }).ToList() ?? new List<DiePreparationViewModel>();
+
+            ApplyFilters();
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error loading preparation records: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void OnTypeChanged(ChangeEventArgs e)
+    {
+        selectedType = e.Value?.ToString() ?? "";
+        ApplyFilters();
+    }
+
+    private void SetStatusFilter(string status)
+    {
+        selectedStatus = status;
+        ApplyFilters();
+    }
+
+    private void ApplyFilters()
+    {
+        var query = allList.AsEnumerable();
+
+        if (!string.IsNullOrWhiteSpace(selectedType))
+        {
+            query = query.Where(x => string.Equals(x.PreparationType, selectedType, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (selectedStatus == "PENDING")
+        {
+            query = query.Where(x => IsPendingStatus(x));
+        }
+        else if (selectedStatus == "IN_PROGRESS")
+        {
+            query = query.Where(x => IsInProgressStatus(x));
+        }
+        else if (selectedStatus == "CORRECTION")
+        {
+            query = query.Where(x => IsCorrectionStatus(x));
+        }
+        else if (selectedStatus == "CLEANING")
+        {
+            query = query.Where(x => IsCleaningStatus(x));
+        }
+        else if (selectedStatus == "BROKEN")
+        {
+            query = query.Where(x => IsBrokenStatus(x));
+        }
+        else if (selectedStatus == "COMPLETED")
+        {
+            query = query.Where(x => IsCompletedStatus(x));
+        }
+
+        FilteredList = query.ToList();
+    }
+
+    private static bool MatchesSearch(DiePreparationViewModel item, string term)
+    {
+        if (string.IsNullOrWhiteSpace(term)) return true;
+        var t = term.Trim();
+        return (item.PreparationNo != null && item.PreparationNo.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.DieCode != null && item.DieCode.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.DieName != null && item.DieName.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.BlueprintNo != null && item.BlueprintNo.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.PreparedByUserName != null && item.PreparedByUserName.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.WorkDescription != null && item.WorkDescription.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.ProofReference != null && item.ProofReference.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.PreparationType != null && item.PreparationType.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.DieType != null && item.DieType.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               item.CavityCount.ToString().Contains(t, StringComparison.OrdinalIgnoreCase) ||
+               (item.StatusName != null && item.StatusName.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.StatusCode != null && item.StatusCode.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.PlantName != null && item.PlantName.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.BreakdownReason != null && item.BreakdownReason.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.StartDate != DateTime.MinValue && (item.StartDate.ToString("dd-MMM-yyyy").Contains(t, StringComparison.OrdinalIgnoreCase) || item.StartDate.ToString("dd MMM yyyy").Contains(t, StringComparison.OrdinalIgnoreCase))) ||
+               (item.EndDate.HasValue && (item.EndDate.Value.ToString("dd-MMM-yyyy").Contains(t, StringComparison.OrdinalIgnoreCase) || item.EndDate.Value.ToString("dd MMM yyyy").Contains(t, StringComparison.OrdinalIgnoreCase))) ||
+               (item.HasReadyForTrial && ("ready".Contains(t, StringComparison.OrdinalIgnoreCase) || "trial ready".Contains(t, StringComparison.OrdinalIgnoreCase))) ||
+               (IsPendingStatus(item) && "pending".Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (IsCompletedStatus(item) && ("completed".Contains(t, StringComparison.OrdinalIgnoreCase) || "done".Contains(t, StringComparison.OrdinalIgnoreCase))) ||
+               (IsBrokenStatus(item) && "broken".Contains(t, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsCompletedStatus(DiePreparationViewModel x) =>
+        x.StatusCode == "COMPLETED" || x.StatusCode == "TRIAL_READY" || x.HasReadyForTrial;
+
+    private static bool IsBrokenStatus(DiePreparationViewModel x) =>
+        !IsCompletedStatus(x) && (x.StatusCode == "BROKEN" || !string.IsNullOrWhiteSpace(x.BreakdownReason));
+
+    private static bool IsCorrectionStatus(DiePreparationViewModel x) =>
+        !IsCompletedStatus(x) && !IsBrokenStatus(x) && (x.StatusCode == "UNDER_CORRECTION" || string.Equals(x.PreparationType, "REPAIR", StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsCleaningStatus(DiePreparationViewModel x) =>
+        !IsCompletedStatus(x) && !IsBrokenStatus(x) && !IsCorrectionStatus(x) && string.Equals(x.PreparationType, "CLEANING", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsInProgressStatus(DiePreparationViewModel x) =>
+        !IsCompletedStatus(x) && !IsBrokenStatus(x) && !IsCorrectionStatus(x) && !IsCleaningStatus(x) && x.StatusCode == "IN_PROGRESS";
+
+    private static bool IsPendingStatus(DiePreparationViewModel x) =>
+        !IsCompletedStatus(x) && !IsBrokenStatus(x) && !IsCorrectionStatus(x) && !IsCleaningStatus(x) && !IsInProgressStatus(x) && x.StatusCode != "CANCELLED";
+
+    private string GetStatusBadgeClass(string? code) => code switch
+    {
+        "COMPLETED" => "badge bg-success-subtle text-success border border-success-subtle",
+        "TRIAL_READY" => "badge bg-success-subtle text-success border border-success-subtle",
+        "IN_PROGRESS" => "badge bg-warning-subtle text-warning border border-warning-subtle",
+        "BROKEN" => "badge bg-danger-subtle text-danger border border-danger-subtle",
+        "CANCELLED" => "badge bg-danger-subtle text-danger border border-danger-subtle",
+        _ => "badge bg-secondary-subtle text-secondary border border-secondary-subtle"
+    };
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/diepreparation/add");
+    private void NavigateToEdit(int id) => Navigation.NavigateTo($"/diepreparation/edit/{id}");
+    private void NavigateToView(int id) => Navigation.NavigateTo($"/diepreparation/view/{id}");
+
+    private async Task ConfirmDelete(DiePreparationViewModel item)
+    {
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", $"Are you sure you want to delete Preparation '{item.PreparationNo}'?");
+        if (confirmed)
+        {
+            var success = await PreparationService.DeleteAsync(item.Id);
+            if (success)
+            {
+                feedbackMessage = $"Preparation '{item.PreparationNo}' deleted successfully.";
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+            else
+            {
+                feedbackMessage = "Failed to delete Preparation record. It may be referenced by an extrusion trial.";
+                isSuccessFeedback = false;
+            }
+        }
+    }
+}

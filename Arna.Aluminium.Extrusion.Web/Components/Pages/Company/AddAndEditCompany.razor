@@ -1,0 +1,192 @@
+@page "/company/add"
+@page "/company/edit/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject ICompanyService CompanyService
+@inject IStateService StateService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>@(Id > 0 ? "Edit Company" : "Add Company") - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess || !UserSessionState.IsGlobal)
+{
+    <AccessDenied ReturnUrl="/home" ButtonText="Back to Home" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge"><i class="bi bi-building-gear"></i></div>
+                <div>
+                    <h3 class="erp-header-title">@(Id > 0 ? "Edit Company" : "Add New Company")</h3>
+                    <p class="erp-header-subtitle">Configure a central Company managing multiple branches and plants.</p>
+                </div>
+            </div>
+            <button type="button" class="btn-erp-back" @onclick="@(() => Navigation.NavigateTo("/company"))">
+                <i class="bi bi-arrow-left"></i> Back to List
+            </button>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="alert alert-danger mb-2">@errorMessage</div>
+        }
+
+        <EditForm Model="@model" OnValidSubmit="SaveAsync" class="erp-form-flex-container">
+            <div class="erp-form-scrollable-body">
+                <div class="erp-section-card">
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <FormInput Label="Company Code" Required="true" IconClass="bi bi-hash" Placeholder="e.g. HO-WEST" Class="font-monospace text-uppercase" @bind-Value="model.CompanyCode" FilterMode="InputFilterMode.Code" AutoUpperCase="true" MaxLength="50" />
+                        </div>
+                        <div class="col-md-8">
+                            <FormInput Label="Company Name" Required="true" IconClass="bi bi-building-gear" Placeholder="e.g. Western Region Company" @bind-Value="model.CompanyName" MaxLength="200" />
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">Description <span class="text-danger">*</span></label>
+                            <textarea class="form-control" rows="2" maxlength="500" @bind="model.Description" placeholder="Additional information about this Company..."></textarea>
+                        </div>
+                        <div class="col-md-6">
+                            <FormInput Label="Address" IconClass="bi bi-geo" Placeholder="Street / Building" @bind-Value="model.Address1" MaxLength="250" />
+                        </div>
+                        <div class="col-md-6">
+                            <FormInput Label="Address Line 2" IconClass="bi bi-geo" Placeholder="Area / Landmark (Optional)" @bind-Value="model.Address2" MaxLength="250" />
+                        </div>
+                        <div class="col-md-3">
+                            <FormInput Label="City" Required="true" IconClass="bi bi-geo-alt" Placeholder="City" @bind-Value="model.City" MaxLength="200" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">State <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" Value="@(model.StateId ?? 0)" ValueChanged="@((int val) => model.StateId = val > 0 ? val : null)" Options="@(states.Select(s => new SelectOption<int>(s.Id, s.StateName)))" Placeholder="-- Select State --" />
+                        </div>
+                        <div class="col-md-3">
+                            <FormInput Label="Country" Required="true" IconClass="bi bi-globe" Placeholder="e.g. India" @bind-Value="model.Country" MaxLength="200" />
+                        </div>
+                        <div class="col-md-3">
+                            <FormInput Label="Pin Code" Required="true" IconClass="bi bi-mailbox" Placeholder="Postal code" @bind-Value="model.Pincode" MaxLength="20" />
+                        </div>
+                        <div class="col-md-4">
+                            <FormInput Label="Contact Person" Required="true" IconClass="bi bi-person" Placeholder="Primary contact person" @bind-Value="model.ContactPerson" MaxLength="150" />
+                        </div>
+                        <div class="col-md-4">
+                            <FormInput Label="Phone Number" Required="true" IconClass="bi bi-telephone" Placeholder="Contact number" @bind-Value="model.PhoneNo" MaxLength="20" />
+                        </div>
+                        <div class="col-md-4">
+                            <FormInput Label="Official Email" Required="true" Type="email" IconClass="bi bi-envelope" Placeholder="ho@branch.com" @bind-Value="model.Email" MaxLength="150" />
+                        </div>
+                        <div class="col-md-4">
+                            <FormInput Label="GST No" IconClass="bi bi-receipt" Placeholder="GSTIN (Optional)" @bind-Value="model.GSTNo" AutoUpperCase="true" MaxLength="50" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Active Status</label>
+                            <div class="pt-2"><FormSwitch @bind-Value="model.IsActive" Label="Active Company" /></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="erp-form-footer">
+                <FormButton Variant="clear" OnClick="@(() => Navigation.NavigateTo("/company"))" IconClass="bi bi-x-circle" Disabled="@isSubmitting">Cancel</FormButton>
+                <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check-circle">@(Id > 0 ? "Update Company" : "Save Company")</FormButton>
+            </div>
+        </EditForm>
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    private CompanyDto model = new() { IsActive = true, Country = "India" };
+    private List<StateDto> states = new();
+    private bool isSubmitting;
+    private string? errorMessage;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        states = await StateService.GetAllStatesAsync() ?? new();
+        if (Id > 0)
+        {
+            var existing = await CompanyService.GetByIdAsync(Id);
+            if (existing != null) model = existing;
+            else errorMessage = "Company not found.";
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        errorMessage = null;
+        if (string.IsNullOrWhiteSpace(model.CompanyCode) ||
+            string.IsNullOrWhiteSpace(model.CompanyName) ||
+            string.IsNullOrWhiteSpace(model.Description) ||
+            string.IsNullOrWhiteSpace(model.City) ||
+            !model.StateId.HasValue || model.StateId.Value <= 0 ||
+            string.IsNullOrWhiteSpace(model.Country) ||
+            string.IsNullOrWhiteSpace(model.Pincode) ||
+            string.IsNullOrWhiteSpace(model.ContactPerson) ||
+            string.IsNullOrWhiteSpace(model.PhoneNo) ||
+            string.IsNullOrWhiteSpace(model.Email))
+        {
+            errorMessage = "Please fill all required fields (Code, Name, Description, City, State, Country, Pin Code, Contact Person, Phone Number, Email).";
+            return;
+        }
+
+        isSubmitting = true;
+        try
+        {
+            if (Id > 0)
+            {
+                var res = await CompanyService.UpdateAsync(new UpdateCompanyDto
+                {
+                    Id = Id,
+                    CompanyCode = model.CompanyCode,
+                    CompanyName = model.CompanyName,
+                    Description = model.Description,
+                    Address1 = model.Address1,
+                    Address2 = model.Address2,
+                    City = model.City,
+                    StateId = model.StateId,
+                    Country = model.Country,
+                    Pincode = model.Pincode,
+                    ContactPerson = model.ContactPerson,
+                    PhoneNo = model.PhoneNo,
+                    Email = model.Email,
+                    GSTNo = model.GSTNo,
+                    IsActive = model.IsActive,
+                    UpdatedBy = UserSessionState.UserId
+                });
+                if (res.IsSuccess) Navigation.NavigateTo("/company");
+                else errorMessage = res.Message;
+            }
+            else
+            {
+                var res = await CompanyService.CreateAsync(new CreateCompanyDto
+                {
+                    CompanyCode = model.CompanyCode,
+                    CompanyName = model.CompanyName,
+                    Description = model.Description,
+                    Address1 = model.Address1,
+                    Address2 = model.Address2,
+                    City = model.City,
+                    StateId = model.StateId,
+                    Country = model.Country,
+                    Pincode = model.Pincode,
+                    ContactPerson = model.ContactPerson,
+                    PhoneNo = model.PhoneNo,
+                    Email = model.Email,
+                    GSTNo = model.GSTNo,
+                    IsActive = model.IsActive,
+                    CreatedBy = UserSessionState.UserId
+                });
+                if (res.IsSuccess) Navigation.NavigateTo("/company");
+                else errorMessage = res.Message;
+            }
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+}

@@ -1,0 +1,186 @@
+@page "/packingtype"
+@page "/packingtypes"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IPackingTypeService PackingTypeService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Packing Types - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Packing Types" Description="Established packing packaging methods, wooden bundles, paper wrapping, and steel strap specifications." IconClass="bi bi-box2">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadData" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+        @if (CanCreatePage)
+        {
+            <button type="button" class="btn-modern-primary" @onclick="NavigateToAdd">
+                <i class="bi bi-plus-lg"></i> Add Packing Type
+            </button>
+        }
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <DataGrid TItem="PackingTypeViewModel"
+              Items="@packingTypeList"
+              IsLoading="@isLoading"
+              SearchPlaceholder="Search packing code, name, description, branch..."
+              SearchPredicate="@((p, term) =>
+                  (!string.IsNullOrEmpty(p.PackingTypeCode) && p.PackingTypeCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(p.PackingTypeName) && p.PackingTypeName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(p.Description) && p.Description.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(p.BranchName) && p.BranchName.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+              DefaultPageSize="10"
+              ColSpan="7">
+        <HeaderContent>
+            <th class="text-center" style="width: 60px;">NO</th>
+            <DataGridColumnHeader Title="CODE" PropertyName="PackingTypeCode" Style="width: 140px;" />
+            <DataGridColumnHeader Title="METHOD NAME" PropertyName="PackingTypeName" />
+            <DataGridColumnHeader Title="DESCRIPTION" PropertyName="Description" />
+            <DataGridColumnHeader Title="BRANCH" PropertyName="BranchName" Style="width: 180px;" />
+            <th class="text-center" style="width: 100px;">STATUS</th>
+            @if (CanViewPage || CanEditPage || CanDeletePage)
+            {
+                <th class="text-center" style="width: 140px;">ACTIONS</th>
+            }
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+            <td>
+                <code class="code-badge">@row.Item.PackingTypeCode</code>
+            </td>
+            <td>
+                <div class="d-flex align-items-center gap-2">
+                    <div class="header-icon-badge" style="width: 28px; height: 28px; font-size: 13px;">
+                        <i class="bi bi-box2 text-primary" style="font-size: 14px !important;"></i>
+                    </div>
+                    <span class="cell-name-bold">@row.Item.PackingTypeName</span>
+                </div>
+            </td>
+            <td>
+                <span>@(string.IsNullOrWhiteSpace(row.Item.Description) ? "—" : row.Item.Description)</span>
+            </td>
+            <td>
+                <span class="badge bg-light text-dark border">@row.Item.BranchName</span>
+            </td>
+            <td class="text-center">
+                <FormBadge Variant="@(row.Item.IsActive ? "active" : "inactive")" />
+            </td>
+            @if (CanViewPage || CanEditPage || CanDeletePage)
+            {
+                <td class="text-center">
+                    <div class="action-buttons-group justify-content-center">
+                        @if (CanViewPage)
+                        {
+                            <button type="button" class="action-btn action-btn-view" title="View Packing Type" @onclick="() => NavigateToView(row.Item.Id)">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                        }
+                        @if (CanEditPage)
+                        {
+                            <button type="button" class="action-btn action-btn-edit" title="Edit Packing Type" @onclick="() => NavigateToEdit(row.Item.Id)">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                        }
+                        @if (CanDeletePage)
+                        {
+                            <button type="button" class="action-btn action-btn-delete" title="Delete Packing Type" @onclick="() => DeleteItem(row.Item.Id)">
+                                <i class="bi bi-trash3"></i>
+                            </button>
+                        }
+                    </div>
+                </td>
+            }
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    private bool isLoading = true;
+    private List<PackingTypeViewModel> packingTypeList = new();
+    private string? feedbackMessage;
+    private bool isSuccessFeedback = true;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        try
+        {
+            isLoading = true;
+            feedbackMessage = null;
+            var dtos = await PackingTypeService.GetAllAsync();
+            packingTypeList = dtos?.Select(p => new PackingTypeViewModel
+            {
+                Id = p.Id,
+                BranchId = p.BranchId,
+                BranchName = p.BranchName,
+                PackingTypeCode = p.PackingTypeCode,
+                PackingTypeName = p.PackingTypeName,
+                Description = p.Description,
+                IsActive = p.IsActive
+            }).ToList() ?? new List<PackingTypeViewModel>();
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error loading packing types: {ex.Message}";
+            isSuccessFeedback = false;
+            packingTypeList = new List<PackingTypeViewModel>();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task DeleteItem(int id)
+    {
+        bool confirm = await JS.InvokeAsync<bool>("confirm", "Are you sure you want to delete this packing type?");
+        if (!confirm) return;
+
+        try
+        {
+            var success = await PackingTypeService.DeleteAsync(id);
+            if (success)
+            {
+                feedbackMessage = "Packing type deleted successfully.";
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+            else
+            {
+                feedbackMessage = "Failed to delete packing type.";
+                isSuccessFeedback = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error deleting packing type: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+    }
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/packingtype/add");
+    private void NavigateToEdit(int id) => Navigation.NavigateTo($"/packingtype/edit/{id}");
+    private void NavigateToView(int id) => Navigation.NavigateTo($"/packingtype/view/{id}");
+}

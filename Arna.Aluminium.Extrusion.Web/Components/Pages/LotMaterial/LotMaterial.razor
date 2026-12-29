@@ -1,0 +1,385 @@
+@page "/lotmaterial"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IRawMaterialLotService LotService
+@inject IAlloyService AlloyService
+@inject IStatusMasterService StatusService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Arna.Aluminium.Extrusion.Web.Components.Common
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Billet Lots - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Billet Lots" Description="Heat number and billet log tracking from receipt to extrusion press consumption." IconClass="bi bi-upc-scan">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadData" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <DataGrid TItem="RawMaterialLotViewModel"
+              Items="@lotList"
+              IsLoading="@isLoading"
+              SearchPlaceholder="Search Lot #, Heat #, Item, Supplier, Alloy..."
+              SearchPredicate="@((l, term) =>
+                  (!string.IsNullOrEmpty(l.LotNumber) && l.LotNumber.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(l.HeatNumber) && l.HeatNumber.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(l.ItemCode) && l.ItemCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(l.ItemName) && l.ItemName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(l.SupplierName) && l.SupplierName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(l.AlloyCode) && l.AlloyCode.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+              DefaultPageSize="15"
+              ColSpan="9">
+        <FilterToolbarContent>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <div style="min-width: 170px;">
+                    <SearchableSelect TValue="int"
+                                      Value="@filterAlloyId"
+                                      ValueChanged="OnAlloyFilterChanged"
+                                      Options="@alloyOptions"
+                                      Placeholder="All Alloys"
+                                      AllowClear="true" />
+                </div>
+                <div class="erp-filter-segmented d-flex" role="tablist">
+                    <button type="button"
+                            class="erp-filter-tab @(selectedTab == "ALL" ? "active" : "")"
+                            @onclick='@(() => SetTab("ALL"))'>
+                        <span>All</span>
+                        <span class="erp-filter-badge">@allLots.Count</span>
+                    </button>
+                    <button type="button"
+                            class="erp-filter-tab @(selectedTab == "AVAILABLE" ? "active" : "")"
+                            @onclick='@(() => SetTab("AVAILABLE"))'>
+                        <span class="text-success fw-medium">Available</span>
+                        <span class="erp-filter-badge bg-success-subtle text-success">@AvailableLotsCount</span>
+                    </button>
+                    <button type="button"
+                            class="erp-filter-tab @(selectedTab == "CONSUMED" ? "active" : "")"
+                            @onclick='@(() => SetTab("CONSUMED"))'>
+                        <span>Consumed</span>
+                        <span class="erp-filter-badge">@ConsumedLotsCount</span>
+                    </button>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ResetFilters" title="Reset all filters">
+                    <i class="bi bi-arrow-counterclockwise"></i> Reset
+                </button>
+            </div>
+        </FilterToolbarContent>
+        <HeaderContent>
+            <th class="text-center" style="width: 50px;">#</th>
+            <DataGridColumnHeader Title="LOT & HEAT NUMBER" PropertyName="LotNumber" Style="width: 190px;" />
+            <DataGridColumnHeader Title="BILLET ITEM & ALLOY" PropertyName="ItemName" Style="width: 240px;" />
+            <DataGridColumnHeader Title="SUPPLIER" PropertyName="SupplierName" Style="width: 180px;" />
+            <DataGridColumnHeader Title="DIMENSIONS" PropertyName="DiameterMm" Class="text-center" Style="width: 150px;" />
+            <DataGridColumnHeader Title="INITIAL INWARD" PropertyName="ReceivedPieces" Class="text-end" Style="width: 130px;" />
+            <DataGridColumnHeader Title="AVAILABLE BALANCE" PropertyName="CurrentPieces" Class="text-end" Style="width: 140px;" />
+            <DataGridColumnHeader Title="STATUS" PropertyName="StatusCode" Class="text-center" Style="width: 110px;" />
+            <th class="text-center" style="width: 70px;">ACTION</th>
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+            <td>
+                <div class="d-flex flex-column align-items-start">
+                    <span class="badge bg-light text-primary border font-mono fw-semibold" style="font-size: 0.85rem;">@row.Item.LotNumber</span>
+                    <div class="text-muted small mt-1 font-mono">
+                        <i class="bi bi-fire text-danger me-1"></i>Heat: @(string.IsNullOrWhiteSpace(row.Item.HeatNumber) ? "—" : row.Item.HeatNumber)
+                    </div>
+                    @if (row.Item.QualityCheckId.HasValue && !string.IsNullOrWhiteSpace(row.Item.CheckNo))
+                    {
+                        <a href="/qacheck/view/@row.Item.QualityCheckId" class="badge bg-success-subtle text-success border border-success-subtle text-decoration-none mt-1" style="font-size: 0.7rem;">
+                            <i class="bi bi-shield-check me-1"></i>@row.Item.CheckNo
+                        </a>
+                    }
+                </div>
+            </td>
+            <td>
+                <div class="d-flex flex-column">
+                    <span class="cell-name-regular text-dark fw-medium text-truncate" style="max-width: 230px;" title="@row.Item.ItemName">
+                        @(string.IsNullOrWhiteSpace(row.Item.ItemName) ? row.Item.ItemCode : row.Item.ItemName)
+                    </span>
+                    <div class="d-flex align-items-center gap-1 mt-1">
+                        @if (!string.IsNullOrWhiteSpace(row.Item.AlloyCode))
+                        {
+                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 0.75rem;">
+                                Alloy: @row.Item.AlloyCode
+                            </span>
+                        }
+                        <span class="text-muted small">@row.Item.ItemCode</span>
+                    </div>
+                </div>
+            </td>
+            <td>
+                <div class="d-flex align-items-center text-truncate" style="max-width: 170px;" title="@row.Item.SupplierName">
+                    <i class="bi bi-truck text-muted me-1"></i>
+                    <span class="cell-name-regular text-secondary">@(string.IsNullOrWhiteSpace(row.Item.SupplierName) ? "Internal / Purchased" : row.Item.SupplierName)</span>
+                </div>
+            </td>
+            <td class="text-center">
+                @if (row.Item.DiameterMm.HasValue && row.Item.DiameterMm.Value > 0)
+                {
+                    <span class="badge bg-light text-dark border">
+                        &Oslash; @row.Item.DiameterMm.Value.ToString("N1") mm @(row.Item.CutLengthMm.HasValue && row.Item.CutLengthMm.Value > 0 ? $"&times; {row.Item.CutLengthMm.Value:N0} mm" : "")
+                    </span>
+                }
+                else
+                {
+                    <span class="text-muted">—</span>
+                }
+            </td>
+            <td class="text-end">
+                <div class="d-flex flex-column">
+                    <span class="fw-semibold text-secondary">@row.Item.ReceivedPieces.ToString("N0") PCS</span>
+                    <small class="text-muted" style="font-size: 0.8rem;">@row.Item.ReceivedWeightKg.ToString("N2") kg</small>
+                </div>
+            </td>
+            <td class="text-end">
+                <div class="d-flex flex-column">
+                    <span class="fw-bold @(row.Item.CurrentPieces > 0 ? "text-success" : "text-danger")">
+                        @row.Item.CurrentPieces.ToString("N0") PCS
+                    </span>
+                    <small class="text-muted fw-medium" style="font-size: 0.8rem;">@row.Item.CurrentWeightKg.ToString("N2") kg</small>
+                </div>
+            </td>
+            <td class="text-center">
+                @if (row.Item.CurrentPieces > 0 && row.Item.StatusCode != "HOLD")
+                {
+                    <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">Available</span>
+                }
+                else if (row.Item.StatusCode == "HOLD")
+                {
+                    <span class="badge bg-warning-subtle text-warning border border-warning-subtle px-2 py-1">On Hold</span>
+                }
+                else
+                {
+                    <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle px-2 py-1">Consumed</span>
+                }
+            </td>
+            <td class="text-center">
+                <button type="button" class="action-btn action-btn-view" @onclick="() => OpenDetailModal(row.Item)" title="View Lot Details">
+                    <i class="bi bi-eye"></i>
+                </button>
+            </td>
+        </RowTemplate>
+    </DataGrid>
+}
+
+<!-- Lot Details Modal -->
+@if (isDetailModalOpen && selectedLot != null)
+{
+    <div class="modal fade show d-block" style="background-color: rgba(0,0,0,0.5); z-index: 1055;" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content border-0 shadow">
+                <div class="modal-header bg-light py-2 px-3 border-bottom">
+                    <div class="d-flex align-items-center gap-2">
+                        <div class="header-icon-badge">
+                            <i class="bi bi-upc-scan text-primary"></i>
+                        </div>
+                        <h5 class="modal-title fw-bold text-dark fs-6 m-0">Billet Lot Details: @selectedLot.LotNumber</h5>
+                    </div>
+                    <button type="button" class="btn-close" @onclick="CloseDetailModal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <div class="p-3 border rounded bg-light h-100">
+                                <div class="text-muted small text-uppercase fw-semibold mb-2 border-bottom pb-1">Identification & Metallurgy</div>
+                                <div class="mb-2"><strong>Lot Number:</strong> <span class="badge bg-light text-primary border font-mono">@selectedLot.LotNumber</span></div>
+                                <div class="mb-2"><strong>Heat / Cast No:</strong> <span class="font-mono text-dark fw-medium">@(string.IsNullOrWhiteSpace(selectedLot.HeatNumber) ? "—" : selectedLot.HeatNumber)</span></div>
+                                <div class="mb-2"><strong>Alloy Grade:</strong> <span class="badge bg-primary-subtle text-primary border">@selectedLot.AlloyCode</span></div>
+                                <div class="mb-2"><strong>Raw Material Item:</strong> @selectedLot.ItemCode - @selectedLot.ItemName</div>
+                                <div><strong>Supplier:</strong> @(string.IsNullOrWhiteSpace(selectedLot.SupplierName) ? "Internal / Purchased" : selectedLot.SupplierName)</div>
+                            </div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <div class="p-3 border rounded bg-light h-100">
+                                <div class="text-muted small text-uppercase fw-semibold mb-2 border-bottom pb-1">Physical Dimensions & Stock</div>
+                                <div class="mb-2"><strong>Billet Diameter:</strong> @(selectedLot.DiameterMm.HasValue ? $"{selectedLot.DiameterMm.Value:N1} mm" : "—")</div>
+                                <div class="mb-2"><strong>Cut Length:</strong> @(selectedLot.CutLengthMm.HasValue ? $"{selectedLot.CutLengthMm.Value:N0} mm" : "Standard Log")</div>
+                                <div class="mb-2"><strong>Initial Inward:</strong> @selectedLot.ReceivedPieces.ToString("N0") PCS (@selectedLot.ReceivedWeightKg.ToString("N2") kg)</div>
+                                <div class="mb-2"><strong>Available Balance:</strong> <span class="fw-bold @(selectedLot.CurrentPieces > 0 ? "text-success" : "text-danger")">@selectedLot.CurrentPieces.ToString("N0") PCS (@selectedLot.CurrentWeightKg.ToString("N2") kg)</span></div>
+                                <div><strong>Status:</strong> <span class="badge @(selectedLot.CurrentPieces > 0 ? "bg-success-subtle text-success" : "bg-secondary-subtle text-secondary")">@(selectedLot.CurrentPieces > 0 ? "Available" : "Consumed")</span></div>
+                            </div>
+                        </div>
+
+                        @if (!string.IsNullOrWhiteSpace(selectedLot.Remarks))
+                        {
+                            <div class="col-12">
+                                <div class="p-2 border rounded small bg-white">
+                                    <strong>Inspection Remarks / Notes:</strong> @selectedLot.Remarks
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+                <div class="modal-footer py-2 px-3 border-top bg-light">
+                    <button type="button" class="btn btn-sm btn-secondary" @onclick="CloseDetailModal">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private bool isLoading = true;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback = true;
+
+    private List<RawMaterialLotViewModel> allLots = new();
+    private List<RawMaterialLotViewModel> lotList = new();
+
+    private string selectedTab = "ALL";
+    private int filterAlloyId;
+
+    private List<SelectOption<int>> alloyOptions = new();
+    private List<SelectOption<int>> statusOptions = new();
+
+    private bool isDetailModalOpen;
+    private RawMaterialLotViewModel? selectedLot;
+
+    private int AvailableLotsCount => allLots.Count(l => l.CurrentPieces > 0 && l.StatusCode != "HOLD");
+    private int ConsumedLotsCount => allLots.Count(l => l.CurrentPieces <= 0 || l.StatusCode == "CONSUMED");
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadPrerequisitesAsync();
+        await LoadData();
+    }
+
+    private async Task LoadPrerequisitesAsync()
+    {
+        try
+        {
+            var alloys = await AlloyService.GetAllAsync(CurrentBranchId);
+            alloyOptions = alloys
+                .Where(a => a.IsActive)
+                .Select(a => new SelectOption<int>(a.Id, $"{a.AlloyCode} - {a.AlloyName}"))
+                .ToList();
+
+            var statuses = await StatusService.GetAllAsync(CurrentBranchId);
+            statusOptions = statuses
+                .Where(s => s.IsActive && s.StatusGroup == "LOT_STATUS")
+                .Select(s => new SelectOption<int>(s.Id, s.StatusName))
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading lot filter prerequisites: {ex.Message}");
+        }
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            var dtos = await LotService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0);
+            allLots = dtos.Select(d => new RawMaterialLotViewModel
+            {
+                Id = d.Id,
+                BranchId = d.BranchId,
+                BranchName = d.BranchName,
+                PlantId = d.PlantId,
+                PlantCode = d.PlantCode,
+                LotNumber = d.LotNumber,
+                GoodsReceiptItemId = d.GoodsReceiptItemId,
+                QualityCheckId = d.QualityCheckId,
+                CheckNo = d.CheckNo,
+                ItemId = d.ItemId,
+                ItemCode = d.ItemCode,
+                ItemName = d.ItemName,
+                AlloyId = d.AlloyId,
+                AlloyCode = d.AlloyCode,
+                HeatNumber = d.HeatNumber,
+                SourceType = d.SourceType,
+                SupplierId = d.SupplierId,
+                SupplierName = d.SupplierName,
+                DiameterMm = d.DiameterMm,
+                CutLengthMm = d.CutLengthMm,
+                ReceivedPieces = d.ReceivedPieces,
+                CurrentPieces = d.CurrentPieces,
+                ReceivedWeightKg = d.ReceivedWeightKg,
+                CurrentWeightKg = d.CurrentWeightKg,
+                StatusId = d.StatusId,
+                StatusCode = d.StatusCode,
+                StatusName = d.StatusName,
+                Remarks = d.Remarks,
+                IsActive = d.IsActive,
+                CreatedOn = d.CreatedOn
+            }).ToList();
+
+            ApplyFilters();
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Failed to load lot materials: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void SetTab(string tab)
+    {
+        selectedTab = tab;
+        ApplyFilters();
+    }
+
+    private void OnAlloyFilterChanged(int alloyId)
+    {
+        filterAlloyId = alloyId;
+        ApplyFilters();
+    }
+
+    private void ApplyFilters()
+    {
+        var filtered = allLots.AsEnumerable();
+
+        if (filterAlloyId > 0)
+            filtered = filtered.Where(l => l.AlloyId == filterAlloyId);
+
+        if (selectedTab == "AVAILABLE")
+            filtered = filtered.Where(l => l.CurrentPieces > 0 && l.StatusCode != "HOLD");
+        else if (selectedTab == "CONSUMED")
+            filtered = filtered.Where(l => l.CurrentPieces <= 0 || l.StatusCode == "CONSUMED");
+
+        lotList = filtered.ToList();
+    }
+
+    private void ResetFilters()
+    {
+        filterAlloyId = 0;
+        selectedTab = "ALL";
+        ApplyFilters();
+    }
+
+    private void OpenDetailModal(RawMaterialLotViewModel lot)
+    {
+        selectedLot = lot;
+        isDetailModalOpen = true;
+    }
+
+    private void CloseDetailModal()
+    {
+        isDetailModalOpen = false;
+        selectedLot = null;
+    }
+}

@@ -1,0 +1,202 @@
+@page "/configuration"
+@page "/configurations"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IConfigurationService ConfigurationService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.ViewModels.AccessControlViewModel
+@using BlazorBootstrap
+
+<PageTitle>System Settings - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <!-- Page Header Card -->
+    <PageHeader Title="System Settings"
+                Description="Manage system parameters, key-value environment pairs, and operational switches."
+                IconClass="bi bi-gear-wide-connected">
+        @if (CanViewPage)
+        {
+            <button type="button" class="btn-modern-secondary" @onclick="LoadConfigs" disabled="@isLoading" title="Refresh Configurations">
+                <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+            </button>
+        }
+        @if (CanCreatePage)
+        {
+            <button type="button" class="btn-modern-primary" @onclick="NavigateToAdd">
+                <i class="bi bi-plus-lg"></i> Add Configuration
+            </button>
+        }
+    </PageHeader>
+
+    @if (CanViewPage)
+    {
+        @if (!string.IsNullOrEmpty(alertMessage))
+        {
+            <div class="alert @(isAlertError ? "alert-danger" : "alert-success") alert-dismissible fade show shadow-xs mb-3" role="alert">
+                <div class="d-flex align-items-center gap-2">
+                    <i class="bi @(isAlertError ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill") fs-6"></i>
+                    <span class="small fw-semibold">@alertMessage</span>
+                </div>
+                <button type="button" class="btn-close" @onclick="() => alertMessage = string.Empty" aria-label="Close"></button>
+            </div>
+        }
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center min-vh-50 py-5">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading configurations...</span>
+                </div>
+            </div>
+        }
+        else
+        {
+        <DataGrid TItem="ConfigurationViewModel"
+                  Items="@configList"
+                  IsLoading="@isLoading"
+                  SearchPlaceholder="Search config key, config name, description, value..."
+                  SearchPredicate="@((c, term) =>
+                      (!string.IsNullOrEmpty(c.Configkey) && c.Configkey.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                      (!string.IsNullOrEmpty(c.ConfigName) && c.ConfigName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                      (!string.IsNullOrEmpty(c.Description) && c.Description.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                      (!string.IsNullOrEmpty(c.ConfigValue) && c.ConfigValue.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+                  DefaultPageSize="10"
+                  ColSpan="7">
+            <HeaderContent>
+                <th class="text-center" style="width: 60px;">NO</th>
+                <DataGridColumnHeader Title="CONFIG KEY" PropertyName="Configkey" Style="width: 200px;" />
+                <DataGridColumnHeader Title="CONFIGURATION NAME" PropertyName="ConfigName" />
+                <DataGridColumnHeader Title="DESCRIPTION" PropertyName="Description" />
+                <DataGridColumnHeader Title="CONFIG VALUE" PropertyName="ConfigValue" />
+                <th class="text-center" style="width: 110px;">STATUS</th>
+                @if (CanEditPage || CanDeletePage)
+                {
+                    <th class="text-center" style="width: 110px;">ACTIONS</th>
+                }
+            </HeaderContent>
+            <RowTemplate Context="row">
+                <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+                <td><code class="code-badge">@row.Item.Configkey</code></td>
+                <td><span class="cell-name-bold">@row.Item.ConfigName</span></td>
+                <td><span class="cell-desc-text">@(string.IsNullOrWhiteSpace(row.Item.Description) ? "–" : row.Item.Description)</span></td>
+                <td><span class="text-dark font-monospace" style="font-size: 12.5px;">@row.Item.ConfigValue</span></td>
+                <td class="text-center">
+                    <FormBadge Variant="@(row.Item.IsActive ? "active" : "inactive")" />
+                </td>
+                @if (CanEditPage || CanDeletePage)
+                {
+                    <td class="text-center">
+                        <div class="action-buttons-group justify-content-center">
+                            @if (CanEditPage)
+                            {
+                                <button type="button" class="action-btn action-btn-edit" @onclick="() => NavigateToEdit(row.Item.Id)" title="Edit Configuration">
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                            }
+                            @if (CanDeletePage)
+                            {
+                                <button type="button" class="action-btn action-btn-delete" @onclick="() => ConfirmDelete(row.Item)" title="Delete Configuration">
+                                    <i class="bi bi-trash3"></i>
+                                </button>
+                            }
+                        </div>
+                    </td>
+                }
+            </RowTemplate>
+        </DataGrid>
+        }
+    }
+}
+
+<FormDialog IsOpen="@(configToDelete != null)"
+              Title="Confirm Deletion"
+              IconClass="bi bi-exclamation-triangle-fill"
+              HeaderClass="text-danger"
+              OnClose="CancelDelete">
+    <ChildContent>
+        <p class="text-secondary mb-0">
+            Are you sure you want to delete configuration entry <strong class="text-dark">@configToDelete?.ConfigName</strong> (<code>@configToDelete?.Configkey</code>)?
+        </p>
+    </ChildContent>
+    <Footer>
+        <FormButton Variant="clear" OnClick="CancelDelete">Cancel</FormButton>
+        <FormButton Variant="danger" Size="sm" OnClick="ExecuteDelete">Delete</FormButton>
+    </Footer>
+</FormDialog>
+
+@code {
+    private bool isLoading = true;
+    private List<ConfigurationViewModel> configList = new();
+    private ConfigurationViewModel? configToDelete;
+    private string alertMessage = string.Empty;
+    private bool isAlertError = false;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadConfigs();
+    }
+
+    private async Task LoadConfigs()
+    {
+        isLoading = true;
+        try
+        {
+            var dtos = await ConfigurationService.GetConfigurationsAsync();
+            configList = dtos?.Select(d => new ConfigurationViewModel
+            {
+                Id = d.Id,
+                Configkey = d.Configkey ?? "",
+                ConfigName = d.ConfigName ?? "",
+                ConfigValue = d.ConfigValue ?? "",
+                Description = d.Description ?? "",
+                BranchId = d.BranchId,
+                IsActive = d.IsActive
+            }).ToList() ?? new List<ConfigurationViewModel>();
+        }
+        catch (Exception ex)
+        {
+            alertMessage = ex.Message;
+            isAlertError = true;
+            configList = new List<ConfigurationViewModel>();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/configuration/add");
+
+    private void NavigateToEdit(int id) => Navigation.NavigateTo($"/configuration/edit/{id}");
+
+    private void ConfirmDelete(ConfigurationViewModel cfg) => configToDelete = cfg;
+
+    private void CancelDelete() => configToDelete = null;
+
+    private async Task ExecuteDelete()
+    {
+        if (configToDelete == null) return;
+        try
+        {
+            await ConfigurationService.DeleteAsync(configToDelete.Id);
+            alertMessage = $"Configuration '{configToDelete.ConfigName}' was successfully deleted.";
+            isAlertError = false;
+            configToDelete = null;
+            await LoadConfigs();
+        }
+        catch (Exception ex)
+        {
+            alertMessage = $"Failed to delete config: {ex.Message}";
+            isAlertError = true;
+            configToDelete = null;
+        }
+    }
+}

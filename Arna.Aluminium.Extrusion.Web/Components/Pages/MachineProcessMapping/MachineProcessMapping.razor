@@ -1,0 +1,192 @@
+@page "/machineprocessmapping"
+@page "/machineprocessmappings"
+@page "/machine-process-mapping"
+@page "/machine-process-mappings"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IMachineProcessMappingService MappingService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Machine Process Mappings - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Machine Process Mappings" Description="Configures which manufacturing processes each machine is capable of executing." IconClass="bi bi-diagram-2">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadData" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+        @if (CanCreatePage)
+        {
+            <button type="button" class="btn-modern-primary" @onclick="NavigateToAdd">
+                <i class="bi bi-plus-lg"></i> Add Capability
+            </button>
+        }
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <DataGrid TItem="MachineProcessMappingViewModel"
+              Items="@mappingList"
+              IsLoading="@isLoading"
+              SearchPlaceholder="Search by machine code, machine name, process..."
+              SearchPredicate="@((m, term) =>
+                  (!string.IsNullOrEmpty(m.MachineCode) && m.MachineCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(m.MachineName) && m.MachineName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(m.ProcessName) && m.ProcessName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(m.ProcessCode) && m.ProcessCode.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+              DefaultPageSize="10"
+              ColSpan="7">
+        <HeaderContent>
+            <th class="text-center" style="width: 60px;">NO</th>
+            <DataGridColumnHeader Title="MACHINE CODE" PropertyName="MachineCode" Style="width: 160px;" />
+            <DataGridColumnHeader Title="MACHINE NAME" PropertyName="MachineName" />
+            <DataGridColumnHeader Title="CAPABLE PROCESS" PropertyName="ProcessName" />
+            <DataGridColumnHeader Title="DEFAULT PROCESS" PropertyName="IsDefaultProcess" Class="text-center" Style="width: 150px;" />
+            <th class="text-center" style="width: 110px;">STATUS</th>
+            @if (CanEditPage || CanDeletePage)
+            {
+                <th class="text-center" style="width: 110px;">ACTIONS</th>
+            }
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+            <td><code class="code-badge">@row.Item.MachineCode</code></td>
+            <td>
+                <div class="d-flex align-items-center gap-2">
+                    <div class="header-icon-badge" style="width: 28px; height: 28px; font-size: 13px;">
+                        <i class="bi bi-tools text-primary" style="font-size: 14px !important;"></i>
+                    </div>
+                    <span class="cell-name-bold">@row.Item.MachineName</span>
+                </div>
+            </td>
+            <td>
+                <span class="badge bg-secondary-subtle text-dark border">
+                    <i class="bi bi-gear me-1"></i>@row.Item.ProcessCode - @row.Item.ProcessName
+                </span>
+            </td>
+            <td class="text-center">
+                @if (row.Item.IsDefaultProcess)
+                {
+                    <span class="badge bg-success-subtle text-success border"><i class="bi bi-star-fill me-1"></i>Default</span>
+                }
+                else
+                {
+                    <span class="text-muted small">Alternative</span>
+                }
+            </td>
+            <td class="text-center">
+                <FormBadge Variant="@(row.Item.IsActive ? "active" : "inactive")" />
+            </td>
+            @if (CanEditPage || CanDeletePage)
+            {
+                <td class="text-center">
+                    <div class="action-buttons-group justify-content-center">
+                        @if (CanEditPage)
+                        {
+                            <button type="button" class="action-btn action-btn-edit" title="Edit Capability" @onclick="() => NavigateToEdit(row.Item.Id)">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                        }
+                        @if (CanDeletePage)
+                        {
+                            <button type="button" class="action-btn action-btn-delete" title="Delete Capability" @onclick="() => DeleteItem(row.Item.Id)">
+                                <i class="bi bi-trash3"></i>
+                            </button>
+                        }
+                    </div>
+                </td>
+            }
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    private bool isLoading = true;
+    private List<MachineProcessMappingViewModel> mappingList = new();
+    private string? feedbackMessage;
+    private bool isSuccessFeedback = true;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        try
+        {
+            isLoading = true;
+            feedbackMessage = null;
+            var dtos = await MappingService.GetAllAsync();
+            mappingList = dtos?.Select(m => new MachineProcessMappingViewModel
+            {
+                Id = m.Id,
+                BranchId = m.BranchId,
+                BranchName = m.BranchName,
+                MachineId = m.MachineId,
+                MachineCode = m.MachineCode,
+                MachineName = m.MachineName,
+                ProcessId = m.ProcessId,
+                ProcessCode = m.ProcessCode,
+                ProcessName = m.ProcessName,
+                IsDefaultProcess = m.IsDefaultProcess,
+                IsActive = m.IsActive
+            }).ToList() ?? new List<MachineProcessMappingViewModel>();
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error loading mappings: {ex.Message}";
+            isSuccessFeedback = false;
+            mappingList = new List<MachineProcessMappingViewModel>();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task DeleteItem(int id)
+    {
+        bool confirm = await JS.InvokeAsync<bool>("confirm", "Are you sure you want to remove this process capability from the machine?");
+        if (!confirm) return;
+
+        try
+        {
+            var success = await MappingService.DeleteAsync(id);
+            if (success)
+            {
+                feedbackMessage = "Machine capability mapping removed successfully.";
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+            else
+            {
+                feedbackMessage = "Failed to delete capability mapping.";
+                isSuccessFeedback = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error deleting mapping: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+    }
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/machineprocessmapping/add");
+    private void NavigateToEdit(int id) => Navigation.NavigateTo($"/machineprocessmapping/edit/{id}");
+}

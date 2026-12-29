@@ -1,0 +1,615 @@
+@page "/salesorder/view/{Id:int}"
+@page "/salesorders/view/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject ISalesOrderService SalesOrderService
+@inject IStatusMasterService StatusService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Arna.Aluminium.Extrusion.Web.Components.Common
+
+<PageTitle>Sales Order @(order?.OrderNo ?? "") - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied ReturnUrl="/salesorder" ButtonText="Back to Orders" />
+}
+else if (isLoading)
+{
+    <div class="d-flex align-items-center justify-content-center min-vh-50 py-5">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading sales order...</span>
+        </div>
+    </div>
+}
+else if (order == null)
+{
+    <div class="p-4 text-center">
+        <div class="alert alert-warning d-inline-block shadow-sm">
+            <h5 class="fw-bold">Sales Order Not Found</h5>
+            <p class="mb-3">The requested sales order record could not be found.</p>
+            <button type="button" class="btn-modern-primary" @onclick="Back">Back to Orders</button>
+        </div>
+    </div>
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        @* --- TOP HEADER CARD --- *@
+        <div class="erp-form-header-card no-print">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-receipt"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">Sales Order: @order.OrderNo</h3>
+                    <p class="erp-header-subtitle">Commercial order details, delivery destination, item lines, and technical feasibility clearance.</p>
+                </div>
+            </div>
+
+            <div class="d-flex align-items-center gap-2">
+                <button type="button" class="btn-erp-back" @onclick="Back">
+                    <i class="bi bi-arrow-left"></i> Back to Orders
+                </button>
+                <button type="button" class="btn-modern-secondary" @onclick="PrintDocument" title="Print document">
+                    <i class="bi bi-printer"></i> Print / PDF
+                </button>
+                @if ((CanEditPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin) && order.ApprovedReviewLinesCount == 0 && order.StatusCode != "IN_PRODUCTION" && order.StatusCode != "COMPLETED" && order.StatusCode != "CANCELLED")
+                {
+                    <button type="button" class="btn-modern-primary" @onclick="@(() => Navigation.NavigateTo($"/salesorder/edit/{order.Id}"))">
+                        <i class="bi bi-pencil"></i> Edit Order
+                    </button>
+                }
+                @if (CanApproveSalesOrder)
+                {
+                    @if (order.StatusCode != "CONFIRMED" && order.StatusCode != "CANCELLED")
+                    {
+                        <button type="button" class="btn btn-sm btn-success d-inline-flex align-items-center gap-1 shadow-xs px-3" @onclick="ApproveOrderAsync" disabled="@isActionInProgress" title="Approve / Confirm Sales Order">
+                            <i class="bi bi-check-circle-fill"></i> Approve Order
+                        </button>
+                    }
+                    @if (order.StatusCode != "CANCELLED")
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-danger d-inline-flex align-items-center gap-1 shadow-xs px-3" @onclick="RejectOrderAsync" disabled="@isActionInProgress" title="Reject / Cancel Sales Order">
+                            <i class="bi bi-x-circle-fill"></i> Reject Order
+                        </button>
+                    }
+                }
+            </div>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+        {
+            <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs no-print">
+                <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+                <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+            </div>
+        }
+
+        @* --- SECTION 1: ORDER OVERVIEW CARD --- *@
+        <div class="erp-section-card mb-3">
+            <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                    <i class="bi bi-info-circle text-primary"></i>
+                    <span>Order Information</span>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge @(order.IsActive ? "bg-success-subtle text-success border border-success-subtle" : "bg-secondary-subtle text-secondary border") px-2 py-1">
+                        @(order.IsActive ? "ACTIVE" : "INACTIVE")
+                    </span>
+                    <span class="@GetStatusBadgeClass(order.StatusCode) px-2 py-1">
+                        @order.StatusName
+                    </span>
+                    <span class="@GetFeasibilitySummaryBadgeClass() px-2 py-1">
+                        @GetFeasibilitySummaryText()
+                    </span>
+                </div>
+            </div>
+
+            <div class="row g-3">
+                <div class="col-12 col-md-3">
+                    <span class="text-muted small d-block">Order Number</span>
+                    <span class="fw-bold fs-6">@order.OrderNo</span>
+                </div>
+                <div class="col-12 col-md-3">
+                    <span class="text-muted small d-block">Customer</span>
+                    <span class="fw-bold">@order.CustomerName</span>
+                    @if (!string.IsNullOrWhiteSpace(order.CustomerCode))
+                    {
+                        <span class="text-muted small ms-1">(@order.CustomerCode)</span>
+                    }
+                </div>
+                <div class="col-12 col-md-3">
+                    <span class="text-muted small d-block">Customer P.O. #</span>
+                    <span class="fw-semibold">@(string.IsNullOrWhiteSpace(order.CustomerPONo) ? "N/A" : order.CustomerPONo)</span>
+                </div>
+                <div class="col-12 col-md-3">
+                    <span class="text-muted small d-block">Order Date</span>
+                    <span>@order.OrderDate.ToString("dd-MMM-yyyy")</span>
+                </div>
+
+                <div class="col-12 col-md-3">
+                    <span class="text-muted small d-block">Manufacturing Plant</span>
+                    <span>@order.PlantName @(!string.IsNullOrWhiteSpace(order.PlantCode) ? $"({order.PlantCode})" : "")</span>
+                </div>
+                <div class="col-12 col-md-3">
+                    <span class="text-muted small d-block">Required Delivery Date</span>
+                    <span>@(order.RequiredDeliveryDate.HasValue ? order.RequiredDeliveryDate.Value.ToString("dd-MMM-yyyy") : "As Per Dispatch Advice")</span>
+                </div>
+                <div class="col-12 col-md-6">
+                    <span class="text-muted small d-block">Delivery / Shipping Destination</span>
+                    <span>@(string.IsNullOrWhiteSpace(order.ShipToAddress) ? "As per standard dispatch advice" : order.ShipToAddress)</span>
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(order.Remarks))
+                {
+                    <div class="col-12">
+                        <span class="text-muted small d-block">Order Remarks</span>
+                        <span class="text-secondary fst-italic">@order.Remarks</span>
+                    </div>
+                }
+            </div>
+        </div>
+
+        @* --- SECTION 2: ORDER LINE ITEMS & TECHNICAL CLEARANCE --- *@
+        <div class="erp-section-card mb-3">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 pb-2 border-bottom">
+                <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                    <i class="bi bi-card-checklist text-primary"></i>
+                    <span>Order Lines & Technical Feasibility Clearance (@(order.Items?.Count ?? 0) Lines)</span>
+                </div>
+            </div>
+
+            @* Quick Statistics Pills *@
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                <span class="badge bg-light text-dark border px-2 py-1">Total Lines: <strong>@(order.Items?.Count ?? 0)</strong></span>
+                <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">Approved (PASS): <strong>@ApprovedCount</strong></span>
+                <span class="badge bg-info-subtle text-info border border-info-subtle px-2 py-1">Conditional: <strong>@ConditionalCount</strong></span>
+                <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1">Infeasible (FAIL): <strong>@FailCount</strong></span>
+                <span class="badge bg-warning-subtle text-warning border border-warning-subtle px-2 py-1">Pending: <strong>@PendingCount</strong></span>
+            </div>
+
+            @* Items Table *@
+            <div class="table-responsive">
+                <table class="table modern-grid-table table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th class="text-center" style="width: 45px;">#</th>
+                            <th>ITEM CODE & NAME</th>
+                            <th style="width: 140px;">PROFILE</th>
+                            <th style="width: 200px;">SPECIFICATIONS</th>
+                            <th class="text-center" style="width: 110px;">DRAWING</th>
+                            <th class="text-end" style="width: 120px;">QUANTITY</th>
+                            <th class="text-center" style="width: 150px;">FEASIBILITY STATUS</th>
+                            <th style="width: 180px;">REVIEW REF</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (order.Items == null || !order.Items.Any())
+                        {
+                            <tr>
+                                <td colspan="8" class="text-center py-4 text-muted">
+                                    No item lines registered under this order.
+                                </td>
+                            </tr>
+                        }
+                        else
+                        {
+                            @foreach (var item in order.Items)
+                            {
+                                <tr>
+                                    <td class="text-center text-muted">@item.LineNo</td>
+                                    <td>
+                                        <div class="text-dark">@item.ItemCode</div>
+                                        <div class="text-muted small">@item.ItemName</div>
+                                        @if (!string.IsNullOrWhiteSpace(item.Remarks))
+                                        {
+                                            <div class="text-muted small fst-italic mt-1"><i class="bi bi-chat-left-text me-1"></i>@item.Remarks</div>
+                                        }
+                                    </td>
+                                    <td>
+                                        @if (!string.IsNullOrWhiteSpace(item.ProfileCode))
+                                        {
+                                            <span class="badge bg-light text-dark border">@item.ProfileCode</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted small">Standard</span>
+                                        }
+                                    </td>
+                                    <td>
+                                        <div class="d-flex flex-wrap gap-1">
+                                            @if (!string.IsNullOrWhiteSpace(item.AlloyCode))
+                                            {
+                                                <span class="badge bg-light text-secondary border">@item.AlloyCode</span>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(item.TemperCode))
+                                            {
+                                                <span class="badge bg-light text-secondary border">@item.TemperCode</span>
+                                            }
+                                        </div>
+                                        <div class="text-muted small mt-1">
+                                            @if (item.RequiredLengthMm.HasValue && item.RequiredLengthMm.Value > 0)
+                                            {
+                                                <span>L: @item.RequiredLengthMm.Value.ToString("N0") mm</span>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(item.FinishCode))
+                                            {
+                                                <span class="ms-1">| @item.FinishCode</span>
+                                            }
+                                        </div>
+                                    </td>
+                                    <td class="text-center">
+                                        @if (!string.IsNullOrWhiteSpace(item.DrawingDocumentPath))
+                                        {
+                                            @if (item.DrawingDocumentPath.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+                                            {
+                                                <a href="@item.DrawingDocumentPath" target="_blank" class="btn btn-xs btn-outline-danger py-0 px-2" title="Open Drawing PDF">
+                                                    <i class="bi bi-file-earmark-pdf me-1"></i>PDF
+                                                </a>
+                                            }
+                                            else
+                                            {
+                                                <button type="button" class="btn p-0 border rounded overflow-hidden bg-light" style="width: 38px; height: 38px;" @onclick="() => OpenDrawingModal(item)" title="View Drawing">
+                                                    <img src="@item.DrawingDocumentPath" alt="Drawing" style="width: 100%; height: 100%; object-fit: cover;" />
+                                                </button>
+                                            }
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted small">@(string.IsNullOrWhiteSpace(item.DrawingRevision) ? "-" : item.DrawingRevision)</span>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(item.DrawingDocumentPath) && !string.IsNullOrWhiteSpace(item.DrawingRevision))
+                                        {
+                                            <div class="text-muted" style="font-size: 10px;">@item.DrawingRevision</div>
+                                        }
+                                    </td>
+                                    <td class="text-end">
+                                        <span>@item.OrderQuantity.ToString("N2")</span>
+                                        <span class="text-muted small ms-1">@item.UomCode</span>
+                                    </td>
+                                    <td class="text-center">
+                                        @if (item.TechnicalReviewStatusCode == "PASS" || item.TechnicalReviewStatusCode == "TR_PASS" || item.TechnicalReviewStatusCode == "APPROVED")
+                                        {
+                                            <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1 text-nowrap">
+                                                <i class="bi bi-check-circle-fill me-1"></i>Approved
+                                            </span>
+                                        }
+                                        else if (item.TechnicalReviewStatusCode == "FAIL" || item.TechnicalReviewStatusCode == "TR_FAIL" || item.TechnicalReviewStatusCode == "REJECTED")
+                                        {
+                                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1 text-nowrap">
+                                                <i class="bi bi-x-circle-fill me-1"></i>Rejected
+                                            </span>
+                                        }
+                                        else if (item.TechnicalReviewStatusCode == "CONDITIONAL" || item.TechnicalReviewStatusCode == "TR_CONDITIONAL")
+                                        {
+                                            <span class="badge bg-info-subtle text-info border border-info-subtle px-2 py-1 text-nowrap">
+                                                <i class="bi bi-exclamation-triangle-fill me-1"></i>Conditional
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-warning-subtle text-warning border border-warning-subtle px-2 py-1 text-nowrap">
+                                                <i class="bi bi-clock-history me-1"></i>Pending Review
+                                            </span>
+                                        }
+                                    </td>
+                                    <td>
+                                        @if (item.TechnicalReviewId.HasValue && item.TechnicalReviewId.Value > 0)
+                                        {
+                                            <div class="small">
+                                                <div class="fw-semibold text-dark">@item.TechnicalReviewNo</div>
+                                                <div class="text-muted" style="font-size: 11px;">Feasibility recorded</div>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted small">Awaiting Review</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        @if (showDrawingModal && !string.IsNullOrWhiteSpace(previewDrawingPath))
+        {
+            <div class="modal fade show d-block no-print" tabindex="-1" style="background-color: rgba(0,0,0,0.65); z-index: 1060;" @onclick="CloseDrawingModal">
+                <div class="modal-dialog modal-dialog-centered modal-lg" @onclick:stopPropagation="true">
+                    <div class="modal-content shadow-lg border-0">
+                        <div class="modal-header py-2 px-3 bg-light border-bottom">
+                            <div class="d-flex align-items-center gap-2">
+                                <i class="bi bi-file-earmark-image text-primary fs-5"></i>
+                                <h6 class="modal-title fw-bold mb-0">@previewDrawingTitle</h6>
+                                @if (!string.IsNullOrWhiteSpace(previewDrawingRev))
+                                {
+                                    <span class="badge bg-secondary">@previewDrawingRev</span>
+                                }
+                            </div>
+                            <button type="button" class="btn-close" @onclick="CloseDrawingModal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body p-3 text-center bg-white" style="max-height: 75vh; overflow: auto;">
+                            <img src="@previewDrawingPath" alt="Order Drawing Preview" class="img-fluid rounded border shadow-sm" style="max-height: 65vh; object-fit: contain;" />
+                        </div>
+                        <div class="modal-footer py-2 px-3 bg-light border-top d-flex justify-content-between align-items-center">
+                            <a href="@previewDrawingPath" target="_blank" class="btn btn-outline-primary btn-sm">
+                                <i class="bi bi-box-arrow-up-right me-1"></i> Open Full Size
+                            </a>
+                            <button type="button" class="btn btn-secondary btn-sm" @onclick="CloseDrawingModal">Close</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+<style>
+    @@media print {
+        .no-print, .sidebar-wrapper, .topbar-header, .btn, .btn-erp-back, .btn-modern-primary, .btn-modern-secondary {
+            display: none !important;
+        }
+        .erp-form-layout-wrapper {
+            padding: 0 !important;
+            margin: 0 !important;
+            background: white !important;
+        }
+        .erp-section-card {
+            border: 1px solid #ddd !important;
+            box-shadow: none !important;
+            break-inside: avoid;
+        }
+    }
+</style>
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    protected override string PagePermissionKey => "/salesorder";
+
+    private bool isLoading = true;
+    private bool isActionInProgress = false;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback = true;
+    private bool showDrawingModal = false;
+    private string? previewDrawingPath;
+    private string? previewDrawingTitle;
+    private string? previewDrawingRev;
+
+    private SalesOrderDto? order;
+
+    private int ApprovedCount => order?.Items?.Count(i => i.TechnicalReviewStatusCode == "PASS" || i.TechnicalReviewStatusCode == "TR_PASS" || i.TechnicalReviewStatusCode == "APPROVED") ?? 0;
+    private int ConditionalCount => order?.Items?.Count(i => i.TechnicalReviewStatusCode == "CONDITIONAL" || i.TechnicalReviewStatusCode == "TR_CONDITIONAL") ?? 0;
+    private int FailCount => order?.Items?.Count(i => i.TechnicalReviewStatusCode == "FAIL" || i.TechnicalReviewStatusCode == "TR_FAIL" || i.TechnicalReviewStatusCode == "REJECTED") ?? 0;
+    private int PendingCount => order?.Items?.Count(i => !i.TechnicalReviewId.HasValue || i.TechnicalReviewId.Value <= 0 || string.IsNullOrEmpty(i.TechnicalReviewStatusCode) || i.TechnicalReviewStatusCode == "PENDING" || i.TechnicalReviewStatusCode == "TR_PENDING") ?? 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+        await LoadAllDataAsync();
+    }
+
+    private async Task LoadAllDataAsync()
+    {
+        isLoading = true;
+        try
+        {
+            order = await SalesOrderService.GetByIdAsync(Id);
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error loading order: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private string GetStatusBadgeClass(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code)) return "badge bg-secondary";
+        return code.ToUpper() switch
+        {
+            "COMPLETED" or "SO_APPROVED" or "SO_COMPLETED" => "badge bg-success",
+            "CONFIRMED" or "SO_CONFIRMED" or "IN_PRODUCTION" => "badge bg-primary",
+            "CANCELLED" or "SO_CANCELLED" => "badge bg-danger",
+            _ => "badge bg-secondary"
+        };
+    }
+
+    private string GetFeasibilitySummaryText()
+    {
+        if (order?.Items == null || !order.Items.Any()) return "NO ITEMS";
+        if (ApprovedCount == order.Items.Count) return "ALL FEASIBLE (PASS)";
+        if (order.Items.Any(i => i.TechnicalReviewStatusCode == "FAIL" || i.TechnicalReviewStatusCode == "TR_FAIL" || i.TechnicalReviewStatusCode == "REJECTED")) return "INFEASIBLE LINES";
+        if (order.Items.Any(i => i.TechnicalReviewStatusCode == "CONDITIONAL" || i.TechnicalReviewStatusCode == "TR_CONDITIONAL")) return "CONDITIONAL";
+        if (ApprovedCount > 0) return $"{ApprovedCount} OF {order.Items.Count} APPROVED";
+        return "PENDING REVIEW";
+    }
+
+    private string GetFeasibilitySummaryBadgeClass()
+    {
+        if (order?.Items == null || !order.Items.Any()) return "badge bg-secondary";
+        if (ApprovedCount == order.Items.Count) return "badge bg-success";
+        if (order.Items.Any(i => i.TechnicalReviewStatusCode == "FAIL" || i.TechnicalReviewStatusCode == "TR_FAIL" || i.TechnicalReviewStatusCode == "REJECTED")) return "badge bg-danger";
+        if (order.Items.Any(i => i.TechnicalReviewStatusCode == "CONDITIONAL" || i.TechnicalReviewStatusCode == "TR_CONDITIONAL")) return "badge bg-info text-dark";
+        return "badge bg-warning text-dark";
+    }
+
+    private async Task PrintDocument()
+    {
+        await JS.InvokeVoidAsync("window.print");
+    }
+
+    private void OpenDrawingModal(SalesOrderItemDto item)
+    {
+        if (string.IsNullOrWhiteSpace(item.DrawingDocumentPath)) return;
+        previewDrawingPath = item.DrawingDocumentPath;
+        previewDrawingTitle = $"Line #{item.LineNo} Drawing" + (!string.IsNullOrWhiteSpace(item.ItemCode) ? $" ({item.ItemCode})" : string.Empty);
+        previewDrawingRev = item.DrawingRevision;
+        showDrawingModal = true;
+    }
+
+    private void CloseDrawingModal()
+    {
+        showDrawingModal = false;
+        previewDrawingPath = null;
+    }
+
+    private void Back()
+    {
+        Navigation.NavigateTo("/salesorder");
+    }
+
+    private async Task ApproveOrderAsync()
+    {
+        if (order == null) return;
+        isActionInProgress = true;
+        feedbackMessage = null;
+        try
+        {
+            var statuses = await StatusService.GetByGroupAsync("SALES_ORDER", order.BranchId > 0 ? order.BranchId : CurrentBranchId);
+            var confirmedStatus = statuses.FirstOrDefault(s => s.StatusCode == "CONFIRMED" || s.StatusCode == "SO_APPROVED" || s.StatusCode == "APPROVED")
+                               ?? statuses.FirstOrDefault(s => s.StatusCode == "CONFIRMED");
+
+            if (confirmedStatus != null)
+            {
+                var updateDto = new UpdateSalesOrderDto
+                {
+                    Id = order.Id,
+                    BranchId = order.BranchId,
+                    PlantId = order.PlantId,
+                    OrderNo = order.OrderNo,
+                    CustomerId = order.CustomerId,
+                    ShipToAddressId = order.ShipToAddressId,
+                    CustomerPONo = order.CustomerPONo,
+                    OrderDate = order.OrderDate,
+                    RequiredDeliveryDate = order.RequiredDeliveryDate,
+                    StatusId = confirmedStatus.Id,
+                    Remarks = order.Remarks,
+                    IsActive = true,
+                    Items = order.Items.Select(i => new UpdateSalesOrderItemDto
+                    {
+                        Id = i.Id,
+                        LineNo = i.LineNo,
+                        ItemId = i.ItemId,
+                        ProfileId = i.ProfileId,
+                        AlloyId = i.AlloyId,
+                        TemperId = i.TemperId,
+                        FinishMasterId = i.FinishMasterId,
+                        RequiredLengthMm = i.RequiredLengthMm,
+                        OrderQuantity = i.OrderQuantity,
+                        UomId = i.UomId,
+                        StatusId = confirmedStatus.Id,
+                        DrawingRevision = i.DrawingRevision,
+                        IsActive = true
+                    }).ToList()
+                };
+
+                var success = await SalesOrderService.UpdateAsync(updateDto);
+                if (success)
+                {
+                    feedbackMessage = $"Sales order '{order.OrderNo}' approved successfully.";
+                    isSuccessFeedback = true;
+                    await LoadAllDataAsync();
+                }
+                else
+                {
+                    feedbackMessage = $"Failed to approve sales order '{order.OrderNo}'.";
+                    isSuccessFeedback = false;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error approving order: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+        finally
+        {
+            isActionInProgress = false;
+        }
+    }
+
+    private async Task RejectOrderAsync()
+    {
+        if (order == null) return;
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", $"Are you sure you want to reject / cancel sales order '{order.OrderNo}'?");
+        if (!confirmed) return;
+
+        isActionInProgress = true;
+        feedbackMessage = null;
+        try
+        {
+            var statuses = await StatusService.GetByGroupAsync("SALES_ORDER", order.BranchId > 0 ? order.BranchId : CurrentBranchId);
+            var cancelledStatus = statuses.FirstOrDefault(s => s.StatusCode == "CANCELLED" || s.StatusCode == "SO_CANCELLED");
+
+            if (cancelledStatus != null)
+            {
+                var updateDto = new UpdateSalesOrderDto
+                {
+                    Id = order.Id,
+                    BranchId = order.BranchId,
+                    PlantId = order.PlantId,
+                    OrderNo = order.OrderNo,
+                    CustomerId = order.CustomerId,
+                    ShipToAddressId = order.ShipToAddressId,
+                    CustomerPONo = order.CustomerPONo,
+                    OrderDate = order.OrderDate,
+                    RequiredDeliveryDate = order.RequiredDeliveryDate,
+                    StatusId = cancelledStatus.Id,
+                    Remarks = order.Remarks,
+                    IsActive = true,
+                    Items = order.Items.Select(i => new UpdateSalesOrderItemDto
+                    {
+                        Id = i.Id,
+                        LineNo = i.LineNo,
+                        ItemId = i.ItemId,
+                        ProfileId = i.ProfileId,
+                        AlloyId = i.AlloyId,
+                        TemperId = i.TemperId,
+                        FinishMasterId = i.FinishMasterId,
+                        RequiredLengthMm = i.RequiredLengthMm,
+                        OrderQuantity = i.OrderQuantity,
+                        UomId = i.UomId,
+                        StatusId = cancelledStatus.Id,
+                        DrawingRevision = i.DrawingRevision,
+                        IsActive = true
+                    }).ToList()
+                };
+
+                var success = await SalesOrderService.UpdateAsync(updateDto);
+                if (success)
+                {
+                    feedbackMessage = $"Sales order '{order.OrderNo}' marked as Rejected / Cancelled.";
+                    isSuccessFeedback = true;
+                    await LoadAllDataAsync();
+                }
+                else
+                {
+                    feedbackMessage = $"Failed to reject sales order '{order.OrderNo}'.";
+                    isSuccessFeedback = false;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error rejecting order: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+        finally
+        {
+            isActionInProgress = false;
+        }
+    }
+}

@@ -1,0 +1,931 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@namespace Arna.Aluminium.Extrusion.Web.Components.Layout
+@using Arna.Aluminium.Extrusion.Web.Services.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.AccessControlViewModel
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@inject UserSessionStateService UserSessionState
+@inject SessionPersistenceService SessionPersistence
+@inject NavigationManager Navigation
+@inject IJSRuntime JSRuntime
+@inject IFormService FormService
+@inject IPermissionService PermissionService
+@inject IPlantService PlantService
+@inject ICompanyService CompanyService
+
+<div class="d-flex vh-100 overflow-hidden bg-slate-50">
+    <!-- Sidebar (Only displayed when logged in) -->
+    @if (UserSessionState.IsLoggedIn)
+    {
+        <Arna.Aluminium.Extrusion.Web.Components.Layout.Sidebar 
+                 Groups="@MenuGroups"
+                 IsCollapsed="@isSidebarCollapsed"
+                 OnToggle="@ToggleSidebar"
+                 OnLogout="@LogoutAsync" />
+    }
+
+    <!-- Main Content Area -->
+    <div class="d-flex flex-column flex-grow-1 h-100 overflow-hidden">
+        @if (UserSessionState.IsLoggedIn)
+        {
+            <!-- Top Enterprise Header Navbar -->
+            <header class="topbar-header">
+                <!-- Dynamic Interactive Breadcrumbs -->
+                <nav aria-label="breadcrumb">
+                    <ol class="topbar-breadcrumb">
+                        @for (int i = 0; i < breadcrumbs.Count; i++)
+                        {
+                            var crumb = breadcrumbs[i];
+                            @if (i > 0)
+                            {
+                                <li class="topbar-crumb-sep">
+                                    <i class="bi bi-chevron-right"></i>
+                                </li>
+                            }
+                            <li class="topbar-crumb-item">
+                                @if (crumb.IsActive)
+                                {
+                                    <span class="topbar-crumb-active" aria-current="page">
+                                        @if (!string.IsNullOrEmpty(crumb.Icon))
+                                        {
+                                            <i class="@crumb.Icon me-1"></i>
+                                        }
+                                        @crumb.Label
+                                    </span>
+                                }
+                                else if (!string.IsNullOrEmpty(crumb.Url) && crumb.Url != "#")
+                                {
+                                    <a href="@crumb.Url" class="topbar-crumb-link" title="@crumb.Label">
+                                        @if (!string.IsNullOrEmpty(crumb.Icon))
+                                        {
+                                            <i class="@crumb.Icon"></i>
+                                        }
+                                        <span>@crumb.Label</span>
+                                    </a>
+                                }
+                                else
+                                {
+                                    <span class="topbar-crumb-section">
+                                        @if (!string.IsNullOrEmpty(crumb.Icon))
+                                        {
+                                            <i class="@crumb.Icon me-1"></i>
+                                        }
+                                        @crumb.Label
+                                    </span>
+                                }
+                            </li>
+                        }
+                    </ol>
+                </nav>
+
+                <!-- Right Action Cluster -->
+                <div class="d-flex align-items-center gap-2">
+                    @if (UserSessionState.IsGlobal || UserSessionState.IsCompanyScoped)
+                    {
+                        <!-- Role / Scope Pill -->
+                        <div class="topbar-global-pill" title="@(UserSessionState.IsGlobal ? "System-Wide Global Administrator Authority" : $"Company Scope: {UserSessionState.CompanyName}")">
+                            <i class="bi @(UserSessionState.IsGlobal ? "bi-shield-shaded" : "bi-building-gear")"></i>
+                            <span>@(UserSessionState.IsGlobal ? "GLOBAL" : (string.IsNullOrWhiteSpace(UserSessionState.CompanyName) ? "HEAD OFFICE" : UserSessionState.CompanyName))</span>
+                        </div>
+
+                        <!-- Single Compact Scope Button (opens centered popup modal) -->
+                        <button type="button"
+                                class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2 bg-white text-dark border shadow-xs px-2.5 py-1"
+                                style="font-size: 0.78rem; max-width: 320px;"
+                                @onclick="OpenScopeModalAsync"
+                                title="Click to switch Company, Branch, or Plant">
+                            <i class="bi bi-buildings text-primary"></i>
+                            <span class="text-truncate fw-semibold">
+                                @if (!string.IsNullOrWhiteSpace(UserSessionState.CompanyName) && UserSessionState.IsGlobal)
+                                {
+                                    @($"{UserSessionState.CompanyName} / ")
+                                }
+                                @UserSessionState.BranchName
+                                @if (!string.IsNullOrWhiteSpace(UserSessionState.PlantName))
+                                {
+                                    <span class="text-muted fw-normal"> · @UserSessionState.PlantName</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted fw-normal"> · All Plants</span>
+                                }
+                            </span>
+                            <i class="bi bi-chevron-down small text-muted"></i>
+                        </button>
+                    }
+                    else if (UserSessionState.UserPlants != null && UserSessionState.UserPlants.Count > 1)
+                    {
+                        <div class="topbar-scope-group d-none d-md-inline-flex align-items-center">
+                            <div class="topbar-scope-static">
+                                <i class="bi bi-buildings text-primary"></i>
+                                <span class="fw-semibold">@(string.IsNullOrEmpty(UserSessionState.BranchName) ? "Arna Aluminium" : UserSessionState.BranchName)</span>
+                            </div>
+                            <span class="topbar-scope-divider"></span>
+                            <div class="topbar-scope-control" title="Active Plant">
+                                <i class="bi bi-geo-alt topbar-scope-icon"></i>
+                                <select class="topbar-scope-select"
+                                        value="@(UserSessionState.PlantId ?? 0)"
+                                        @onchange="OnPlantChangedAsync">
+                                    <option value="0">All Plants</option>
+                                    @foreach (var plant in UserSessionState.UserPlants)
+                                    {
+                                        <option value="@plant.Id">@plant.PlantName</option>
+                                    }
+                                </select>
+                                <i class="bi bi-chevron-down topbar-scope-chevron"></i>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="topbar-scope-group d-none d-md-inline-flex align-items-center">
+                            <div class="topbar-scope-static">
+                                <i class="bi bi-buildings text-primary"></i>
+                                <span class="fw-semibold">@(string.IsNullOrEmpty(UserSessionState.BranchName) ? "Arna Aluminium" : UserSessionState.BranchName)</span>
+                            </div>
+                            @if (!string.IsNullOrEmpty(UserSessionState.PlantNamesDisplay))
+                            {
+                                <span class="topbar-scope-divider"></span>
+                                <div class="topbar-scope-static text-muted">
+                                    <i class="bi bi-geo-alt"></i>
+                                    <span>@(UserSessionState.IsPlantScoped && !string.IsNullOrEmpty(UserSessionState.PlantName) ? UserSessionState.PlantName : UserSessionState.PlantNamesDisplay)</span>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    <!-- User Profile Dropdown Menu -->
+                    <div class="dropdown">
+                        <button class="topbar-user-btn"
+                                type="button"
+                                id="userMenuButton"
+                                data-bs-toggle="dropdown"
+                                aria-expanded="false">
+                            <div class="topbar-user-avatar">
+                                @GetUserAvatarInitials()
+                            </div>
+                            <div class="topbar-user-info d-none d-md-flex">
+                                <span class="topbar-user-name">@(string.IsNullOrWhiteSpace(UserSessionState.FullName) ? UserSessionState.UserName : UserSessionState.FullName)</span>
+                                <span class="topbar-user-role-badge">
+                                    <i class="bi bi-shield-check"></i>@(UserSessionState.RoleName ?? "User")
+                                </span>
+                            </div>
+                            <i class="bi bi-chevron-down topbar-user-chevron"></i>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end topbar-user-menu" aria-labelledby="userMenuButton">
+                            <li class="topbar-user-menu-header">
+                                <div class="d-flex align-items-center gap-2.5">
+                                    <div class="topbar-user-avatar" style="width: 36px; height: 36px; font-size: 0.85rem;">
+                                        @GetUserAvatarInitials()
+                                    </div>
+                                    <div class="d-flex flex-column overflow-hidden" style="min-width: 0;">
+                                        <span class="fw-bold text-dark small text-truncate">@UserSessionState.FullName</span>
+                                        <span class="text-muted text-truncate" style="font-size: 0.75rem;">@UserSessionState.UserName</span>
+                                    </div>
+                                </div>
+                                <div class="d-flex flex-wrap gap-1 mt-2">
+                                    <span class="badge bg-primary-subtle text-primary border-0" style="font-size: 0.65rem;">
+                                        <i class="bi bi-shield-check me-1"></i>@UserSessionState.RoleName
+                                    </span>
+                                    @if (!string.IsNullOrEmpty(UserSessionState.PlantNamesDisplay))
+                                    {
+                                        <span class="badge bg-light text-secondary border" style="font-size: 0.65rem;">
+                                            <i class="bi bi-geo-alt me-1 text-danger"></i>@UserSessionState.PlantNamesDisplay
+                                        </span>
+                                    }
+                                </div>
+                            </li>
+                            <li class="p-1">
+                                <button class="dropdown-item topbar-user-menu-item d-flex align-items-center gap-2 text-danger" @onclick="LogoutAsync">
+                                    <i class="bi bi-box-arrow-right"></i> Sign Out
+                                </button>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+            </header>
+        }
+
+        <!-- Page Body Content -->
+        <main class="flex-grow-1 overflow-auto p-2 p-md-2.5 d-flex flex-column" style="min-height: 0;">
+            @if (isCheckingSession)
+            {
+                <div class="d-flex justify-content-center align-items-center h-100">
+                    <div class="text-center">
+                        <div class="spinner-border text-primary" role="status">
+                            <span class="visually-hidden">Loading session...</span>
+                        </div>
+                        <p class="text-muted small mt-2">Loading workspace...</p>
+                    </div>
+                </div>
+            }
+            else
+            {
+                @Body
+            }
+        </main>
+    </div>
+</div>
+
+@if (showScopeModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(15, 23, 42, 0.55); z-index: 1080;" @onclick="CloseScopeModal">
+        <div class="modal-dialog modal-dialog-centered" @onclick:stopPropagation="true">
+            <div class="modal-content shadow border-0">
+                <div class="modal-header py-2.5 px-3 border-bottom">
+                    <h6 class="modal-title fw-bold d-flex align-items-center gap-2">
+                        <i class="bi bi-diagram-3 text-primary"></i>
+                        <span>Switch Organisation Scope</span>
+                    </h6>
+                    <button type="button" class="btn-close" @onclick="CloseScopeModal"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold small mb-1"><i class="bi bi-building-gear me-1 text-primary"></i>Company</label>
+                        @if (UserSessionState.IsGlobal)
+                        {
+                            <select class="form-select form-select-sm" value="@modalCompanyId" @onchange="OnModalCompanyChangedAsync">
+                                <option value="0">All Companys</option>
+                                @foreach (var ho in modalCompanies)
+                                {
+                                    <option value="@ho.Id">@ho.CompanyName (@ho.CompanyCode)</option>
+                                }
+                            </select>
+                        }
+                        else
+                        {
+                            <input type="text" class="form-control form-control-sm bg-light" value="@(string.IsNullOrWhiteSpace(UserSessionState.CompanyName) ? "Assigned Company" : UserSessionState.CompanyName)" readonly disabled />
+                        }
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold small mb-1"><i class="bi bi-buildings me-1 text-primary"></i>Branch</label>
+                        <select class="form-select form-select-sm" value="@modalBranchId" @onchange="OnModalBranchChangedAsync">
+                            @foreach (var comp in ModalFilteredBranches)
+                            {
+                                <option value="@comp.Id">@comp.BranchName</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="mb-1">
+                        <label class="form-label fw-semibold small mb-1"><i class="bi bi-geo-alt me-1 text-primary"></i>Plant</label>
+                        <select class="form-select form-select-sm" value="@modalPlantId" @onchange="OnModalPlantChanged">
+                            <option value="0">All Plants</option>
+                            @foreach (var plant in modalPlants)
+                            {
+                                <option value="@plant.Id">@plant.PlantName</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer py-2 px-3 border-top">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CloseScopeModal" disabled="@isApplyingScope">Cancel</button>
+                    <button type="button" class="btn btn-sm btn-primary" @onclick="ApplyScopeAsync" disabled="@(isApplyingScope || modalBranchId <= 0)">
+                        @if (isApplyingScope)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1"></span>
+                        }
+                        else
+                        {
+                            <i class="bi bi-check2-circle me-1"></i>
+                        }
+                        Apply Scope
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<div id="blazor-error-ui" class="bg-danger text-white py-2 px-3 position-fixed bottom-0 start-50 translate-middle-x rounded shadow d-none">
+    An unhandled error has occurred.
+    <a href="" class="reload text-warning text-decoration-underline ms-2">Reload</a>
+    <a class="dismiss ms-2 text-white text-decoration-none">🗙</a>
+</div>
+
+@code {
+    private bool isSidebarCollapsed = false;
+    private bool isCheckingSession = true;
+    private List<SidebarGroupModel> MenuGroups = new();
+
+    public class BreadcrumbItem
+    {
+        public string Label { get; set; } = string.Empty;
+        public string? Url { get; set; }
+        public string? Icon { get; set; }
+        public bool IsActive { get; set; }
+    }
+
+    private List<BreadcrumbItem> breadcrumbs = new();
+    private string currentBreadcrumbSection => breadcrumbs.Count > 2 ? breadcrumbs[1].Label : string.Empty;
+    private string currentBreadcrumbTitle => breadcrumbs.LastOrDefault()?.Label ?? "Dashboard";
+
+    protected override void OnInitialized()
+    {
+        Navigation.LocationChanged += OnLocationChanged;
+        UserSessionState.OnChange += OnSessionChanged;
+        UpdateBreadcrumb(Navigation.Uri);
+    }
+
+    private async void OnSessionChanged()
+    {
+        try
+        {
+            await BuildFilteredSidebarAsync();
+            UpdateBreadcrumb(Navigation.Uri);
+            await InvokeAsync(StateHasChanged);
+        }
+        catch
+        {
+            // Prevent unhandled exceptions from breaking the circuit
+        }
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        UpdateBreadcrumb(e.Location);
+        StateHasChanged();
+    }
+
+    private string? ResolveFormUrl(UserMenuFormDto form, UserMenuFormDto? activeChild = null)
+    {
+        if (form == null) return null;
+
+        // If the active child belongs to this form, prefer navigating to active child's main listing
+        if (activeChild != null && activeChild.ParentId == form.Id && 
+            !string.IsNullOrWhiteSpace(activeChild.FormUrl) && activeChild.FormUrl != "#" && activeChild.FormUrl != "/")
+        {
+            return activeChild.FormUrl;
+        }
+
+        // If the form itself has a direct URL, use it
+        if (!string.IsNullOrWhiteSpace(form.FormUrl) && form.FormUrl != "#" && form.FormUrl != "/")
+        {
+            return form.FormUrl;
+        }
+
+        // Fallback to first permitted child under this parent
+        var child = UserSessionState.MenuForms?
+            .Where(c => c.ParentId == form.Id &&
+                        !string.IsNullOrWhiteSpace(c.FormUrl) &&
+                        c.FormUrl != "#" &&
+                        c.FormUrl != "/" &&
+                        c.ShowInMenu)
+            .OrderBy(c => c.DisplayIndex)
+            .FirstOrDefault();
+
+        return child?.FormUrl;
+    }
+
+    private static string GetFallbackCategory(string rawRoute)
+    {
+        if (rawRoute.Contains("/customer") || rawRoute.Contains("/salesorder"))
+            return "Sales";
+        if (rawRoute.Contains("/techreview") || rawRoute.Contains("/technicalreview") || rawRoute.Contains("/profile") || rawRoute.Contains("/diemaster") || rawRoute.Contains("/die") || rawRoute.Contains("/bom") || rawRoute.Contains("/route") || rawRoute.Contains("/processroute"))
+            return "Engineering";
+        if (rawRoute.Contains("/process") || rawRoute.Contains("/machine") || rawRoute.Contains("/productionorder") || rawRoute.Contains("/materialrequest"))
+            return "Production";
+        if (rawRoute.Contains("/warehouse") || rawRoute.Contains("/warehouselocation") || rawRoute.Contains("/supplier") || rawRoute.Contains("/goodsinward") || rawRoute.Contains("/qacheck") || rawRoute.Contains("/inwardreturn") || rawRoute.Contains("/stock") || rawRoute.Contains("/lotmaterial") || rawRoute.Contains("/materialissue") || rawRoute.Contains("/materialreservation"))
+            return "Warehouse";
+        if (rawRoute.Contains("/user") || rawRoute.Contains("/role") || rawRoute.Contains("/form") || rawRoute.Contains("/configuration") || rawRoute.Contains("/branch") || rawRoute.Contains("/plant") || rawRoute.Contains("/state"))
+            return "Settings";
+        if (rawRoute.Contains("/alloy") || rawRoute.Contains("/temper") || rawRoute.Contains("/category") || rawRoute.Contains("/item") || rawRoute.Contains("/treatment") || rawRoute.Contains("/finish") || rawRoute.Contains("/packingtype") || rawRoute.Contains("/uom") || rawRoute.Contains("/status") || rawRoute.Contains("/reason"))
+            return "Masters";
+        return "Workspace";
+    }
+
+    private void UpdateBreadcrumb(string uri)
+    {
+        var list = new List<BreadcrumbItem>();
+
+        // 1. Root Crumb: Always Home
+        list.Add(new BreadcrumbItem
+        {
+            Label = "Home",
+            Url = "/home",
+            Icon = "bi bi-house-door",
+            IsActive = false
+        });
+
+        if (string.IsNullOrWhiteSpace(uri))
+        {
+            list[0].IsActive = true;
+            list[0].Url = null;
+            breadcrumbs = list;
+            return;
+        }
+
+        var path = new Uri(uri).AbsolutePath.ToLowerInvariant().TrimEnd('/');
+        if (string.IsNullOrEmpty(path) || path == "/" || path == "/home")
+        {
+            list[0].IsActive = true;
+            list[0].Url = null;
+            breadcrumbs = list;
+            return;
+        }
+
+        if (path == "/access-denied")
+        {
+            list.Add(new BreadcrumbItem
+            {
+                Label = "Security",
+                Url = "/home",
+                IsActive = false
+            });
+            list.Add(new BreadcrumbItem
+            {
+                Label = "Access Denied",
+                Url = null,
+                IsActive = true
+            });
+            breadcrumbs = list;
+            return;
+        }
+
+        var segments = path.TrimStart('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var baseSegment = segments.Length > 0 ? "/" + segments[0] : path;
+        bool isAdd = segments.Any(s => s == "add" || s == "create");
+        bool isEdit = segments.Any(s => s == "edit");
+        bool isView = segments.Any(s => s == "view" || s == "details");
+        bool isActionPage = isAdd || isEdit || isView;
+
+        // 2. Dynamic lookup against UserSessionState.MenuForms
+        var matchingForm = UserSessionState.MenuForms?
+            .FirstOrDefault(f => !string.IsNullOrEmpty(f.FormUrl) &&
+                (f.FormUrl.TrimEnd('/').Equals(baseSegment, StringComparison.OrdinalIgnoreCase) ||
+                 f.FormUrl.TrimStart('/').TrimEnd('/').Equals(segments[0], StringComparison.OrdinalIgnoreCase) ||
+                 f.FormCode.Equals(segments[0], StringComparison.OrdinalIgnoreCase)));
+
+        if (matchingForm == null)
+        {
+            matchingForm = UserSessionState.MenuForms?
+                .FirstOrDefault(f => !string.IsNullOrEmpty(f.FormUrl) &&
+                    (f.FormUrl.ToLowerInvariant().Contains(segments[0]) ||
+                     segments[0].Contains(f.FormUrl.TrimStart('/').ToLowerInvariant())));
+        }
+
+        // 3. Build ancestor module hierarchy (e.g. Production, Engineering, Sales, Settings)
+        var ancestors = new List<UserMenuFormDto>();
+        if (matchingForm != null && matchingForm.ParentId.HasValue && matchingForm.ParentId.Value > 0)
+        {
+            var curParentId = matchingForm.ParentId;
+            while (curParentId.HasValue && curParentId.Value > 0)
+            {
+                var parent = UserSessionState.MenuForms?.FirstOrDefault(p => p.Id == curParentId.Value);
+                if (parent == null || ancestors.Any(a => a.Id == parent.Id))
+                    break;
+
+                ancestors.Insert(0, parent);
+                curParentId = parent.ParentId;
+            }
+        }
+
+        if (ancestors.Any())
+        {
+            foreach (var anc in ancestors)
+            {
+                var ancUrl = ResolveFormUrl(anc, matchingForm);
+                if (string.IsNullOrEmpty(ancUrl) && matchingForm != null && !string.IsNullOrWhiteSpace(matchingForm.FormUrl))
+                {
+                    ancUrl = matchingForm.FormUrl;
+                }
+
+                list.Add(new BreadcrumbItem
+                {
+                    Label = anc.FormName,
+                    Url = ancUrl ?? baseSegment,
+                    IsActive = false
+                });
+            }
+        }
+        else
+        {
+            // Fallback module section if form has no parent in database
+            var fallbackSection = GetFallbackCategory(path);
+            var targetUrl = matchingForm != null && !string.IsNullOrWhiteSpace(matchingForm.FormUrl) && matchingForm.FormUrl != "#"
+                ? matchingForm.FormUrl
+                : baseSegment;
+
+            if (!string.IsNullOrEmpty(fallbackSection) &&
+                (matchingForm == null || !fallbackSection.Equals(matchingForm.FormName, StringComparison.OrdinalIgnoreCase)))
+            {
+                list.Add(new BreadcrumbItem
+                {
+                    Label = fallbackSection,
+                    Url = targetUrl,
+                    IsActive = false
+                });
+            }
+        }
+
+        // 4. Feature / Entity List Page
+        string formTitle;
+        string formUrl;
+        if (matchingForm != null)
+        {
+            formTitle = matchingForm.FormName;
+            formUrl = !string.IsNullOrWhiteSpace(matchingForm.FormUrl) && matchingForm.FormUrl != "#"
+                ? matchingForm.FormUrl
+                : baseSegment;
+        }
+        else
+        {
+            var rawTitle = segments[0].Replace("-", " ").Replace("_", " ");
+            formTitle = System.Globalization.CultureInfo.CurrentCulture.TextInfo.ToTitleCase(rawTitle);
+            formUrl = baseSegment;
+        }
+
+        if (isActionPage)
+        {
+            // Intermediate Form List Crumb (Clickable redirect back to listing)
+            list.Add(new BreadcrumbItem
+            {
+                Label = formTitle,
+                Url = formUrl,
+                IsActive = false
+            });
+
+            // Active Action Crumb (Non-clickable current view)
+            string actionVerb = isAdd ? "Add" : isEdit ? "Edit" : "View";
+            list.Add(new BreadcrumbItem
+            {
+                Label = $"{actionVerb} {formTitle}",
+                Url = null,
+                IsActive = true
+            });
+        }
+        else
+        {
+            // Form List is the Active Crumb
+            list.Add(new BreadcrumbItem
+            {
+                Label = formTitle,
+                Url = null,
+                IsActive = true
+            });
+        }
+
+        // 5. Deduplicate consecutive breadcrumbs with the exact same label
+        for (int i = list.Count - 1; i > 0; i--)
+        {
+            if (string.Equals(list[i].Label?.Trim(), list[i - 1].Label?.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                if (list[i].IsActive)
+                {
+                    list.RemoveAt(i - 1);
+                }
+                else
+                {
+                    list.RemoveAt(i);
+                }
+            }
+        }
+
+        breadcrumbs = list;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        try
+        {
+            var isCurrentLogin = Navigation.Uri.ToLowerInvariant().Contains("/login");
+
+            if (!UserSessionState.IsLoggedIn)
+            {
+                var snapshot = await SessionPersistence.LoadAsync();
+                if (snapshot != null && snapshot.UserId > 0)
+                {
+                    UserSessionState.RestoreFromSnapshot(snapshot);
+                }
+                else if (!isCurrentLogin)
+                {
+                    isCheckingSession = false;
+                    StateHasChanged();
+                    Navigation.NavigateTo("/login", true);
+                    return;
+                }
+            }
+
+            // Reload Permissions & MenuForms when restoring a compact session snapshot
+            if (UserSessionState.IsLoggedIn &&
+                (UserSessionState.MenuForms == null || !UserSessionState.MenuForms.Any() ||
+                 UserSessionState.Permissions == null || !UserSessionState.Permissions.Any()))
+            {
+                await UserSessionState.RefreshMenuFormsAsync(FormService, PermissionService, SessionPersistence);
+            }
+
+            if (UserSessionState.MenuForms != null && UserSessionState.MenuForms.Any())
+            {
+                MenuGroups = BuildHierarchyFromMenuForms(UserSessionState.MenuForms);
+            }
+
+            UpdateBreadcrumb(Navigation.Uri);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error restoring session in MainLayout: {ex.Message}");
+            if (!UserSessionState.IsLoggedIn && !Navigation.Uri.ToLowerInvariant().Contains("/login"))
+            {
+                await SessionPersistence.ClearAsync();
+                Navigation.NavigateTo("/login", true);
+                return;
+            }
+        }
+        finally
+        {
+            isCheckingSession = false;
+            StateHasChanged();
+        }
+    }
+
+    private void ToggleSidebar()
+    {
+        isSidebarCollapsed = !isSidebarCollapsed;
+    }
+
+    private bool showScopeModal;
+    private bool isApplyingScope;
+    private int modalCompanyId;
+    private int modalBranchId;
+    private int modalPlantId;
+    private List<CompanyDto> modalCompanies = new();
+    private List<PlantDto> modalPlants = new();
+
+    private IEnumerable<BranchDto> ModalFilteredBranches =>
+        modalCompanyId > 0
+            ? UserSessionState.AvailableBranches.Where(c => c.CompanyId == modalCompanyId)
+            : UserSessionState.AvailableBranches;
+
+    private async Task OpenScopeModalAsync()
+    {
+        modalCompanyId = UserSessionState.CompanyId ?? 0;
+        modalBranchId = UserSessionState.BranchId;
+        modalPlantId = UserSessionState.PlantId ?? 0;
+
+        if (UserSessionState.IsGlobal)
+        {
+            try { modalCompanies = await CompanyService.GetAllAsync() ?? new(); }
+            catch { modalCompanies = new(); }
+        }
+
+        await LoadModalPlantsAsync(modalBranchId);
+        showScopeModal = true;
+    }
+
+    private void CloseScopeModal() => showScopeModal = false;
+
+    private async Task OnModalCompanyChangedAsync(ChangeEventArgs e)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out modalCompanyId))
+            modalCompanyId = 0;
+
+        var filtered = ModalFilteredBranches.ToList();
+        modalBranchId = filtered.FirstOrDefault()?.Id ?? 0;
+        modalPlantId = 0;
+        await LoadModalPlantsAsync(modalBranchId);
+    }
+
+    private async Task OnModalBranchChangedAsync(ChangeEventArgs e)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out modalBranchId))
+            modalBranchId = 0;
+
+        modalPlantId = 0;
+        await LoadModalPlantsAsync(modalBranchId);
+    }
+
+    private void OnModalPlantChanged(ChangeEventArgs e)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out modalPlantId))
+            modalPlantId = 0;
+    }
+
+    private async Task LoadModalPlantsAsync(int branchId)
+    {
+        if (branchId <= 0) { modalPlants = new(); return; }
+        try { modalPlants = await PlantService.GetPlantsByBranchAsync(branchId) ?? new(); }
+        catch { modalPlants = new(); }
+    }
+
+    private async Task ApplyScopeAsync()
+    {
+        isApplyingScope = true;
+        try
+        {
+            var hoName = modalCompanies.FirstOrDefault(h => h.Id == modalCompanyId)?.CompanyName;
+            await UserSessionState.ChangeScopeAsync(
+                modalCompanyId > 0 ? modalCompanyId : null,
+                hoName,
+                modalBranchId,
+                modalPlantId,
+                PlantService,
+                FormService,
+                PermissionService,
+                SessionPersistence);
+            await BuildFilteredSidebarAsync();
+            showScopeModal = false;
+            StateHasChanged();
+        }
+        finally
+        {
+            isApplyingScope = false;
+        }
+    }
+
+    private async Task OnBranchChangedAsync(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var newBranchId) && newBranchId > 0)
+        {
+            await UserSessionState.ChangeBranchAsync(newBranchId, PlantService, FormService, PermissionService, SessionPersistence);
+            await BuildFilteredSidebarAsync();
+            StateHasChanged();
+        }
+    }
+
+    private async Task OnPlantChangedAsync(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var newPlantId))
+        {
+            await UserSessionState.ChangePlantAsync(newPlantId, SessionPersistence);
+            StateHasChanged();
+        }
+    }
+
+    private async Task LogoutAsync()
+    {
+        await SessionPersistence.ClearAsync();
+        UserSessionState.Logout();
+        Navigation.NavigateTo("/login", true);
+    }
+
+    private string GetUserAvatarInitials()
+    {
+        if (!string.IsNullOrWhiteSpace(UserSessionState.FullName))
+        {
+            var parts = UserSessionState.FullName.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 2)
+                return $"{parts[0][0]}{parts[1][0]}".ToUpper();
+            return parts[0][..Math.Min(2, parts[0].Length)].ToUpper();
+        }
+        if (!string.IsNullOrWhiteSpace(UserSessionState.UserName))
+        {
+            return UserSessionState.UserName[..Math.Min(2, UserSessionState.UserName.Length)].ToUpper();
+        }
+        return "U";
+    }
+
+    private async Task BuildFilteredSidebarAsync()
+    {
+        try
+        {
+            List<UserMenuFormDto> forms = UserSessionState.MenuForms;
+
+            // If session MenuForms is not yet populated but user is logged in, dynamically fetch by role
+            if ((forms == null || !forms.Any()) && UserSessionState.IsLoggedIn)
+            {
+                var roleForms = await FormService.GetMenuFormsByRoleAsync(UserSessionState.RoleId, UserSessionState.BranchId) ?? new List<FormDto>();
+                forms = roleForms.Where(f => f.IsActive && f.ShowInMenu).Select(f => new UserMenuFormDto
+                {
+                    Id = f.Id,
+                    FormCode = f.FormCode,
+                    FormName = f.FormName,
+                    FormUrl = f.FormUrl,
+                    Icon = f.MenuIconClass ?? string.Empty,
+                    ParentId = f.ParentId,
+                    DisplayIndex = f.DisplayIndex,
+                    ShowInMenu = f.ShowInMenu
+                }).ToList();
+            }
+
+            MenuGroups = BuildHierarchyFromMenuForms(forms ?? new List<UserMenuFormDto>());
+        }
+        catch
+        {
+            MenuGroups = new List<SidebarGroupModel>();
+        }
+    }
+
+    private List<SidebarGroupModel> BuildHierarchyFromMenuForms(List<UserMenuFormDto> forms)
+    {
+        var groups = new List<SidebarGroupModel>();
+        if (forms == null || !forms.Any())
+            return groups;
+
+        var activeForms = forms.Where(x => x.ShowInMenu).OrderBy(x => x.DisplayIndex).ToList();
+
+        // Create a lookup for children by parent ID
+        var childMap = activeForms
+            .Where(x => x.ParentId.HasValue && x.ParentId.Value > 0 && x.ParentId.Value != x.Id && activeForms.Any(p => p.Id == x.ParentId.Value))
+            .GroupBy(x => x.ParentId!.Value)
+            .ToDictionary(g => g.Key, g => g.OrderBy(x => x.DisplayIndex).ToList());
+
+        // Identify root (top-level) forms
+        var rootForms = activeForms
+            .Where(x => !x.ParentId.HasValue || x.ParentId == 0 || !activeForms.Any(p => p.Id == x.ParentId.Value && p.Id != x.Id))
+            .OrderBy(x => x.DisplayIndex)
+            .ToList();
+
+        var permittedMenuItems = new List<SidebarMenuModel>();
+
+        foreach (var root in rootForms)
+        {
+            var item = BuildFilteredMenuTree(root, childMap);
+            if (item != null)
+            {
+                permittedMenuItems.Add(item);
+            }
+        }
+
+        if (permittedMenuItems.Any())
+        {
+            // Pure Forms-driven hierarchy: no artificial text header categories.
+            // Items with children render as collapsible parent folders (matching Image 3);
+            // items without children render as direct navigation links.
+            groups.Add(new SidebarGroupModel
+            {
+                Label = string.Empty,
+                Items = permittedMenuItems.OrderBy(x => x.Order).ToList()
+            });
+        }
+
+        return groups;
+    }
+
+    private SidebarMenuModel? BuildFilteredMenuTree(UserMenuFormDto form, Dictionary<int, List<UserMenuFormDto>> childMap)
+    {
+        bool hasChildren = childMap.TryGetValue(form.Id, out var rawChildren) && rawChildren.Any();
+        var allowedChildren = new List<SidebarMenuModel>();
+
+        if (hasChildren && rawChildren != null)
+        {
+            foreach (var child in rawChildren)
+            {
+                var childItem = BuildFilteredMenuTree(child, childMap);
+                if (childItem != null)
+                {
+                    allowedChildren.Add(childItem);
+                }
+            }
+        }
+
+        // Rule 1: If it's a parent container, but none of its children are allowed -> Hide it
+        if (hasChildren && !allowedChildren.Any())
+        {
+            return null;
+        }
+
+        var rawUrl = (form.FormUrl ?? string.Empty).Trim();
+        var route = string.IsNullOrWhiteSpace(rawUrl) || rawUrl == "#" || rawUrl == "/" ? "#" : rawUrl;
+
+        // Rule: Exclude standalone Warehouse Locations page from top-level sidebar (locations are integrated directly into Warehouse form)
+        if (form.FormCode == "WHLOC" || route.Contains("/warehouselocation") || route.Contains("/warehouse-location"))
+        {
+            return null;
+        }
+
+        // Rule: If not Global Admin, hide global-only administrative forms completely
+        if (!UserSessionState.IsGlobal && (UserSessionState.IsGlobalOnlyRoute(route) || UserSessionState.IsGlobalOnlyRoute(form.FormCode) || UserSessionState.IsGlobalOnlyRoute(form.FormName)))
+        {
+            return null;
+        }
+
+        // Rule 2: If not Super Admin and it's a leaf item (no children) -> Verify role permission
+        if (!UserSessionState.IsSuperAdmin && !hasChildren)
+        {
+            bool isAllowedInMenu = UserSessionState.CanShowInMenu(route)
+                                || UserSessionState.CanShowInMenu(form.FormCode)
+                                || UserSessionState.CanShowInMenu(form.FormName);
+
+            if (!isAllowedInMenu)
+            {
+                return null;
+            }
+        }
+
+        return new SidebarMenuModel
+        {
+            Id = form.Id,
+            ParentId = form.ParentId == 0 ? null : form.ParentId,
+            Title = form.FormName,
+            Route = route,
+            Icon = string.IsNullOrWhiteSpace(form.Icon) ? "bi bi-app" : form.Icon,
+            Order = form.DisplayIndex,
+            IsVisible = true,
+            IsEnabled = true,
+            Children = allowedChildren
+        };
+    }
+
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+        UserSessionState.OnChange -= OnSessionChanged;
+    }
+}

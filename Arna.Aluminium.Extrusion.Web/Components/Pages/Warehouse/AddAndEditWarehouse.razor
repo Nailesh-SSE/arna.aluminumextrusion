@@ -1,0 +1,585 @@
+@page "/warehouse/add"
+@page "/warehouse/edit/{Id:int}"
+@page "/warehouses/add"
+@page "/warehouses/edit/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IWarehouseService WarehouseService
+@inject IBranchService BranchService
+@inject IPlantService PlantService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>@(Id > 0 ? "Edit Warehouse" : "Add Warehouse") - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess || (IsEdit && !CanEditPage) || (!IsEdit && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/warehouse" ButtonText="Back to Warehouses" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-box-seam"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">@(Id > 0 ? "Edit Warehouse" : "Add New Warehouse")</h3>
+                    <p class="erp-header-subtitle">@(Id > 0 ? "Update plant warehouse details and classification." : "Register a physical or logical store location inside a manufacturing plant.")</p>
+                </div>
+            </div>
+            <button type="button" class="btn-erp-back" @onclick="Back">
+                <i class="bi bi-arrow-left"></i> Back to List
+            </button>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading warehouse...</span>
+                </div>
+            </div>
+        }
+        else if (notFound)
+        {
+            <div class="p-4 text-center flex-grow-1">
+                <div class="alert alert-warning d-inline-block shadow-sm">
+                    <h5 class="fw-bold">Warehouse Not Found</h5>
+                    <p class="mb-3">The requested record could not be loaded.</p>
+                    <button type="button" class="btn-modern-primary" @onclick="Back">Back to Warehouses</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                    <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+                </div>
+            }
+
+            <EditForm Model="@model" OnValidSubmit="SaveAsync" autocomplete="off" class="erp-form-flex-container">
+                <DataAnnotationsValidator />
+
+                <div class="erp-form-scrollable-body">
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center gap-2 mb-3 fw-bold text-dark" style="font-size: 0.9375rem;">
+                            <i class="bi bi-buildings text-dark"></i>
+                            <span>Enterprise & Plant Assignment</span>
+                        </div>
+
+                        <div class="row g-3">
+                            @if (ShouldDisplayBranchField)
+                            {
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label">Branch <span class="text-danger">*</span></label>
+                                    <SearchableSelect TValue="int"
+                                                      Value="model.BranchId"
+                                                      ValueChanged="OnBranchChanged"
+                                                      For="@(() => model.BranchId)"
+                                                      Options="@(branchList.Select(c => new SelectOption<int>(c.Id, c.BranchName)))"
+                                                      Placeholder="-- Select Branch --" />
+                                    <div class="text-danger small mt-1">
+                                        <ValidationMessage For="@(() => model.BranchId)" />
+                                    </div>
+                                </div>
+                            }
+
+                            @if (ShouldDisplayPlantField)
+                            {
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label">Plant <span class="text-danger">*</span></label>
+                                    <SearchableSelect TValue="int"
+                                                      Value="model.PlantId"
+                                                      ValueChanged="@((int plantId) => model.PlantId = plantId)"
+                                                      For="@(() => model.PlantId)"
+                                                      Options="@(filteredPlantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))"
+                                                      Placeholder="-- Select Plant --" />
+                                    <div class="text-danger small mt-1">
+                                        <ValidationMessage For="@(() => model.PlantId)" />
+                                    </div>
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label">Plant</label>
+                                    <div class="input-group">
+                                        <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi bi-lock-fill"></i></span>
+                                        <input type="text" class="form-control bg-light border-start-0" value="@(string.IsNullOrWhiteSpace(model.PlantName) ? CurrentPlantName : model.PlantName)" disabled />
+                                    </div>
+                                    <span class="text-muted small">Auto-scoped to your assigned plant.</span>
+                                </div>
+                            }
+
+                            <div class="col-12 col-md-6">
+                                <FormInput Label="Warehouse Code"
+                                           Required="true"
+                                           IconClass="bi bi-box-seam"
+                                           Placeholder="e.g. WH-RAW, WH-WIP, WH-FG"
+                                           Class="font-monospace text-uppercase"
+                                           @bind-Value="model.WarehouseCode"
+                                           For="@(() => model.WarehouseCode)" FilterMode="InputFilterMode.Code" AutoUpperCase="true" MaxLength="30" />
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <FormInput Label="Warehouse Name"
+                                           Required="true"
+                                           IconClass="bi bi-building-gear"
+                                           Placeholder="e.g. Raw Billet Yard, Finished Goods Warehouse"
+                                           @bind-Value="model.WarehouseName"
+                                           For="@(() => model.WarehouseName)" FilterMode="InputFilterMode.AlphaNumericWithSpaces" MaxLength="100" />
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Warehouse Type <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="string"
+                                                  Value="model.WarehouseType"
+                                                  ValueChanged="@((string val) => model.WarehouseType = val)"
+                                                  For="@(() => model.WarehouseType)"
+                                                  Options="@warehouseTypeOptions"
+                                                  Placeholder="-- Select Warehouse Type --" />
+                                <div class="text-danger small mt-1">
+                                    <ValidationMessage For="@(() => model.WarehouseType)" />
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Active Status</label>
+                                <div class="pt-2">
+                                    <FormSwitch @bind-Value="model.IsActive" Label="Enable Warehouse for transactions" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Warehouse Locations & Addresses Partition -->
+                    <div class="erp-section-card mt-3">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom flex-wrap gap-2">
+                            <div>
+                                <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                    <i class="bi bi-geo-alt-fill text-primary"></i>
+                                    <span>Warehouse Locations & Storage Addresses</span>
+                                    <span class="badge bg-primary-subtle text-primary border ms-2">@model.Locations.Count Location(s)</span>
+                                </div>
+                                <div class="text-muted small mt-0.5">
+                                    Define storage bins, racks, yards, or staging addresses. A warehouse must have at least 1 address/location.
+                                </div>
+                            </div>
+                            <button type="button" class="btn-modern-primary btn-sm" @onclick="AddLocationRow">
+                                <i class="bi bi-plus-lg me-1"></i> Add Location
+                            </button>
+                        </div>
+
+                        @if (!string.IsNullOrWhiteSpace(locationValidationMessage))
+                        {
+                            <div class="alert alert-danger py-2 px-3 small mb-3">
+                                <i class="bi bi-exclamation-circle-fill me-2"></i>@locationValidationMessage
+                            </div>
+                        }
+
+                        <div class="d-flex flex-column gap-3">
+                            @for (int i = 0; i < model.Locations.Count; i++)
+                            {
+                                var index = i;
+                                var loc = model.Locations[index];
+
+                                <div class="border rounded-3 p-3 bg-light-subtle shadow-xs position-relative" style="border-color: #e2e8f0 !important;">
+                                    <div class="d-flex align-items-center justify-content-between mb-2 pb-1 border-bottom border-light-subtle">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <span class="badge bg-primary-subtle text-primary border fw-bold px-2 py-1" style="font-size: 11px;">#@(index + 1)</span>
+                                            <span class="fw-semibold text-secondary" style="font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em;">Storage Unit</span>
+                                        </div>
+
+                                        <button type="button"
+                                                class="btn btn-sm btn-outline-danger border-0 p-1"
+                                                title="@(model.Locations.Count <= 1 ? "At least 1 location is required for a warehouse" : "Remove this location")"
+                                                disabled="@(model.Locations.Count <= 1)"
+                                                @onclick="() => RemoveLocationRow(index)">
+                                            <i class="bi bi-trash3 fs-6"></i>
+                                        </button>
+                                    </div>
+
+                                    <div class="row g-3">
+                                        <div class="col-12 col-md-3">
+                                            <label class="form-label small fw-semibold text-muted">Location / Bin Code <span class="text-danger">*</span></label>
+                                            <input type="text"
+                                                   class="form-control form-control-sm font-monospace text-uppercase"
+                                                   placeholder="e.g. LOC-01, RACK-A"
+                                                   @bind="loc.LocationCode" />
+                                        </div>
+
+                                        <div class="col-12 col-md-4">
+                                            <label class="form-label small fw-semibold text-muted">Location Name / Address <span class="text-muted small fw-normal">(Optional)</span></label>
+                                            <input type="text"
+                                                   class="form-control form-control-sm"
+                                                   placeholder="e.g. Ground Bay 1, North Yard Rack"
+                                                   @bind="loc.LocationName" />
+                                        </div>
+
+                                        <div class="col-12 col-md-3">
+                                            <label class="form-label small fw-semibold text-muted">Location Type</label>
+                                            <SearchableSelect TValue="string"
+                                                              Value="@loc.LocationType"
+                                                              ValueChanged="@((string val) => loc.LocationType = val)"
+                                                              Options="@locationTypeOptions"
+                                                              Class="searchable-select-sm"
+                                                              Placeholder="-- Select Type --" />
+                                        </div>
+
+                                        <div class="col-12 col-md-2 d-flex flex-column justify-content-end">
+                                            <div class="form-check form-switch pb-1">
+                                                <input class="form-check-input" type="checkbox" role="switch" id="@($"loc-active-{index}")" @bind="loc.IsActive" />
+                                                <label class="form-check-label small" for="@($"loc-active-{index}")">Active</label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </div>
+
+                <div class="erp-form-footer">
+                    <FormButton Variant="clear" OnClick="Back" IconClass="bi bi-x-circle" Disabled="@isSubmitting">
+                        Cancel
+                    </FormButton>
+                    <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check-circle">
+                        @(Id > 0 ? "Update Warehouse" : "Save Warehouse")
+                    </FormButton>
+                </div>
+            </EditForm>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    private bool IsEdit => Id > 0;
+
+    private WarehouseViewModel model = new();
+    private List<BranchDto> branchList = new();
+    private List<PlantDto> allPlantList = new();
+    private List<PlantDto> filteredPlantList = new();
+
+    private static readonly List<SelectOption<string>> warehouseTypeOptions = new()
+    {
+        new("RAW_MATERIAL", "RAW_MATERIAL (Billets, logs, alloys)"),
+        new("WIP", "WIP (Extruded profiles in curing/handling)"),
+        new("FINISHED_GOODS", "FINISHED_GOODS (Packed profiles ready for dispatch)"),
+        new("PACKING", "PACKING (Polythene, spacers, corrugated boxes)"),
+        new("SCRAP", "SCRAP (Butt, end cuts, rejected metal)"),
+        new("SPARE_PARTS", "SPARE_PARTS (Dies, bolsters, maintenance tools)")
+    };
+
+    private static readonly List<SelectOption<string>> locationTypeOptions = new()
+    {
+        new("RACK", "RACK (Multi-tier shelf/rack)"),
+        new("BIN", "BIN (Small parts / hardware bin)"),
+        new("YARD", "YARD (Open / floor yard)"),
+        new("STAGING", "STAGING (WIP staging bay)"),
+        new("HOLD", "HOLD (Quarantine bay)")
+    };
+
+    private bool isLoading = true;
+    private bool notFound = false;
+    private bool isSubmitting = false;
+    private string? errorMessage;
+    private string? locationValidationMessage;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadDropdownsAsync();
+
+        if (IsEdit)
+        {
+            await LoadItemAsync();
+        }
+        else
+        {
+            var defaultComp = !ShouldDisplayBranchField && UserSessionState.BranchId > 0
+                ? UserSessionState.BranchId
+                : (UserSessionState.BranchId > 0 ? UserSessionState.BranchId : (branchList.FirstOrDefault()?.Id ?? 1));
+
+            var defaultPlant = !ShouldDisplayPlantField && UserSessionState.PlantId.HasValue && UserSessionState.PlantId.Value > 0
+                ? UserSessionState.PlantId.Value
+                : (UserSessionState.PlantId.HasValue && UserSessionState.PlantId.Value > 0
+                    ? UserSessionState.PlantId.Value
+                    : (allPlantList.FirstOrDefault(p => p.BranchId == defaultComp)?.Id ?? 0));
+
+            model = new WarehouseViewModel
+            {
+                BranchId = defaultComp,
+                PlantId = defaultPlant,
+                PlantName = CurrentPlantName ?? string.Empty,
+                WarehouseType = "RAW_MATERIAL",
+                IsActive = true
+            };
+
+            // Initialize with 1 mandatory location
+            model.Locations.Add(new WarehouseLocationItemViewModel
+            {
+                LocationCode = "LOC-01",
+                LocationName = "Default Storage Area",
+                LocationType = "RACK",
+                IsActive = true
+            });
+
+            FilterPlantsByBranch(defaultComp);
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadDropdownsAsync()
+    {
+        try
+        {
+            var branchTask = BranchService.GetAllBranchesAsync();
+            var plantTask = PlantService.GetAllPlantsAsync();
+
+            await Task.WhenAll(branchTask, plantTask);
+
+            branchList = (await branchTask) ?? new List<BranchDto>();
+            allPlantList = (await plantTask) ?? new List<PlantDto>();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading lookups: {ex.Message}";
+        }
+    }
+
+    private void FilterPlantsByBranch(int compId)
+    {
+        if (!ShouldDisplayBranchField && UserSessionState.BranchId > 0)
+        {
+            compId = UserSessionState.BranchId;
+        }
+        filteredPlantList = allPlantList.Where(p => p.BranchId == compId).ToList();
+
+        if (!ShouldDisplayPlantField && UserSessionState.PlantId.HasValue && UserSessionState.PlantId.Value > 0)
+        {
+            model.PlantId = UserSessionState.PlantId.Value;
+        }
+        else if (!filteredPlantList.Any(p => p.Id == model.PlantId))
+        {
+            model.PlantId = filteredPlantList.FirstOrDefault()?.Id ?? 0;
+        }
+    }
+
+    private async Task LoadItemAsync()
+    {
+        try
+        {
+            isLoading = true;
+            var dto = await WarehouseService.GetByIdAsync(Id);
+            if (dto == null)
+            {
+                notFound = true;
+                return;
+            }
+
+            model = new WarehouseViewModel
+            {
+                Id = dto.Id,
+                BranchId = dto.BranchId,
+                BranchName = dto.BranchName,
+                PlantId = dto.PlantId,
+                PlantName = dto.PlantName,
+                WarehouseCode = dto.WarehouseCode,
+                WarehouseName = dto.WarehouseName,
+                WarehouseType = dto.WarehouseType,
+                IsActive = dto.IsActive,
+                LocationCount = dto.LocationCount
+            };
+
+            if (dto.Locations != null && dto.Locations.Any())
+            {
+                model.Locations = dto.Locations.Select(l => new WarehouseLocationItemViewModel
+                {
+                    Id = l.Id,
+                    WarehouseId = l.WarehouseId,
+                    LocationCode = l.LocationCode,
+                    LocationName = l.LocationName,
+                    LocationType = string.IsNullOrWhiteSpace(l.LocationType) ? "RACK" : l.LocationType,
+                    IsActive = l.IsActive
+                }).ToList();
+            }
+            else
+            {
+                // Ensure at least 1 location is present for editing
+                model.Locations.Add(new WarehouseLocationItemViewModel
+                {
+                    LocationCode = "LOC-01",
+                    LocationName = "Default Storage Area",
+                    LocationType = "RACK",
+                    IsActive = true
+                });
+            }
+
+            FilterPlantsByBranch(dto.BranchId);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading warehouse: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void OnBranchChanged(int compId)
+    {
+        model.BranchId = compId;
+        FilterPlantsByBranch(compId);
+    }
+
+    private void AddLocationRow()
+    {
+        locationValidationMessage = null;
+        var nextNum = model.Locations.Count + 1;
+        model.Locations.Add(new WarehouseLocationItemViewModel
+        {
+            LocationCode = $"LOC-{nextNum:D2}",
+            LocationName = $"Storage Bay {nextNum}",
+            LocationType = "RACK",
+            IsActive = true
+        });
+    }
+
+    private void RemoveLocationRow(int index)
+    {
+        if (model.Locations.Count <= 1)
+        {
+            locationValidationMessage = "A warehouse must have at least one location/address.";
+            return;
+        }
+
+        if (index >= 0 && index < model.Locations.Count)
+        {
+            model.Locations.RemoveAt(index);
+            locationValidationMessage = null;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            isSubmitting = true;
+            errorMessage = null;
+            locationValidationMessage = null;
+
+            // Validate Locations
+            if (!model.Locations.Any())
+            {
+                locationValidationMessage = "A warehouse must have at least one location/address.";
+                isSubmitting = false;
+                return;
+            }
+
+            var emptyCodes = model.Locations.Any(l => string.IsNullOrWhiteSpace(l.LocationCode));
+            if (emptyCodes)
+            {
+                locationValidationMessage = "All locations must have a non-empty Location Code.";
+                isSubmitting = false;
+                return;
+            }
+
+            var duplicateCodes = model.Locations
+                .GroupBy(l => l.LocationCode.Trim().ToLower())
+                .Where(g => g.Count() > 1)
+                .Select(g => g.Key)
+                .ToList();
+
+            if (duplicateCodes.Any())
+            {
+                locationValidationMessage = $"Duplicate location code '{duplicateCodes.First().ToUpper()}' found. Location codes must be unique.";
+                isSubmitting = false;
+                return;
+            }
+
+            if (!ShouldDisplayBranchField && UserSessionState.BranchId > 0)
+            {
+                model.BranchId = UserSessionState.BranchId;
+            }
+            if (!ShouldDisplayPlantField && UserSessionState.PlantId.HasValue && UserSessionState.PlantId.Value > 0)
+            {
+                model.PlantId = UserSessionState.PlantId.Value;
+            }
+
+            if (IsEdit)
+            {
+                var updateDto = new UpdateWarehouseDto
+                {
+                    Id = model.Id,
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    WarehouseCode = model.WarehouseCode,
+                    WarehouseName = model.WarehouseName,
+                    WarehouseType = model.WarehouseType,
+                    IsActive = model.IsActive,
+                    UpdatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1,
+                    Locations = model.Locations.Select(l => new UpdateWarehouseLocationDto
+                    {
+                        Id = l.Id,
+                        WarehouseId = model.Id,
+                        LocationCode = l.LocationCode.Trim().ToUpper(),
+                        LocationName = l.LocationName?.Trim(),
+                        LocationType = l.LocationType,
+                        IsActive = l.IsActive,
+                        UpdatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1
+                    }).ToList()
+                };
+
+                var success = await WarehouseService.UpdateAsync(updateDto);
+                if (success) Navigation.NavigateTo("/warehouse");
+                else errorMessage = "Failed to update warehouse. A warehouse with this code may already exist for this plant.";
+            }
+            else
+            {
+                var createDto = new CreateWarehouseDto
+                {
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    WarehouseCode = model.WarehouseCode,
+                    WarehouseName = model.WarehouseName,
+                    WarehouseType = model.WarehouseType,
+                    IsActive = model.IsActive,
+                    CreatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1,
+                    Locations = model.Locations.Select(l => new CreateWarehouseLocationDto
+                    {
+                        LocationCode = l.LocationCode.Trim().ToUpper(),
+                        LocationName = l.LocationName?.Trim(),
+                        LocationType = l.LocationType,
+                        IsActive = l.IsActive,
+                        CreatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1
+                    }).ToList()
+                };
+
+                var newId = await WarehouseService.CreateAsync(createDto);
+                if (newId > 0) Navigation.NavigateTo("/warehouse");
+                else errorMessage = "Failed to create warehouse. Verify code uniqueness.";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error saving warehouse: {ex.Message}";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private void Back() => Navigation.NavigateTo("/warehouse");
+}

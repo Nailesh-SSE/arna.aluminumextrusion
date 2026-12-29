@@ -1,0 +1,1580 @@
+@page "/techreview/add"
+@page "/techreview/edit/{Id:int}"
+@page "/techreview/view/{Id:int}"
+@page "/technicalreview/add"
+@page "/technicalreview/edit/{Id:int}"
+@page "/technicalreview/view/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject ITechnicalFeasibilityService TechReviewService
+@inject IDieBluePrintsService BluePrintsService
+@inject ISalesOrderService SalesOrderService
+@inject IProfileMasterService ProfileService
+@inject IDieMasterService DieService
+@inject IBillOfMaterialService BOMService
+@inject IProcessRouteMasterService RouteService
+@inject IAlloyService AlloyService
+@inject ITemperService TemperService
+@inject IFinishMasterService FinishService
+@inject IStatusMasterService StatusService
+@inject IWebHostEnvironment Env
+@inject IFileUploadHelper FileUploadHelper
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using System.IO
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>@(IsViewMode ? "View Technical Review" : (IsEdit ? "Edit Technical Review" : "Perform Technical Review")) - Arna Aluminium ERP</PageTitle>
+
+@if (IsCheckingAuth)
+{
+    <div class="d-flex justify-content-center align-items-center" style="min-height: 50vh;">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading...</span>
+        </div>
+    </div>
+}
+else if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (IsCreate && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/technicalreview" ButtonText="Back to Technical Review Queue" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-clipboard-check"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">
+                        @(IsViewMode ? $"Technical Review: {model.ReviewNo}" : (IsEdit ? $"Edit Review: {model.ReviewNo}" : "Conduct Technical Feasibility Review"))
+                    </h3>
+                    <p class="erp-header-subtitle">
+                        Tooling feasibility, metallurgy specification, process routing, and production release sign-off for sales order line.
+                    </p>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                @if (model.SalesOrderId > 0)
+                {
+                    <button type="button" class="btn btn-outline-info" @onclick="NavigateToSalesOrderView" title="View Full Sales Order Document">
+                        <i class="bi bi-file-earmark-text me-1"></i> Sales Order Document
+                    </button>
+                }
+                @if (IsViewMode && CanEditPage && model.StatusCode is not ("PASS" or "TR_PASS" or "CANCELLED"))
+                {
+                    <button type="button" class="btn-modern-primary" @onclick="@(() => Navigation.NavigateTo($"/technicalreview/edit/{Id}"))">
+                        <i class="bi bi-pencil"></i> Edit Decision
+                    </button>
+                }
+                @if (Id > 0 && CanDeletePage)
+                {
+                    <button type="button" class="btn btn-outline-danger" @onclick="SoftDeleteReviewAsync" title="Soft Delete Review">
+                        <i class="bi bi-trash"></i> Delete Review
+                    </button>
+                }
+                <button type="button" class="btn-erp-back" @onclick="Back">
+                    <i class="bi bi-arrow-left"></i> Back to Queue
+                </button>
+            </div>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading review details...</span>
+                </div>
+            </div>
+        }
+        else if (notFound)
+        {
+            <div class="p-4 text-center flex-grow-1">
+                <div class="alert alert-warning d-inline-block shadow-sm">
+                    <h5 class="fw-bold">Technical Review Not Found</h5>
+                    <p class="mb-3">The requested review record could not be found.</p>
+                    <button type="button" class="btn-modern-primary" @onclick="Back">Back to Review Queue</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                    <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+                </div>
+            }
+
+            @if (linkedBlueprints.Any())
+            {
+                <div class="alert alert-info d-flex align-items-center justify-content-between p-3 mb-2 shadow-xs border-info-subtle">
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <i class="bi bi-file-earmark-ruled-fill text-primary fs-5"></i>
+                        <div>
+                            <strong>Die Tooling Blueprint@(linkedBlueprints.Count > 1 ? "s" : "") Active:</strong>
+                            @foreach (var bp in linkedBlueprints)
+                            {
+                                <span class="ms-2">
+                                    <code class="code-badge fw-bold">@bp.DevelopmentNo</code>
+                                    @if (!string.IsNullOrWhiteSpace(bp.DieCode))
+                                    {
+                                        <span class="text-dark small fw-semibold ms-1">(@bp.DieCode)</span>
+                                    }
+                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle ms-1">@bp.StatusName</span>
+                                </span>
+                            }
+                        </div>
+                    </div>
+                    <a href="/dieblueprints" class="btn btn-sm btn-outline-primary flex-shrink-0">
+                        <i class="bi bi-arrow-right-circle me-1"></i> View in Toolroom
+                    </a>
+                </div>
+            }
+
+            @if (IsToolingLocked && !IsViewMode)
+            {
+                <div class="alert alert-warning d-flex align-items-center gap-3 p-3 mb-2 shadow-xs border-warning-subtle">
+                    <i class="bi bi-lock-fill text-warning fs-3"></i>
+                    <div>
+                        <div class="fw-bold text-dark">Tooling In Toolroom — Engineering Baseline Locked</div>
+                        <div class="small text-muted">
+                            Blueprint design is finalized and released to toolroom preparation. Technical specifications, metallurgy parameters, and the engineering assessment report are locked. 
+                            You may now select the <strong>Profile Section</strong>, <strong>Qualified Extrusion Die</strong>, <strong>Approved BOM</strong>, and record the final <strong>Feasibility Decision (Approve / Reject)</strong>.
+                        </div>
+                    </div>
+                </div>
+            }
+
+            <EditForm Model="@model" OnValidSubmit="SaveAsync" autocomplete="off" class="erp-form-flex-container">
+                <DataAnnotationsValidator />
+
+                <div class="erp-form-scrollable-body">
+                    <!-- Sales Order Line Reference Card -->
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-receipt text-primary"></i>
+                                <span>Customer Sales Order Requirements</span>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="badge bg-light text-dark border">Order: @model.OrderNo | Line #@model.OrderLineNo</span>
+                                @if (model.SalesOrderId > 0)
+                                {
+                                    <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2" @onclick="NavigateToSalesOrderView" title="Open Full Sales Order">
+                                        <i class="bi bi-box-arrow-up-right me-1"></i> View Order
+                                    </button>
+                                }
+                            </div>
+                        </div>
+
+                        <div class="row g-3 bg-slate-50 p-3 rounded border m-0">
+                            <!-- 1. Customer & Product Details -->
+                            <div class="col-md-3">
+                                <span class="text-muted small d-block">Customer</span>
+                                <span class="fw-bold text-dark">@model.CustomerName</span>
+                            </div>
+                            <div class="col-md-3">
+                                <span class="text-muted small d-block">Ordered Product</span>
+                                <span class="fw-bold text-dark">@model.OrderedItemCode</span>
+                                <span class="text-muted small d-block">@model.OrderedItemName</span>
+                            </div>
+                            <div class="col-md-3">
+                                <span class="text-muted small d-block">Profile Section in Order</span>
+                                @if (!string.IsNullOrWhiteSpace(model.OrderedProfileCode))
+                                {
+                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle">@model.OrderedProfileCode</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Custom / Drawing-Based</span>
+                                }
+                            </div>
+                            <div class="col-md-3">
+                                <span class="text-muted small d-block">Manufacturing Plant</span>
+                                <span class="fw-semibold">@model.PlantName</span>
+                            </div>
+
+                            <!-- 2. Ordered Dimensions, Quantities & Weights -->
+                            <div class="col-md-3">
+                                <span class="text-muted small d-block">Order Quantity</span>
+                                <span class="fw-bold text-dark">@model.OrderQuantity.ToString("N2") @(string.IsNullOrWhiteSpace(model.UomCode) ? "Units" : model.UomCode)</span>
+                            </div>
+                            <div class="col-md-3">
+                                <span class="text-muted small d-block">Required Cut Length</span>
+                                <span class="fw-bold text-dark">@(model.RequiredLengthMm.HasValue ? $"{model.RequiredLengthMm.Value:N0} mm" : "Not specified")</span>
+                            </div>
+                            <div class="col-md-3">
+                                <span class="text-muted small d-block">Customer Drawing Revision</span>
+                                <span class="badge bg-secondary-subtle text-secondary border">@(string.IsNullOrWhiteSpace(model.DrawingRevision) ? "Standard / N/A" : model.DrawingRevision)</span>
+                                @if (!string.IsNullOrWhiteSpace(model.DrawingDocumentPath))
+                                {
+                                    @if (model.DrawingDocumentPath.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        <a href="@model.DrawingDocumentPath" target="_blank" class="ms-1 text-primary small text-decoration-none" title="Open Drawing PDF">
+                                            <i class="bi bi-file-earmark-pdf"></i> Drawing PDF
+                                        </a>
+                                    }
+                                    else
+                                    {
+                                        <a href="@model.DrawingDocumentPath" target="_blank" class="d-inline-flex align-items-center gap-1 ms-2 text-primary small text-decoration-none" title="Open Drawing Image">
+                                            <img src="@model.DrawingDocumentPath" alt="Drawing" class="rounded border" style="width: 28px; height: 28px; object-fit: cover;" />
+                                            <span>View Drawing</span>
+                                        </a>
+                                    }
+                                }
+                            </div>
+                            <div class="col-md-3">
+                                <span class="text-muted small d-block">Requested Alloy & Temper</span>
+                                <span class="badge bg-light text-dark border me-1">Alloy: @(string.IsNullOrWhiteSpace(model.OrderedAlloyCode) ? "-" : model.OrderedAlloyCode)</span>
+                                <span class="badge bg-light text-dark border">Temper: @(string.IsNullOrWhiteSpace(model.OrderedTemperCode) ? "-" : model.OrderedTemperCode)</span>
+                                @if (!string.IsNullOrWhiteSpace(model.OrderedFinishCode))
+                                {
+                                    <div class="text-muted small mt-1">Finish: <span class="fw-medium">@model.OrderedFinishCode</span></div>
+                                }
+                            </div>
+
+                            <!-- 3. Customer Specifications & Blueprint Reference -->
+                            @if (!string.IsNullOrWhiteSpace(model.CustomerSpecification))
+                            {
+                                <div class="col-12 mt-2 pt-2 border-top">
+                                    <span class="text-muted small d-block fw-semibold text-uppercase">
+                                        <i class="bi bi-chat-left-quote text-primary me-1"></i> Customer Specifications / Tolerances
+                                    </span>
+                                    <div class="p-2 mt-1 rounded bg-white border small text-dark font-monospace">
+                                        @model.CustomerSpecification
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+
+                    <!-- Review Decision & Parameters Card -->
+                    <div class="erp-section-card mt-3">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-check2-circle text-primary"></i>
+                                <span>Engineering Review Decision</span>
+                            </div>
+                            @if (IsViewMode)
+                            {
+                                <span class="badge bg-secondary-subtle text-secondary border">Read-Only Mode</span>
+                            }
+                        </div>
+
+                        <div class="row g-3">
+                            <div class="col-md-3">
+                                <label class="form-label erp-field-label">Review Number <span class="text-danger">*</span></label>
+                                <InputText class="form-control form-control-modern" @bind-Value="model.ReviewNo" disabled="@(IsViewMode || IsToolingLocked)" />
+                                <ValidationMessage For="@(() => model.ReviewNo)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label erp-field-label">
+                                    Reviewing Engineer <span class="text-danger">*</span>
+                                    <i class="bi bi-lock-fill text-muted ms-1" title="Locked to reviewing engineer"></i>
+                                </label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-light text-muted border-end-0"><i class="bi bi-person-badge"></i></span>
+                                    <input type="text" class="form-control form-control-modern bg-light border-start-0 fw-semibold text-dark" value="@ReviewingEngineerDisplayName" readonly disabled />
+                                    <span class="input-group-text bg-light text-muted border-start-0" title="Locked to reviewing engineer"><i class="bi bi-lock-fill text-muted"></i></span>
+                                </div>
+                                <input type="hidden" value="@model.ReviewedByEmployeeId" />
+                                <ValidationMessage For="@(() => model.ReviewedByEmployeeId)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label erp-field-label">Review Date <span class="text-danger">*</span></label>
+                                <InputDate class="form-control form-control-modern" @bind-Value="model.ReviewDate" disabled="@(IsViewMode || IsToolingLocked)" />
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label erp-field-label">Feasibility Decision <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int"
+                                                  @bind-Value="model.StatusId"
+                                                  Options="@statusOptions"
+                                                  Placeholder="-- Select Feasibility Status --"
+                                                  Disabled="@IsViewMode"
+                                                  For="@(() => model.StatusId)" />
+                                <ValidationMessage For="@(() => model.StatusId)" class="text-danger small" />
+                            </div>
+
+                            <!-- Section: Profile & Tooling Feasibility -->
+                            <div class="col-12 mt-3">
+                                <h6 class="fw-bold text-dark border-bottom pb-2 mb-0">
+                                    <i class="bi bi-diagram-3 text-primary me-1"></i> Profile & Tooling Feasibility
+                                </h6>
+                            </div>
+
+                            <!-- 2 Dedicated Switches -->
+                            <div class="col-md-6">
+                                <div class="p-3 rounded border bg-light d-flex align-items-center justify-content-between">
+                                    <div>
+                                        <div class="fw-semibold text-dark">New Profile Development</div>
+                                        <div class="text-muted small">Enable if order requires a new CAD section or custom drawing.</div>
+                                    </div>
+                                    <div class="form-check form-switch fs-5 m-0">
+                                        <InputCheckbox class="form-check-input" 
+                                                       id="swCustomProfile" 
+                                                       Value="@model.NewCustomProfileRequired" 
+                                                       ValueChanged="OnCustomProfileSwitchChanged"
+                                                       ValueExpression="() => model.NewCustomProfileRequired"
+                                                       disabled="@(IsViewMode || IsToolingLocked)" />
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-md-6">
+                                <div class="p-3 rounded border bg-light d-flex align-items-center justify-content-between">
+                                    <div>
+                                        <div class="fw-semibold text-dark">New Custom Die Procurement</div>
+                                        <div class="text-muted small">Enable if a new steel extrusion die must be manufactured or purchased.</div>
+                                    </div>
+                                    <div class="form-check form-switch fs-5 m-0">
+                                        <InputCheckbox class="form-check-input" 
+                                                       id="swCustomDie" 
+                                                       Value="@model.NewCustomDieRequired" 
+                                                       ValueChanged="OnCustomDieSwitchChanged"
+                                                       ValueExpression="() => model.NewCustomDieRequired"
+                                                       disabled="@(IsViewMode || IsToolingLocked || (model.NewCustomProfileRequired && (!model.ConfirmedProfileId.HasValue || model.ConfirmedProfileId.Value <= 0)))" />
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Fields for Profile, Die, and Drawing -->
+                            <div class="col-md-4">
+                                <label class="form-label erp-field-label">
+                                    Profile Section
+                                    @if (model.NewCustomProfileRequired)
+                                    {
+                                        <span class="badge bg-warning-subtle text-dark border ms-1">Custom Section</span>
+                                    }
+                                </label>
+                                <SearchableSelect TValue="int?"
+                                                  Value="@model.ConfirmedProfileId"
+                                                  ValueChanged="OnProfileChanged"
+                                                  Options="@profileOptions"
+                                                  Placeholder="-- Select Target Profile --"
+                                                  AllowClear="true"
+                                                  Disabled="@IsViewMode"
+                                                  For="@(() => model.ConfirmedProfileId)" />
+                                @if (selectedProfile != null)
+                                {
+                                    <div class="form-text text-muted small mt-1">
+                                        <span class="fw-semibold text-dark">@selectedProfile.ProfileCode</span> - @selectedProfile.ProfileName
+                                        @if (selectedProfile.IsCustomProfile)
+                                        {
+                                            <span class="badge bg-warning-subtle text-dark border ms-1">Custom Section</span>
+                                        }
+                                        @if (selectedProfile.NominalWeightPerMeterKg.HasValue)
+                                        {
+                                            <span class="ms-1">(@selectedProfile.NominalWeightPerMeterKg kg/m)</span>
+                                        }
+                                    </div>
+                                }
+                                else if (model.NewCustomProfileRequired)
+                                {
+                                    <div class="form-text text-primary small mt-1">
+                                        <i class="bi bi-info-circle me-1"></i> Custom section required. Select the profile registered in Profile Master to auto-generate the Tooling Blueprint.
+                                    </div>
+                                }
+                            </div>
+
+                            <div class="col-md-4">
+                                <label class="form-label erp-field-label d-flex justify-content-between align-items-center">
+                                    <span>
+                                        Qualified Extrusion Die
+                                        <span class="text-muted fw-normal small">(Select manually)</span>
+                                    </span>
+                                    @if (filteredDieOptions.Count > 1)
+                                    {
+                                        <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle fw-normal" style="font-size: 0.7rem;">@filteredDieOptions.Count dies available</span>
+                                    }
+                                </label>
+                                <SearchableSelect TValue="int?"
+                                                  @bind-Value="model.RequiredDieId"
+                                                  Options="@filteredDieOptions"
+                                                  Placeholder="@(model.NewCustomDieRequired ? "-- Leave blank while awaiting new die (or pick manually) --" : "-- Select Extrusion Die Manually --")"
+                                                  AllowClear="true"
+                                                  Disabled="@IsViewMode"
+                                                  For="@(() => model.RequiredDieId)" />
+                                @if (selectedDie is not null)
+                                {
+                                    bool isSelectedDieActive = string.Equals(selectedDie.StatusCode, "ACTIVE", StringComparison.OrdinalIgnoreCase);
+                                    <div class="form-text small mt-1 d-flex align-items-center gap-2">
+                                        <span class="badge @(isSelectedDieActive ? "bg-success-subtle text-success border border-success-subtle" : "bg-warning-subtle text-warning-emphasis border border-warning-subtle")">
+                                            @(selectedDie.StatusName ?? selectedDie.StatusCode)
+                                        </span>
+                                        <span class="text-muted">@selectedDie.CavityCount Cav.</span>
+                                    </div>
+                                }
+                                else if (model.NewCustomDieRequired)
+                                {
+                                    <div class="form-text text-primary small mt-1">
+                                        <i class="bi bi-tools me-1"></i> New die tooling procurement enabled. Leave blank now; manually choose the qualified active die after press trial passes.
+                                    </div>
+                                }
+                                else if (filteredDieOptions.Any())
+                                {
+                                    <div class="form-text text-muted small mt-1">
+                                        <i class="bi bi-hand-index me-1"></i> Choose a die manually from @filteredDieOptions.Count option(s) for final approval.
+                                    </div>
+                                }
+                            </div>
+
+                            <div class="col-md-4">
+                                <label class="form-label erp-field-label">
+                                    Technical Report / Blueprint Attachment
+                                    <span class="text-muted fw-normal small">(Optional)</span>
+                                </label>
+                                @if (IsViewMode || IsToolingLocked)
+                                {
+                                    @if (!string.IsNullOrWhiteSpace(model.ReportDocumentPath))
+                                    {
+                                        <div class="d-flex align-items-center gap-2 p-2 border rounded bg-light">
+                                            @if (model.ReportDocumentPath.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+                                            {
+                                                <i class="bi bi-file-earmark-pdf text-danger fs-5"></i>
+                                            }
+                                            else
+                                            {
+                                                <img src="@model.ReportDocumentPath" alt="Report attachment" class="rounded border" style="width: 36px; height: 36px; object-fit: cover;" />
+                                            }
+                                            <a href="@model.ReportDocumentPath" target="_blank" class="btn btn-sm btn-outline-primary">
+                                                <i class="bi bi-box-arrow-up-right me-1"></i>Open Document
+                                            </a>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <div class="form-control form-control-modern bg-light text-muted">
+                                            @(IsToolingLocked ? "Report document locked" : "No report document uploaded (Optional)")
+                                        </div>
+                                    }
+                                }
+                                else
+                                {
+                                    <div class="d-flex flex-column gap-2">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <InputFile OnChange="OnReportDocumentSelected"
+                                                       accept=".png,.jpg,.jpeg,.webp,.svg,.pdf"
+                                                       class="form-control form-control-sm"
+                                                       disabled="@isUploadingReport" />
+                                            @if (isUploadingReport)
+                                            {
+                                                <span class="spinner-border spinner-border-sm text-primary" role="status"></span>
+                                            }
+                                        </div>
+                                        @if (!string.IsNullOrWhiteSpace(model.ReportDocumentPath))
+                                        {
+                                            <div class="d-flex align-items-center justify-content-between gap-2 px-2 py-1 border rounded bg-light">
+                                                <div class="d-flex align-items-center gap-2 overflow-hidden">
+                                                    @if (model.ReportDocumentPath.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+                                                    {
+                                                        <i class="bi bi-file-earmark-pdf text-danger"></i>
+                                                    }
+                                                    else
+                                                    {
+                                                        <img src="@model.ReportDocumentPath" alt="Report preview" class="rounded border" style="width: 28px; height: 28px; object-fit: cover;" />
+                                                    }
+                                                    <a href="@model.ReportDocumentPath" target="_blank" class="small text-truncate text-decoration-none">
+                                                        View uploaded report / CAD file
+                                                    </a>
+                                                </div>
+                                                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" @onclick="RemoveReportDocument" title="Remove attachment">
+                                                    <i class="bi bi-x-lg"></i>
+                                                </button>
+                                            </div>
+                                        }
+                                    </div>
+                                    <div class="form-text text-muted small mt-1">Optional PNG, JPG, WEBP, SVG, or PDF (max 5 MB).</div>
+                                }
+                            </div>
+
+                            <!-- Section: Approved Technical Specifications -->
+                            <div class="col-12 mt-3">
+                                <h6 class="fw-bold text-dark border-bottom pb-2 mb-0">
+                                    <i class="bi bi-sliders text-primary me-1"></i> Approved Manufacturing Specifications
+                                </h6>
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label erp-field-label d-flex justify-content-between align-items-center">
+                                    <span>Approved Alloy</span>
+                                    @if (!string.IsNullOrWhiteSpace(model.OrderedAlloyCode))
+                                    {
+                                        <span class="badge bg-light text-muted border fw-normal" style="font-size: 0.7rem;">Req: @model.OrderedAlloyCode</span>
+                                    }
+                                </label>
+                                <SearchableSelect TValue="int?"
+                                                  @bind-Value="model.RequiredAlloyId"
+                                                  Options="@alloyOptions"
+                                                  Placeholder="-- Select Alloy --"
+                                                  AllowClear="true"
+                                                  Disabled="@(IsViewMode || IsToolingLocked)"
+                                                  For="@(() => model.RequiredAlloyId)" />
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label erp-field-label d-flex justify-content-between align-items-center">
+                                    <span>Approved Temper</span>
+                                    @if (!string.IsNullOrWhiteSpace(model.OrderedTemperCode))
+                                    {
+                                        <span class="badge bg-light text-muted border fw-normal" style="font-size: 0.7rem;">Req: @model.OrderedTemperCode</span>
+                                    }
+                                </label>
+                                <SearchableSelect TValue="int?"
+                                                  @bind-Value="model.RequiredTemperId"
+                                                  Options="@temperOptions"
+                                                  Placeholder="-- Select Temper --"
+                                                  AllowClear="true"
+                                                  Disabled="@(IsViewMode || IsToolingLocked)"
+                                                  For="@(() => model.RequiredTemperId)" />
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label erp-field-label">Required BOM (BOM ID)</label>
+                                <SearchableSelect TValue="int?"
+                                                  @bind-Value="model.RequiredBOMId"
+                                                  Options="@bomOptions"
+                                                  Placeholder="-- Select BOM --"
+                                                  AllowClear="true"
+                                                  Disabled="@IsViewMode"
+                                                  For="@(() => model.RequiredBOMId)" />
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label erp-field-label">Process Route</label>
+                                <SearchableSelect TValue="int?"
+                                                  @bind-Value="model.RequiredProcessRouteId"
+                                                  Options="@routeOptions"
+                                                  Placeholder="-- Select Process Route --"
+                                                  AllowClear="true"
+                                                  Disabled="@(IsViewMode || IsToolingLocked)"
+                                                  For="@(() => model.RequiredProcessRouteId)" />
+                            </div>
+
+                            <div class="col-md-4">
+                                <label class="form-label erp-field-label d-flex justify-content-between align-items-center">
+                                    <span>Surface Finish</span>
+                                    @if (!string.IsNullOrWhiteSpace(model.OrderedFinishCode))
+                                    {
+                                        <span class="badge bg-light text-muted border fw-normal" style="font-size: 0.7rem;">Req: @model.OrderedFinishCode</span>
+                                    }
+                                </label>
+                                <SearchableSelect TValue="int?"
+                                                  @bind-Value="model.RequiredFinishMasterId"
+                                                  Options="@finishOptions"
+                                                  Placeholder="-- Select Finish --"
+                                                  AllowClear="true"
+                                                  Disabled="@(IsViewMode || IsToolingLocked)"
+                                                  For="@(() => model.RequiredFinishMasterId)" />
+                            </div>
+
+                            @if (IsApprovalStatusSelected && !IsReadyForSignOff)
+                            {
+                                <div class="col-12 mt-2">
+                                    <div class="alert alert-danger d-flex align-items-center gap-2 mb-2 shadow-xs border-danger">
+                                        <i class="bi bi-shield-lock-fill fs-4 text-danger"></i>
+                                        <div>
+                                            <div class="fw-bold">Feasibility Approval Frozen</div>
+                                            <div class="small">You cannot submit a PASS / Feasible decision until a <strong>Confirmed Profile Section</strong>, an <strong>ACTIVE Extrusion Die (matching profile)</strong>, and an <strong>Approved BOM (matching profile)</strong> are selected. Please assign or qualify tooling and recipe before approving.</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+
+                            <!-- Pre-Production Engineering Readiness Checklist -->
+                            <div class="col-12 mt-2">
+                                <div class="card border @(IsReadyForSignOff ? "border-success bg-success-subtle bg-opacity-10" : "border-warning bg-warning-subtle bg-opacity-10") shadow-xs">
+                                    <div class="card-body p-3">
+                                        <div class="d-flex align-items-center justify-content-between mb-2">
+                                            <div class="fw-bold text-dark d-flex align-items-center gap-2">
+                                                <i class="bi @(IsReadyForSignOff ? "bi-check-circle-fill text-success" : "bi-exclamation-triangle-fill text-warning")"></i>
+                                                <span>Pre-Production Engineering Readiness Checklist</span>
+                                            </div>
+                                            <span class="badge @(IsReadyForSignOff ? "bg-success" : "bg-warning text-dark")">
+                                                @(IsReadyForSignOff ? "READY FOR PASS SIGN-OFF" : "AWAITING PREREQUISITES")
+                                            </span>
+                                        </div>
+                                        <div class="row g-2 mt-1">
+                                            <div class="col-md-4">
+                                                <div class="d-flex align-items-center gap-2 p-2 bg-white rounded border">
+                                                    <i class="bi @(IsProfileReady ? "bi-check-circle-fill text-success" : "bi-x-circle-fill text-danger") fs-5"></i>
+                                                    <div>
+                                                        <div class="fw-semibold small">Target Profile Section</div>
+                                                        <div class="text-muted" style="font-size: 0.75rem;">
+                                                            @GetProfileReadinessText()
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <div class="d-flex align-items-center gap-2 p-2 bg-white rounded border">
+                                                    <i class="bi @(IsDieReady ? "bi-check-circle-fill text-success" : "bi-x-circle-fill text-danger") fs-5"></i>
+                                                    <div>
+                                                        <div class="fw-semibold small">Extrusion Die Tooling</div>
+                                                        <div class="text-muted" style="font-size: 0.75rem;">
+                                                            @GetDieReadinessText()
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <div class="d-flex align-items-center gap-2 p-2 bg-white rounded border">
+                                                    <i class="bi @(IsBOMReady ? "bi-check-circle-fill text-success" : "bi-x-circle-fill text-danger") fs-5"></i>
+                                                    <div>
+                                                        <div class="fw-semibold small">Bill of Materials (BOM)</div>
+                                                        <div class="text-muted" style="font-size: 0.75rem;">
+                                                            @GetBOMReadinessText()
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-md-12">
+                                <label class="form-label erp-field-label">Technical Report <span class="text-muted small fw-normal">(Engineering Feasibility Assessment)</span></label>
+                                <InputTextArea class="form-control form-control-modern" rows="2" @bind-Value="model.TechnicalReport" placeholder="Document feasibility analysis, die tolerances, extrusion speed constraints..." disabled="@(IsViewMode || IsToolingLocked)" />
+                            </div>
+
+                            <div class="col-md-12">
+                                <label class="form-label erp-field-label">Remarks / Operational Notes</label>
+                                <InputText class="form-control form-control-modern" @bind-Value="model.Remarks" placeholder="Follow-up requirements or conditional manufacturing caveats" disabled="@IsViewMode" />
+                            </div>
+                        </div>
+                    </div>
+
+                    @if (Id > 0)
+                    {
+                        <EntityRemarksPanel ModuleName="TechnicalFeasibilityReview" EntityName="TechnicalFeasibilityReview" EntityId="@Id" BranchId="@model.BranchId" PlantId="@model.PlantId" CurrentRemark="@model.Remarks" ReadOnly="@(IsViewMode || !CanEditPage)" />
+                    }
+                </div>
+
+                <!-- Footer Bar -->
+                <div class="erp-form-footer">
+                    @if (IsViewMode)
+                    {
+                        @if (CanEditPage && model.CanEdit)
+                        {
+                            <FormButton Variant="save" OnClick="@(() => Navigation.NavigateTo($"/technicalreview/edit/{Id}"))" IconClass="bi bi-pencil">
+                                Edit Decision
+                            </FormButton>
+                        }
+                        <FormButton Variant="clear" OnClick="Back" IconClass="bi bi-x-circle">
+                            Close
+                        </FormButton>
+                    }
+                    else
+                    {
+                        <FormButton Variant="clear" OnClick="Back" IconClass="bi bi-x-circle" Disabled="@isSaving">
+                            Cancel
+                        </FormButton>
+                        <FormButton Variant="save"
+                                    Type="submit"
+                                    Loading="@isSaving"
+                                    Disabled="@((IsEdit && !model.CanEdit) || (IsApprovalStatusSelected && !IsReadyForSignOff))"
+                                    Title="@(IsEdit && !model.CanEdit ? (model.ActionLockReason ?? "Review is locked because Production Order moved past Pending") : (IsApprovalStatusSelected && !IsReadyForSignOff ? "Approval frozen: Confirmed Profile, ACTIVE Die, and Approved BOM required" : ""))"
+                                    IconClass="bi bi-check2">
+                            @(IsEdit ? (IsToolingLocked ? "Submit Feasibility Decision" : "Update Review Decision") : "Submit Technical Review")
+                        </FormButton>
+                    }
+                </div>
+            </EditForm>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    [SupplyParameterFromQuery(Name = "orderItemId")] public int? OrderItemId { get; set; }
+
+    protected override string PagePermissionKey => "/technicalreview";
+
+    private bool IsEdit => Id > 0 && Navigation.Uri.Contains("/edit", StringComparison.OrdinalIgnoreCase);
+    private bool IsViewMode => Id > 0 && (Navigation.Uri.Contains("/view", StringComparison.OrdinalIgnoreCase) || Navigation.Uri.Contains("/details", StringComparison.OrdinalIgnoreCase));
+    private bool IsCreate => Id == 0;
+    private bool IsToolingLocked => linkedBlueprints.Any(b =>
+        b.HasReadyForPreparation ||
+        string.Equals(b.StatusCode, "COMPLETED", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(b.StatusCode, "APPROVED", StringComparison.OrdinalIgnoreCase));
+
+    private bool isLoading = true;
+    private bool isSaving = false;
+    private bool isUploadingReport = false;
+    private bool notFound = false;
+    private string? errorMessage;
+
+    private TechnicalFeasibilityReviewViewModel model = new();
+    private List<DieBluePrintsDto> linkedBlueprints = new();
+    private List<ProfileMasterDto> profileList = new();
+    private List<DieMasterDto> dieList = new();
+    private List<BillOfMaterialDto> bomList = new();
+    private List<ProcessRouteMasterDto> routeList = new();
+    private List<AlloyDto> alloyList = new();
+    private List<TemperDto> temperList = new();
+    private List<FinishMasterDto> finishList = new();
+    private List<StatusMasterDto> reviewStatusList = new();
+
+    private List<SelectOption<int>> statusOptions = new();
+    private List<SelectOption<int?>> profileOptions = new();
+    private List<SelectOption<int?>> alloyOptions = new();
+    private List<SelectOption<int?>> temperOptions = new();
+    private List<SelectOption<int?>> dieOptions = new();
+    private List<SelectOption<int?>> filteredDieOptions = new();
+    private List<SelectOption<int?>> bomOptions = new();
+    private List<SelectOption<int?>> routeOptions = new();
+    private List<SelectOption<int?>> finishOptions = new();
+    private ProfileMasterDto? selectedProfile;
+    private DieMasterDto? selectedDie => model.RequiredDieId.HasValue
+        ? dieList.FirstOrDefault(d => d.Id == model.RequiredDieId.Value)
+        : null;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        if (!HasAccess)
+        {
+            isLoading = false;
+            return;
+        }
+
+        if (Id > 0)
+        {
+            await LoadReviewByIdAsync();
+        }
+        else if (OrderItemId.HasValue && OrderItemId.Value > 0)
+        {
+            await LoadReviewByOrderItemAsync(OrderItemId.Value);
+        }
+        else
+        {
+            var pendingLines = await SalesOrderService.GetPendingTechnicalReviewAsync(CurrentBranchId, CurrentPlantId ?? 0);
+            var firstPending = pendingLines?.FirstOrDefault(l => !l.TechnicalReviewId.HasValue || l.TechnicalReviewId.Value <= 0);
+            if (firstPending != null)
+            {
+                await LoadReviewByOrderItemAsync(firstPending.SalesOrderItemId);
+            }
+            else if (pendingLines != null && pendingLines.Any())
+            {
+                await LoadReviewByOrderItemAsync(pendingLines.First().SalesOrderItemId);
+            }
+            else
+            {
+                notFound = true;
+                isLoading = false;
+            }
+        }
+    }
+
+    private void BuildSelectOptions()
+    {
+        statusOptions = reviewStatusList
+            .Select(s => new SelectOption<int>(s.Id, s.StatusName, s.StatusCode))
+            .ToList();
+
+        profileOptions = profileList
+            .Select(p => new SelectOption<int?>(p.Id, p.ProfileCode, p.ProfileName))
+            .ToList();
+
+        alloyOptions = alloyList
+            .Select(a => new SelectOption<int?>(a.Id, a.AlloyCode, a.AlloyName))
+            .ToList();
+
+        temperOptions = temperList
+            .Select(t => new SelectOption<int?>(t.Id, t.TemperCode, t.TemperName))
+            .ToList();
+
+        dieOptions = dieList
+            .OrderByDescending(d => string.Equals(d.StatusCode, "ACTIVE", StringComparison.OrdinalIgnoreCase))
+            .ThenBy(d => d.DieCode)
+            .Select(BuildDieSelectOption)
+            .ToList();
+
+        filteredDieOptions = new List<SelectOption<int?>>(dieOptions);
+
+        FilterBOMsForProfile(model.ConfirmedProfileId);
+
+        routeOptions = routeList
+            .Select(r => new SelectOption<int?>(r.Id, r.RouteCode, r.RouteName))
+            .ToList();
+
+        finishOptions = finishList
+            .Select(f => new SelectOption<int?>(f.Id, f.FinishCode, f.FinishName))
+            .ToList();
+    }
+
+    private async Task LoadDropdownsAsync()
+    {
+        try
+        {
+            var targetBranchId = model.BranchId > 0 ? model.BranchId : CurrentBranchId;
+            var targetPlantId = CurrentPlantId ?? 0;
+
+            var profileTask = ProfileService.GetAllAsync(targetBranchId);
+            var dieTask = DieService.GetAllAsync(targetBranchId, 0);
+            var bomTask = BOMService.GetAllAsync(targetBranchId, targetPlantId);
+            var routeTask = RouteService.GetAllAsync(targetBranchId, targetPlantId);
+            var alloyTask = AlloyService.GetAllAsync(targetBranchId);
+            var temperTask = TemperService.GetAllAsync(targetBranchId);
+            var finishTask = FinishService.GetAllAsync(targetBranchId);
+            var statusTask = StatusService.GetByGroupAsync("TECHNICAL_REVIEW", targetBranchId);
+
+            await Task.WhenAll(profileTask, dieTask, bomTask, routeTask, alloyTask, temperTask, finishTask, statusTask);
+
+            profileList = ((await profileTask) ?? new List<ProfileMasterDto>())
+                .Where(p => p.IsActive)
+                .ToList();
+            if (!profileList.Any() && targetBranchId != 0)
+            {
+                profileList = (await ProfileService.GetAllAsync(0) ?? new List<ProfileMasterDto>())
+                    .Where(p => p.IsActive)
+                    .ToList();
+            }
+
+            dieList = (await dieTask) ?? new List<DieMasterDto>();
+            bomList = (await bomTask) ?? new List<BillOfMaterialDto>();
+            routeList = (await routeTask) ?? new List<ProcessRouteMasterDto>();
+            alloyList = (await alloyTask) ?? new List<AlloyDto>();
+            temperList = (await temperTask) ?? new List<TemperDto>();
+            finishList = (await finishTask) ?? new List<FinishMasterDto>();
+            reviewStatusList = (await statusTask) ?? new List<StatusMasterDto>();
+
+            BuildSelectOptions();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading engineering master data: {ex.Message}";
+        }
+    }
+
+    private async Task LoadReviewByIdAsync()
+    {
+        isLoading = true;
+        notFound = false;
+        errorMessage = null;
+
+        try
+        {
+            var dto = await TechReviewService.GetByIdAsync(Id);
+            if (dto == null)
+            {
+                notFound = true;
+                return;
+            }
+
+            model = new TechnicalFeasibilityReviewViewModel
+            {
+                Id = dto.Id,
+                BranchId = dto.BranchId,
+                BranchName = dto.BranchName,
+                PlantId = dto.PlantId,
+                PlantName = dto.PlantName,
+                SalesOrderItemId = dto.SalesOrderItemId,
+                SalesOrderId = dto.SalesOrderId,
+                OrderNo = dto.OrderNo,
+                OrderLineNo = dto.OrderLineNo,
+                CustomerName = dto.CustomerName,
+                OrderedItemCode = dto.OrderedItemCode,
+                OrderedItemName = dto.OrderedItemName,
+                OrderedProfileCode = dto.OrderedProfileCode,
+                ConfirmedProfileId = dto.ProfileId,
+                ProfileName = dto.ProfileName,
+                CustomerSpecification = dto.CustomerSpecification,
+                DrawingRevision = dto.DrawingRevision,
+                DrawingDocumentPath = dto.DrawingDocumentPath,
+                RequiredLengthMm = dto.RequiredLengthMm,
+                OrderQuantity = dto.OrderQuantity,
+                UomCode = dto.UomCode,
+                PieceCount = dto.PieceCount,
+                TotalWeightKg = dto.TotalWeightKg,
+                OrderedAlloyCode = dto.OrderedAlloyCode,
+                OrderedTemperCode = dto.OrderedTemperCode,
+                OrderedFinishCode = dto.OrderedFinishCode,
+                ReviewNo = dto.ReviewNo,
+                ReviewedByEmployeeId = dto.ReviewedByEmployeeId,
+                ReviewedByEmployeeName = dto.ReviewedByEmployeeName,
+                ReviewDate = dto.ReviewDate,
+                StatusId = dto.StatusId,
+                StatusCode = dto.StatusCode,
+                StatusName = dto.StatusName,
+                TechnicalReport = dto.TechnicalReport,
+                RequiredAlloyId = dto.RequiredAlloyId,
+                RequiredAlloyCode = dto.RequiredAlloyCode,
+                RequiredTemperId = dto.RequiredTemperId,
+                RequiredTemperCode = dto.RequiredTemperCode,
+                RequiredDieId = dto.RequiredDieId,
+                RequiredDieCode = dto.RequiredDieCode,
+                RequiredBOMId = dto.RequiredBOMId,
+                RequiredBOMCode = dto.RequiredBOMCode,
+                RequiredProcessRouteId = dto.RequiredProcessRouteId,
+                RequiredProcessRouteCode = dto.RequiredProcessRouteCode,
+                RequiredFinishMasterId = dto.RequiredFinishMasterId,
+                RequiredFinishCode = dto.RequiredFinishCode,
+                NewCustomProfileRequired = dto.NewCustomProfileRequired,
+                NewCustomDieRequired = dto.NewCustomDieRequired,
+                Remarks = dto.Remarks,
+                ReportDocumentPath = dto.ReportDocumentPath,
+                IsActive = dto.IsActive,
+                CanEdit = dto.CanEdit,
+                CanDelete = dto.CanDelete,
+                CanToggleActive = dto.CanToggleActive,
+                ActionLockReason = dto.ActionLockReason
+            };
+
+            await LoadDropdownsAsync();
+
+            if (!dto.ProfileId.HasValue || dto.ProfileId.Value <= 0)
+            {
+                model.NewCustomProfileRequired = true;
+                model.NewCustomDieRequired = true;
+                filteredDieOptions = new List<SelectOption<int?>>();
+            }
+            else
+            {
+                model.ConfirmedProfileId = dto.ProfileId;
+                selectedProfile = profileList.FirstOrDefault(p => p.Id == dto.ProfileId.Value);
+                FilterDiesForProfile(dto.ProfileId.Value, preserveExistingSelection: true);
+            }
+
+            try
+            {
+                var bpList = await BluePrintsService.GetAllAsync(model.BranchId, model.PlantId);
+                linkedBlueprints = bpList?.Where(b => b.TechnicalFeasibilityReviewId == model.Id).ToList() ?? new();
+            }
+            catch { }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading review: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadReviewByOrderItemAsync(int orderItemId)
+    {
+        isLoading = true;
+        notFound = false;
+        errorMessage = null;
+
+        try
+        {
+            // Check if existing review exists
+            var existingReview = await TechReviewService.GetByOrderItemIdAsync(orderItemId);
+            if (existingReview != null)
+            {
+                Navigation.NavigateTo($"/technicalreview/view/{existingReview.Id}");
+                return;
+            }
+
+            // Retrieve sales order item info from pending review lines
+            var pendingLines = await SalesOrderService.GetPendingTechnicalReviewAsync(CurrentBranchId, CurrentPlantId ?? 0);
+            var line = pendingLines?.FirstOrDefault(l => l.SalesOrderItemId == orderItemId);
+
+            if (line == null)
+            {
+                notFound = true;
+                return;
+            }
+
+            model = new TechnicalFeasibilityReviewViewModel
+            {
+                BranchId = line.BranchId,
+                PlantId = line.PlantId,
+                PlantName = line.PlantName,
+                SalesOrderItemId = line.SalesOrderItemId,
+                SalesOrderId = line.SalesOrderId,
+                OrderNo = line.OrderNo,
+                OrderLineNo = line.LineNo,
+                CustomerName = line.CustomerName,
+                OrderedItemCode = line.ItemCode,
+                OrderedItemName = line.ItemName,
+                OrderedProfileCode = line.ProfileCode,
+                ConfirmedProfileId = line.ProfileId,
+                CustomerSpecification = line.CustomerSpecification,
+                DrawingRevision = line.DrawingRevision,
+                DrawingDocumentPath = line.DrawingDocumentPath,
+                RequiredLengthMm = line.RequiredLengthMm,
+                OrderQuantity = line.OrderQuantity,
+                UomCode = line.UomCode,
+                PieceCount = line.PieceCount,
+                TotalWeightKg = line.TotalWeightKg,
+                OrderedAlloyCode = line.AlloyCode,
+                OrderedTemperCode = line.TemperCode,
+                OrderedFinishCode = line.FinishCode,
+                ReviewNo = $"TR-{DateTime.Now:yyyyMMdd}-{new Random().Next(100, 999)}",
+                ReviewDate = DateTime.Today,
+                RequiredFinishMasterId = line.FinishMasterId,
+                IsActive = true
+            };
+
+            await LoadDropdownsAsync();
+
+            model.RequiredAlloyId = line.AlloyId ?? alloyList.FirstOrDefault()?.Id;
+            model.RequiredTemperId = line.TemperId ?? temperList.FirstOrDefault()?.Id;
+            model.RequiredProcessRouteId = routeList.FirstOrDefault()?.Id;
+
+            if (line.ProfileId.HasValue && line.ProfileId.Value > 0)
+            {
+                model.NewCustomProfileRequired = false;
+                model.NewCustomDieRequired = false;
+                selectedProfile = profileList.FirstOrDefault(p => p.Id == line.ProfileId.Value);
+                FilterDiesForProfile(line.ProfileId.Value, preserveExistingSelection: false, autoDefaultCustomFlag: true);
+            }
+            else
+            {
+                model.NewCustomProfileRequired = true;
+                model.NewCustomDieRequired = true;
+                filteredDieOptions = new List<SelectOption<int?>>();
+            }
+
+            if (reviewStatusList.Any())
+            {
+                // Always start pending unless both an active die and approved BOM are already selected
+                var defaultStatus = IsReadyForSignOff
+                    ? reviewStatusList.FirstOrDefault(s => s.StatusCode == "TR_PASS" || s.StatusCode == "PASS")
+                    : reviewStatusList.FirstOrDefault(s => s.StatusCode == "TR_PENDING" || s.StatusCode == "PENDING");
+                model.StatusId = defaultStatus?.Id ?? reviewStatusList.First().Id;
+            }
+
+            AssignLoggedInEngineer();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error initializing review: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (IsViewMode || isSaving) return;
+
+        if (model.ReviewedByEmployeeId <= 0)
+        {
+            AssignLoggedInEngineer();
+        }
+
+        isSaving = true;
+        errorMessage = null;
+
+        try
+        {
+            // Auto-detect custom section & die requirements ONLY when no profile is selected at all and tooling is not locked
+            if (!IsToolingLocked && (!model.ConfirmedProfileId.HasValue || model.ConfirmedProfileId.Value <= 0))
+            {
+                model.NewCustomProfileRequired = true;
+                model.NewCustomDieRequired = true;
+                model.ConfirmedProfileId = null;
+                model.RequiredDieId = null;
+            }
+
+            var selectedStatus = reviewStatusList.FirstOrDefault(s => s.Id == model.StatusId);
+            if (selectedStatus != null && (selectedStatus.StatusCode == "TR_PASS" || selectedStatus.StatusCode == "PASS" || selectedStatus.StatusCode == "APPROVED"))
+            {
+                var missing = new List<string>();
+                if (!model.ConfirmedProfileId.HasValue || model.ConfirmedProfileId.Value <= 0)
+                    missing.Add("Profile");
+                if (!model.RequiredDieId.HasValue || model.RequiredDieId.Value <= 0)
+                    missing.Add("Die");
+                if (!model.RequiredBOMId.HasValue || model.RequiredBOMId.Value <= 0)
+                    missing.Add("BOM");
+
+                if (missing.Count > 0)
+                {
+                    errorMessage = $"Cannot complete Technical Review: please select required {string.Join(", ", missing)}.";
+                    return;
+                }
+
+                if ((!model.RequiredAlloyId.HasValue || model.RequiredAlloyId.Value <= 0) && alloyOptions.Any())
+                {
+                    model.RequiredAlloyId = alloyOptions.First().Value;
+                }
+                if ((!model.RequiredTemperId.HasValue || model.RequiredTemperId.Value <= 0) && temperOptions.Any())
+                {
+                    model.RequiredTemperId = temperOptions.First().Value;
+                }
+                if ((!model.RequiredProcessRouteId.HasValue || model.RequiredProcessRouteId.Value <= 0) && routeOptions.Any())
+                {
+                    model.RequiredProcessRouteId = routeOptions.First().Value;
+                }
+
+                if (!model.RequiredAlloyId.HasValue || model.RequiredAlloyId.Value <= 0)
+                {
+                    errorMessage = "Approved Alloy is mandatory for a PASS review decision.";
+                    isSaving = false;
+                    return;
+                }
+                if (!model.RequiredTemperId.HasValue || model.RequiredTemperId.Value <= 0)
+                {
+                    errorMessage = "Approved Temper is mandatory for a PASS review decision.";
+                    isSaving = false;
+                    return;
+                }
+                if (!IsProfileReady)
+                {
+                    errorMessage = "Cannot sign off with PASS: A standard catalog profile section must be confirmed.";
+                    isSaving = false;
+                    return;
+                }
+                if (!IsDieReady)
+                {
+                    errorMessage = "Cannot sign off with PASS: Extrusion die must be qualified, in ACTIVE status, and match the confirmed profile.";
+                    isSaving = false;
+                    return;
+                }
+                if (!IsBOMReady)
+                {
+                    errorMessage = "Cannot sign off with PASS: An Approved Bill of Materials (BOM) matching the confirmed profile must be linked.";
+                    isSaving = false;
+                    return;
+                }
+            }
+            else if (selectedStatus != null && (selectedStatus.StatusCode == "TR_CONDITIONAL" || selectedStatus.StatusCode == "CONDITIONAL"))
+            {
+                if (string.IsNullOrWhiteSpace(model.Remarks) && string.IsNullOrWhiteSpace(model.TechnicalReport))
+                {
+                    errorMessage = "Conditions or caveats must be documented in Remarks or Technical Assessment for a CONDITIONAL decision.";
+                    isSaving = false;
+                    return;
+                }
+            }
+
+            if (IsEdit)
+            {
+                var updateDto = new UpdateTechnicalFeasibilityReviewDto
+                {
+                    Id = model.Id,
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    SalesOrderItemId = model.SalesOrderItemId,
+                    ReviewNo = model.ReviewNo,
+                    ReviewedByEmployeeId = model.ReviewedByEmployeeId,
+                    ReviewDate = model.ReviewDate,
+                    StatusId = model.StatusId,
+                    TechnicalReport = model.TechnicalReport,
+                    RequiredAlloyId = model.RequiredAlloyId,
+                    RequiredTemperId = model.RequiredTemperId,
+                    RequiredDieId = model.RequiredDieId,
+                    RequiredBOMId = model.RequiredBOMId,
+                    RequiredProcessRouteId = model.RequiredProcessRouteId,
+                    RequiredFinishMasterId = model.RequiredFinishMasterId,
+                    ConfirmedProfileId = model.ConfirmedProfileId,
+                    NewCustomProfileRequired = model.NewCustomProfileRequired,
+                    NewCustomDieRequired = model.NewCustomDieRequired,
+                    Remarks = model.Remarks,
+                    ReportDocumentPath = model.ReportDocumentPath,
+                    IsActive = model.IsActive,
+                    UpdatedBy = CurrentUserId > 0 ? CurrentUserId : (UserSessionState.UserId > 0 ? UserSessionState.UserId : 1)
+                };
+
+                var success = await TechReviewService.UpdateAsync(updateDto);
+                if (!success)
+                {
+                    errorMessage = "Failed to update review decision. Verify unique review number and mandatory parameters.";
+                    isSaving = false;
+                    return;
+                }
+
+                Navigation.NavigateTo("/technicalreview");
+            }
+            else
+            {
+                var createDto = new CreateTechnicalFeasibilityReviewDto
+                {
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    SalesOrderItemId = model.SalesOrderItemId,
+                    ReviewNo = model.ReviewNo,
+                    ReviewedByEmployeeId = model.ReviewedByEmployeeId,
+                    ReviewDate = model.ReviewDate,
+                    StatusId = model.StatusId,
+                    TechnicalReport = model.TechnicalReport,
+                    RequiredAlloyId = model.RequiredAlloyId,
+                    RequiredTemperId = model.RequiredTemperId,
+                    RequiredDieId = model.RequiredDieId,
+                    RequiredBOMId = model.RequiredBOMId,
+                    RequiredProcessRouteId = model.RequiredProcessRouteId,
+                    RequiredFinishMasterId = model.RequiredFinishMasterId,
+                    ConfirmedProfileId = model.ConfirmedProfileId,
+                    NewCustomProfileRequired = model.NewCustomProfileRequired,
+                    NewCustomDieRequired = model.NewCustomDieRequired,
+                    Remarks = model.Remarks,
+                    ReportDocumentPath = model.ReportDocumentPath,
+                    IsActive = model.IsActive,
+                    CreatedBy = CurrentUserId > 0 ? CurrentUserId : (UserSessionState.UserId > 0 ? UserSessionState.UserId : 1)
+                };
+
+                var newId = await TechReviewService.CreateAsync(createDto);
+                if (newId <= 0)
+                {
+                    errorMessage = "Failed to save review decision. Verify that review number is unique.";
+                    isSaving = false;
+                    return;
+                }
+
+                Navigation.NavigateTo("/technicalreview");
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"An unexpected error occurred: {ex.Message}";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task SoftDeleteReviewAsync()
+    {
+        if (Id <= 0) return;
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", $"Soft delete technical review '{model.ReviewNo}'? Order line will be returned to Pending status.");
+        if (!confirmed) return;
+
+        try
+        {
+            var success = await TechReviewService.DeleteAsync(Id);
+            if (success)
+            {
+                Navigation.NavigateTo("/technicalreview");
+            }
+            else
+            {
+                errorMessage = "Failed to delete technical review.";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error deleting review: {ex.Message}";
+        }
+    }
+
+    private void NavigateToSalesOrderView()
+    {
+        if (model.SalesOrderId > 0)
+            Navigation.NavigateTo($"/salesorder/view/{model.SalesOrderId}");
+    }
+
+    private string ReviewingEngineerDisplayName
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(model.ReviewedByEmployeeName))
+            {
+                return model.ReviewedByEmployeeName;
+            }
+
+            if (!string.IsNullOrWhiteSpace(UserSessionState.FullName))
+            {
+                return $"{UserSessionState.FullName} ({UserSessionState.UserName})";
+            }
+
+            if (!string.IsNullOrWhiteSpace(UserSessionState.UserName))
+            {
+                return UserSessionState.UserName;
+            }
+
+            return "Logged-in Engineer";
+        }
+    }
+
+    private void AssignLoggedInEngineer()
+    {
+        if (model.ReviewedByEmployeeId > 0 && (IsEdit || IsViewMode))
+        {
+            return;
+        }
+
+        // Database foreign key FK_TechnicalFeasibilityReview_Users strictly references Users(Id)
+        model.ReviewedByEmployeeId = CurrentUserId > 0 ? CurrentUserId : (UserSessionState.UserId > 0 ? UserSessionState.UserId : 1);
+        model.ReviewedByEmployeeName = !string.IsNullOrWhiteSpace(UserSessionState.FullName) 
+            ? UserSessionState.FullName 
+            : (!string.IsNullOrWhiteSpace(UserSessionState.UserName) ? UserSessionState.UserName : "Logged-in Engineer");
+    }
+
+    private void OnCustomProfileSwitchChanged(bool isCustom)
+    {
+        if (IsViewMode || IsToolingLocked) return;
+        model.NewCustomProfileRequired = isCustom;
+        if (isCustom)
+        {
+            model.NewCustomDieRequired = true;
+            model.RequiredDieId = null;
+            if (!model.ConfirmedProfileId.HasValue)
+            {
+                filteredDieOptions.Clear();
+            }
+        }
+        else
+        {
+            model.NewCustomDieRequired = false;
+            if (model.ConfirmedProfileId.HasValue)
+            {
+                FilterDiesForProfile(model.ConfirmedProfileId.Value, preserveExistingSelection: false, autoDefaultCustomFlag: true);
+            }
+            else if (!string.IsNullOrEmpty(model.OrderedProfileCode))
+            {
+                var match = profileList.FirstOrDefault(p => p.ProfileCode == model.OrderedProfileCode);
+                if (match != null)
+                {
+                    OnProfileChanged(match.Id);
+                    return;
+                }
+                filteredDieOptions = new List<SelectOption<int?>>(dieOptions);
+            }
+            else
+            {
+                filteredDieOptions = new List<SelectOption<int?>>(dieOptions);
+            }
+        }
+    }
+
+    private void OnCustomDieSwitchChanged(bool isCustomDie)
+    {
+        if (IsViewMode || IsToolingLocked) return;
+        model.NewCustomDieRequired = isCustomDie;
+        if (isCustomDie)
+        {
+            model.RequiredDieId = null;
+        }
+        else if (model.ConfirmedProfileId.HasValue)
+        {
+            FilterDiesForProfile(model.ConfirmedProfileId.Value, preserveExistingSelection: false, autoDefaultCustomFlag: false);
+        }
+        else
+        {
+            filteredDieOptions = new List<SelectOption<int?>>(dieOptions);
+        }
+    }
+
+    private void OnProfileChanged(int? newProfileId)
+    {
+        model.ConfirmedProfileId = newProfileId;
+        // Clear die selection on profile change so engineer chooses manually
+        model.RequiredDieId = null;
+
+        if (newProfileId.HasValue && newProfileId.Value > 0)
+        {
+            if (!IsToolingLocked)
+            {
+                model.NewCustomProfileRequired = false;
+            }
+            selectedProfile = profileList.FirstOrDefault(p => p.Id == newProfileId.Value);
+            if (selectedProfile != null)
+            {
+                model.OrderedProfileCode = selectedProfile.ProfileCode;
+                if (!IsToolingLocked)
+                {
+                    if (!model.RequiredAlloyId.HasValue && selectedProfile.AlloyId > 0)
+                    {
+                        model.RequiredAlloyId = selectedProfile.AlloyId;
+                    }
+                    if (!model.RequiredTemperId.HasValue && selectedProfile.TemperId.HasValue)
+                    {
+                        model.RequiredTemperId = selectedProfile.TemperId;
+                    }
+                }
+            }
+            FilterDiesForProfile(newProfileId.Value, preserveExistingSelection: false, autoDefaultCustomFlag: !IsToolingLocked);
+            FilterBOMsForProfile(newProfileId.Value);
+        }
+        else
+        {
+            selectedProfile = null;
+            filteredDieOptions = new List<SelectOption<int?>>(dieOptions);
+            FilterBOMsForProfile(null);
+        }
+    }
+
+    private void FilterDiesForProfile(int profileId, bool preserveExistingSelection = false, bool autoDefaultCustomFlag = false)
+    {
+        var matching = dieList
+            .Where(d => d.ProfileId == profileId && d.IsActive)
+            .OrderByDescending(d => string.Equals(d.StatusCode, "ACTIVE", StringComparison.OrdinalIgnoreCase))
+            .ThenBy(d => d.DieCode)
+            .ToList();
+
+        filteredDieOptions = matching
+            .Select(BuildDieSelectOption)
+            .ToList();
+
+        if (preserveExistingSelection)
+        {
+            if (model.RequiredDieId.HasValue && !matching.Any(d => d.Id == model.RequiredDieId.Value))
+            {
+                var savedDie = dieList.FirstOrDefault(d => d.Id == model.RequiredDieId.Value);
+                if (savedDie != null)
+                {
+                    filteredDieOptions.Insert(0, BuildDieSelectOption(savedDie));
+                }
+            }
+            return;
+        }
+
+        // Never auto-select matching.First().Id: when 1 or multiple dies exist, engineer must pick manually.
+        if (model.RequiredDieId.HasValue && !matching.Any(d => d.Id == model.RequiredDieId.Value))
+        {
+            model.RequiredDieId = null;
+        }
+
+        if (autoDefaultCustomFlag)
+        {
+            if (!matching.Any())
+            {
+                model.NewCustomDieRequired = true;
+                if (selectedProfile?.IsCustomProfile == true)
+                {
+                    model.NewCustomProfileRequired = true;
+                }
+            }
+            else
+            {
+                model.NewCustomDieRequired = false;
+            }
+        }
+    }
+
+    private static SelectOption<int?> BuildDieSelectOption(DieMasterDto d) =>
+        new(d.Id, d.DieCode, $"{d.DieName} ({d.CavityCount} Cav. · {FormatDieStatusLabel(d)})");
+
+    private static string FormatDieStatusLabel(DieMasterDto d) =>
+        !string.IsNullOrWhiteSpace(d.StatusName) ? d.StatusName : (!string.IsNullOrWhiteSpace(d.StatusCode) ? d.StatusCode : "Pending");
+
+    private async Task OnReportDocumentSelected(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file == null) return;
+
+        try
+        {
+            isUploadingReport = true;
+            errorMessage = null;
+
+            var allowedExtensions = new[] { ".png", ".jpg", ".jpeg", ".webp", ".svg", ".pdf" };
+            var result = await FileUploadHelper.UploadFileAsync(file, "techreview", allowedExtensions, 5 * 1024 * 1024);
+            if (result.IsSuccess)
+            {
+                model.ReportDocumentPath = result.Data;
+            }
+            else
+            {
+                errorMessage = result.Message;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to upload document: {ex.Message}";
+        }
+        finally
+        {
+            isUploadingReport = false;
+        }
+    }
+
+    private void RemoveReportDocument()
+    {
+        if (!string.IsNullOrWhiteSpace(model.ReportDocumentPath))
+        {
+            FileUploadHelper.DeleteFile(model.ReportDocumentPath);
+        }
+        model.ReportDocumentPath = null;
+        errorMessage = null;
+    }
+
+    private bool IsProfileReady => model.ConfirmedProfileId.HasValue && model.ConfirmedProfileId.Value > 0 && !model.NewCustomProfileRequired;
+
+    private bool IsDieReady => IsProfileReady && model.RequiredDieId.HasValue && model.RequiredDieId.Value > 0 && !model.NewCustomDieRequired &&
+        dieList.Any(d => d.Id == model.RequiredDieId.Value &&
+                         model.ConfirmedProfileId.HasValue && d.ProfileId == model.ConfirmedProfileId.Value &&
+                         string.Equals(d.StatusCode, "ACTIVE", StringComparison.OrdinalIgnoreCase));
+
+    private bool IsBOMReady => IsProfileReady && model.RequiredBOMId.HasValue && model.RequiredBOMId.Value > 0 &&
+        bomList.Any(b => b.Id == model.RequiredBOMId.Value && 
+                         model.ConfirmedProfileId.HasValue && b.ProfileId == model.ConfirmedProfileId.Value &&
+                         (string.Equals(b.StatusCode, "APPROVED", StringComparison.OrdinalIgnoreCase) || 
+                          string.Equals(b.StatusCode, "BOM_APPROVED", StringComparison.OrdinalIgnoreCase)));
+
+    private bool IsReadyForSignOff => IsProfileReady && IsDieReady && IsBOMReady;
+
+    private bool IsApprovalStatusSelected
+    {
+        get
+        {
+            var s = reviewStatusList.FirstOrDefault(x => x.Id == model.StatusId);
+            return s != null && (string.Equals(s.StatusCode, "PASS", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(s.StatusCode, "TR_PASS", StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    private string GetProfileReadinessText()
+    {
+        if (model.NewCustomProfileRequired)
+            return "New custom profile requested. Catalog profile section must be confirmed.";
+        if (!model.ConfirmedProfileId.HasValue || model.ConfirmedProfileId.Value <= 0)
+            return "No profile section selected. Please confirm standard profile.";
+        var p = profileList.FirstOrDefault(x => x.Id == model.ConfirmedProfileId.Value);
+        return p != null ? $"{p.ProfileCode} - {p.ProfileName} confirmed." : "Confirmed profile.";
+    }
+
+    private string GetDieReadinessText()
+    {
+        if (model.NewCustomDieRequired)
+            return "Custom die development required. Awaiting toolroom manufacturing & trial.";
+        if (!model.RequiredDieId.HasValue || model.RequiredDieId.Value <= 0)
+            return "No die assigned. Toolroom development required.";
+        var die = dieList.FirstOrDefault(d => d.Id == model.RequiredDieId.Value);
+        if (die == null) return "Selected die not found.";
+        if (model.ConfirmedProfileId.HasValue && die.ProfileId != model.ConfirmedProfileId.Value)
+            return $"{die.DieCode} - Does not match confirmed profile.";
+        if (string.Equals(die.StatusCode, "ACTIVE", StringComparison.OrdinalIgnoreCase))
+            return $"{die.DieCode} - Active & Qualified for production.";
+        return $"{die.DieCode} - Status: {die.StatusName ?? "In Trial / Correction"}.";
+    }
+
+    private string GetBOMReadinessText()
+    {
+        if (!model.RequiredBOMId.HasValue || model.RequiredBOMId.Value <= 0)
+            return "No BOM linked. Methods/Costing recipe required.";
+        var bom = bomList.FirstOrDefault(b => b.Id == model.RequiredBOMId.Value);
+        if (bom == null) return "Selected BOM not found.";
+        if (model.ConfirmedProfileId.HasValue && bom.ProfileId != model.ConfirmedProfileId.Value)
+            return $"{bom.BOMCode} - Does not match confirmed profile.";
+        if (string.Equals(bom.StatusCode, "APPROVED", StringComparison.OrdinalIgnoreCase) || 
+            string.Equals(bom.StatusCode, "BOM_APPROVED", StringComparison.OrdinalIgnoreCase))
+            return $"{bom.BOMCode} v{bom.VersionNo} - Approved recipe.";
+        return $"{bom.BOMCode} v{bom.VersionNo} - Status: {bom.StatusName ?? "Draft"}.";
+    }
+
+    private void FilterBOMsForProfile(int? profileId)
+    {
+        var query = bomList.AsEnumerable();
+        if (profileId.HasValue && profileId.Value > 0)
+        {
+            var profileMatches = bomList.Where(b => b.ProfileId == profileId.Value).ToList();
+            if (profileMatches.Any())
+            {
+                query = profileMatches;
+            }
+        }
+
+        bomOptions = query
+            .Select(b => new SelectOption<int?>(b.Id, b.BOMCode, $"v{b.VersionNo} - {b.BOMName} ({(string.Equals(b.StatusCode, "APPROVED", StringComparison.OrdinalIgnoreCase) || string.Equals(b.StatusCode, "BOM_APPROVED", StringComparison.OrdinalIgnoreCase) ? "Approved" : "Draft")})"))
+            .ToList();
+    }
+
+    private void Back() => Navigation.NavigateTo("/technicalreview");
+}

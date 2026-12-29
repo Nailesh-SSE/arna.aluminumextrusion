@@ -1,0 +1,465 @@
+@typeparam TValue
+@namespace Arna.Aluminium.Extrusion.Web.Components.Common
+@using System.Linq.Expressions
+@using Microsoft.AspNetCore.Components.Forms
+@inject IJSRuntime JS
+@implements IDisposable
+
+<div class="searchable-select-wrapper @(Disabled ? "disabled" : "") @Class" style="@Style" @ref="wrapperRef">
+    <!-- Trigger Box -->
+    <div class="searchable-select-trigger @(isOpen ? "open" : "") @(HasError ? "border-danger" : "")"
+         @onclick="ToggleDropdown"
+         tabindex="@(Disabled ? -1 : 0)"
+         @onkeydown="HandleTriggerKeyDown"
+         @ref="triggerRef">
+
+        <div class="searchable-select-content">
+            @if (SelectedOption != null)
+            {
+                @if (!string.IsNullOrEmpty(SelectedOption.Icon))
+                {
+                    <i class="@SelectedOption.Icon text-primary me-1"></i>
+                }
+                <span class="searchable-select-text" title="@(string.IsNullOrEmpty(SelectedOption.SubText) ? SelectedOption.Text : $"{SelectedOption.Text} - {SelectedOption.SubText}")">@SelectedOption.Text</span>
+                @if (ShowSubtextInTrigger && !string.IsNullOrEmpty(SelectedOption.SubText))
+                {
+                    <span class="searchable-select-subtext ms-1 text-muted">@SelectedOption.SubText</span>
+                }
+            }
+            else
+            {
+                <span class="searchable-select-placeholder">@(!string.IsNullOrEmpty(Placeholder) ? Placeholder : "-- Select --")</span>
+            }
+        </div>
+
+        <div class="searchable-select-actions">
+            @if (AllowClear && SelectedOption != null && !Disabled)
+            {
+                <button type="button" class="searchable-select-clear"
+                        @onmousedown="ClearSelection"
+                        @onmousedown:preventDefault="true"
+                        @onmousedown:stopPropagation="true"
+                        @onclick:stopPropagation="true"
+                        title="Clear selection">
+                    <i class="bi bi-x"></i>
+                </button>
+            }
+            <i class="bi bi-chevron-down searchable-select-chevron @(isOpen ? "rotate" : "")"></i>
+        </div>
+    </div>
+
+    <!-- Popover Dropdown Menu - fixed position to escape overflow clipping -->
+    @if (isOpen)
+    {
+        <div class="searchable-select-dropdown searchable-select-dropdown-fixed"
+             @ref="dropdownRef">
+            <!-- Search Box -->
+            <div class="searchable-select-search-box">
+                <div class="searchable-search-input-wrapper">
+                    <i class="bi bi-search searchable-search-icon"></i>
+                    <input type="text"
+                           class="searchable-search-input"
+                           placeholder="Type to filter..."
+                           @bind="searchTerm"
+                           @bind:event="oninput"
+                           @onkeydown="HandleSearchKeyDown"
+                           @ref="searchInputRef" />
+                    @if (!string.IsNullOrWhiteSpace(searchTerm))
+                    {
+                        <button type="button" class="searchable-search-clear"
+                                @onmousedown="() => searchTerm = string.Empty"
+                                @onmousedown:preventDefault="true"
+                                @onmousedown:stopPropagation="true"
+                                title="Clear filter">
+                            <i class="bi bi-x"></i>
+                        </button>
+                    }
+                </div>
+                <button type="button" class="searchable-dropdown-close"
+                        @onmousedown="CloseDropdown"
+                        @onmousedown:preventDefault="true"
+                        @onmousedown:stopPropagation="true"
+                        title="Close dropdown">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
+
+            <!-- Options List -->
+            <div class="searchable-select-options-list">
+                @if (!FilteredOptions.Any())
+                {
+                    <div class="searchable-select-empty">
+                        <i class="bi bi-search mb-1"></i>
+                        <span>No matching options</span>
+                    </div>
+                }
+                else
+                {
+                    @if (HasGroups)
+                    {
+                        @foreach (var group in GroupedOptions)
+                        {
+                            @if (!string.IsNullOrEmpty(group.Key))
+                            {
+                                <div class="searchable-select-group-header">
+                                    @group.Key
+                                </div>
+                            }
+                            @foreach (var opt in group)
+                            {
+                                <div class="searchable-select-option @(IsSelected(opt) ? "selected" : "") @(opt.Disabled ? "disabled" : "")"
+                                     @onmousedown="() => SelectOptionAsync(opt)"
+                                     @onmousedown:preventDefault="true"
+                                     @onmousedown:stopPropagation="true">
+                                    <div class="d-flex align-items-center gap-2 flex-grow-1 min-w-0">
+                                        @if (!string.IsNullOrEmpty(opt.Icon))
+                                        {
+                                            <i class="@opt.Icon text-primary" style="font-size: 14px; width: 18px; text-align: center;"></i>
+                                        }
+                                        <div class="d-flex flex-column min-w-0">
+                                            <span class="text-truncate">@opt.Text</span>
+                                            @if (!string.IsNullOrEmpty(opt.SubText))
+                                            {
+                                                <small class="text-muted text-truncate" style="font-size: 11px;">@opt.SubText</small>
+                                            }
+                                        </div>
+                                    </div>
+                                    @if (IsSelected(opt))
+                                    {
+                                        <i class="bi bi-check2 text-primary fw-bold ms-auto"></i>
+                                    }
+                                </div>
+                            }
+                        }
+                    }
+                    else
+                    {
+                        @foreach (var opt in FilteredOptions)
+                        {
+                            <div class="searchable-select-option @(IsSelected(opt) ? "selected" : "") @(opt.Disabled ? "disabled" : "")"
+                                 @onmousedown="() => SelectOptionAsync(opt)"
+                                 @onmousedown:preventDefault="true"
+                                 @onmousedown:stopPropagation="true">
+                                <div class="d-flex align-items-center gap-2 flex-grow-1 min-w-0">
+                                    @if (!string.IsNullOrEmpty(opt.Icon))
+                                    {
+                                        <i class="@opt.Icon text-primary" style="font-size: 14px; width: 18px; text-align: center;"></i>
+                                    }
+                                    <div class="d-flex flex-column min-w-0">
+                                        <span class="text-truncate">@opt.Text</span>
+                                        @if (!string.IsNullOrEmpty(opt.SubText))
+                                        {
+                                            <small class="text-muted text-truncate" style="font-size: 11px;">@opt.SubText</small>
+                                        }
+                                    </div>
+                                </div>
+                                @if (IsSelected(opt))
+                                {
+                                    <i class="bi bi-check2 text-primary fw-bold ms-auto"></i>
+                                }
+                            </div>
+                        }
+                    }
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public TValue? Value { get; set; }
+    [Parameter] public EventCallback<TValue> ValueChanged { get; set; }
+    [Parameter] public EventCallback<TValue> OnChange { get; set; }
+    [Parameter] public IEnumerable<SelectOption<TValue>>? Options { get; set; }
+    [Parameter] public string? Placeholder { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public bool AllowClear { get; set; } = false;
+    [Parameter] public bool ShowSubtextInTrigger { get; set; } = false;
+    [Parameter] public bool HasError { get; set; }
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public string? Style { get; set; }
+
+    [CascadingParameter] public EditContext? EditContext { get; set; }
+    [Parameter] public Expression<Func<TValue>>? ValueExpression { get; set; }
+    [Parameter] public Expression<Func<TValue>>? For { get; set; }
+
+    private FieldIdentifier _fieldIdentifier;
+    private bool _isSubscribedToValidation = false;
+    private EditContext? _previousEditContext;
+    private DotNetObjectReference<SearchableSelect<TValue>>? _dotNetHelper;
+    private DateTime _lastClosedTime = DateTime.MinValue;
+
+    private Expression<Func<TValue>>? EffectiveFieldExpression => For ?? ValueExpression;
+
+    protected override void OnInitialized()
+    {
+        _dotNetHelper = DotNetObjectReference.Create(this);
+    }
+
+    protected override void OnParametersSet()
+    {
+        var expr = EffectiveFieldExpression;
+        if (EditContext != null && expr != null)
+        {
+            var newIdentifier = FieldIdentifier.Create(expr);
+            if (!newIdentifier.Equals(_fieldIdentifier) || EditContext != _previousEditContext)
+            {
+                UnsubscribeFromValidation();
+                _fieldIdentifier = newIdentifier;
+                _previousEditContext = EditContext;
+                EditContext.OnValidationStateChanged += OnValidationStateChanged;
+                _isSubscribedToValidation = true;
+                UpdateErrorStatus();
+            }
+        }
+        else if (EditContext == null || expr == null)
+        {
+            UnsubscribeFromValidation();
+            _fieldIdentifier = default;
+            _previousEditContext = null;
+        }
+    }
+
+    private void UnsubscribeFromValidation()
+    {
+        if (_isSubscribedToValidation && _previousEditContext != null)
+        {
+            _previousEditContext.OnValidationStateChanged -= OnValidationStateChanged;
+            _isSubscribedToValidation = false;
+        }
+    }
+
+    private void OnValidationStateChanged(object? sender, ValidationStateChangedEventArgs e)
+    {
+        UpdateErrorStatus();
+        StateHasChanged();
+    }
+
+    private void UpdateErrorStatus()
+    {
+        if (EditContext != null && _fieldIdentifier.Model != null)
+        {
+            HasError = EditContext.GetValidationMessages(_fieldIdentifier).Any();
+        }
+    }
+
+    public void Dispose()
+    {
+        UnsubscribeFromValidation();
+        try
+        {
+            _ = JS.InvokeVoidAsync("dropdownPortal.cleanup", triggerRef);
+        }
+        catch { }
+
+        _dotNetHelper?.Dispose();
+        _dotNetHelper = null;
+    }
+
+    [JSInvokable]
+    public void CloseFromOutside()
+    {
+        if (isOpen)
+        {
+            CloseDropdown();
+            StateHasChanged();
+        }
+    }
+
+    private bool isOpen = false;
+    private string searchTerm = string.Empty;
+    private ElementReference searchInputRef;
+    private ElementReference triggerRef;
+    private ElementReference dropdownRef;
+    private ElementReference wrapperRef;
+    private bool shouldFocusSearch = false;
+
+    private List<SelectOption<TValue>> NormalizedOptions => Options?.ToList() ?? new();
+
+    private SelectOption<TValue>? SelectedOption =>
+        NormalizedOptions.FirstOrDefault(o => IsSelected(o));
+
+    private bool HasGroups =>
+        NormalizedOptions.Any(o => !string.IsNullOrEmpty(o.Group));
+
+    private IEnumerable<IGrouping<string, SelectOption<TValue>>> GroupedOptions =>
+        FilteredOptions.GroupBy(o => o.Group ?? string.Empty);
+
+    private List<SelectOption<TValue>> FilteredOptions
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(searchTerm))
+            {
+                return NormalizedOptions;
+            }
+
+            var query = searchTerm.Trim();
+            return NormalizedOptions
+                .Where(o => (o.Text != null && o.Text.Contains(query, StringComparison.OrdinalIgnoreCase)) ||
+                            (o.SubText != null && o.SubText.Contains(query, StringComparison.OrdinalIgnoreCase)) ||
+                            (o.Group != null && o.Group.Contains(query, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+        }
+    }
+
+    private bool IsSelected(SelectOption<TValue> opt)
+    {
+        if (Value == null) return false;
+        if (opt == null || opt.Value == null) return false;
+
+        if (Value is int intVal && intVal <= 0) return false;
+        if (Value is long longVal && longVal <= 0) return false;
+        if (Value is Guid guidVal && guidVal == Guid.Empty) return false;
+
+        return EqualityComparer<TValue>.Default.Equals(Value, opt.Value);
+    }
+
+    private void ToggleDropdown()
+    {
+        if (Disabled) return;
+        // Ignore click if dropdown just closed in the last 200ms (prevents re-opening race on mouseup)
+        if ((DateTime.UtcNow - _lastClosedTime).TotalMilliseconds < 200) return;
+
+        isOpen = !isOpen;
+        if (isOpen)
+        {
+            searchTerm = string.Empty;
+            shouldFocusSearch = true;
+        }
+        else
+        {
+            CloseDropdown();
+        }
+    }
+
+    private void CloseDropdown()
+    {
+        if (isOpen)
+        {
+            isOpen = false;
+            searchTerm = string.Empty;
+            _lastClosedTime = DateTime.UtcNow;
+            try
+            {
+                _ = JS.InvokeVoidAsync("dropdownPortal.cleanup", triggerRef);
+            }
+            catch { }
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (isOpen)
+        {
+            try
+            {
+                await JS.InvokeVoidAsync("dropdownPortal.position", triggerRef, dropdownRef, _dotNetHelper);
+            }
+            catch { }
+        }
+
+        if (shouldFocusSearch && isOpen)
+        {
+            shouldFocusSearch = false;
+            try
+            {
+                await searchInputRef.FocusAsync();
+            }
+            catch { }
+        }
+    }
+
+    private async Task SelectOptionAsync(SelectOption<TValue> opt)
+    {
+        if (opt == null || opt.Disabled) return;
+
+        Value = opt.Value;
+        CloseDropdown();
+
+        if (ValueChanged.HasDelegate)
+        {
+            await ValueChanged.InvokeAsync(opt.Value);
+        }
+        if (OnChange.HasDelegate)
+        {
+            await OnChange.InvokeAsync(opt.Value);
+        }
+
+        if (EditContext != null)
+        {
+            if (_fieldIdentifier.Model != null)
+            {
+                EditContext.NotifyFieldChanged(_fieldIdentifier);
+            }
+            else
+            {
+                EditContext.NotifyValidationStateChanged();
+            }
+        }
+        StateHasChanged();
+    }
+
+    private async Task ClearSelection()
+    {
+        TValue cleared = default(TValue)!;
+        Value = cleared;
+        CloseDropdown();
+
+        if (ValueChanged.HasDelegate)
+        {
+            await ValueChanged.InvokeAsync(cleared);
+        }
+        if (OnChange.HasDelegate)
+        {
+            await OnChange.InvokeAsync(cleared);
+        }
+
+        if (EditContext != null)
+        {
+            if (_fieldIdentifier.Model != null)
+            {
+                EditContext.NotifyFieldChanged(_fieldIdentifier);
+            }
+            else
+            {
+                EditContext.NotifyValidationStateChanged();
+            }
+        }
+        StateHasChanged();
+    }
+
+    private void HandleTriggerKeyDown(KeyboardEventArgs e)
+    {
+        if (Disabled) return;
+        if (e.Key is "Enter" or " " or "ArrowDown")
+        {
+            if (!isOpen)
+            {
+                isOpen = true;
+                searchTerm = string.Empty;
+                shouldFocusSearch = true;
+            }
+        }
+        else if (e.Key is "Escape")
+        {
+            CloseDropdown();
+        }
+    }
+
+    private async Task HandleSearchKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key is "Escape")
+        {
+            CloseDropdown();
+        }
+        else if (e.Key is "Enter" && FilteredOptions.Any())
+        {
+            var firstAvailable = FilteredOptions.FirstOrDefault(o => !o.Disabled);
+            if (firstAvailable != null)
+            {
+                await SelectOptionAsync(firstAvailable);
+            }
+        }
+    }
+}

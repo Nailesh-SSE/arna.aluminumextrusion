@@ -1,0 +1,681 @@
+@page "/materialreservation"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IMaterialReservationService ReservationService
+@inject IMaterialRequestService MaterialRequestService
+@inject IRawMaterialLotService LotService
+@inject IWarehouseService WarehouseService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.Components.Common
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Material Reservations - Arna Aluminium ERP</PageTitle>
+
+@if (IsCheckingAuth)
+{
+    <div class="d-flex justify-content-center align-items-center" style="min-height: 50vh;">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading...</span>
+        </div>
+    </div>
+}
+else if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Material Reservations" Description="Allocate and block raw aluminium billets and lots against production indents." IconClass="bi bi-bookmark-check">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadData" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+        @if (CanCreatePage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+        {
+            <button type="button" class="btn-modern-primary" @onclick="() => OpenNewReservationModal()">
+                <i class="bi bi-plus-lg"></i> Reserve Material
+            </button>
+        }
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <div class="d-flex align-items-center justify-content-between mb-3">
+        <div class="erp-filter-tabs-wrapper d-flex gap-2 flex-wrap">
+            <button type="button" class="erp-filter-tab @(selectedFilter == "PENDING" ? "active" : "")" @onclick="@(() => SetFilter("PENDING"))" style="@(selectedFilter == "PENDING" ? "background-color: #fee2e2; color: #991b1b; border-color: #fca5a5;" : "")">
+                <i class="bi bi-clock-history me-1"></i>
+                <span>Pending Allocation</span>
+                <span class="erp-filter-badge @(pendingAllocations.Any() ? "bg-danger text-white fw-bold" : "bg-light text-muted")">
+                    @pendingAllocations.Count
+                </span>
+            </button>
+            <button type="button" class="erp-filter-tab @(selectedFilter == "RESERVED" ? "active" : "")" @onclick="@(() => SetFilter("RESERVED"))" style="@(selectedFilter == "RESERVED" ? "background-color: #fef3c7; color: #92400e; border-color: #fde68a;" : "")">
+                <i class="bi bi-bookmark-fill text-warning me-1"></i>
+                <span>Active / Reserved</span>
+                <span class="erp-filter-badge @(reservationList.Any(r => r.StatusCode == "RESERVED") ? "bg-warning text-dark fw-bold" : "bg-light text-muted")">
+                    @reservationList.Count(r => r.StatusCode == "RESERVED")
+                </span>
+            </button>
+            <button type="button" class="erp-filter-tab @(selectedFilter == "ALL" ? "active" : "")" @onclick="@(() => SetFilter("ALL"))">
+                <span>All Reservations</span>
+                <span class="erp-filter-badge">@reservationList.Count</span>
+            </button>
+            <button type="button" class="erp-filter-tab @(selectedFilter == "FULFILLED" ? "active" : "")" @onclick="@(() => SetFilter("FULFILLED"))">
+                <span>Fulfilled / Issued</span>
+                <span class="erp-filter-badge bg-success text-white">@reservationList.Count(r => r.StatusCode == "FULFILLED")</span>
+            </button>
+            <button type="button" class="erp-filter-tab @(selectedFilter == "CANCELLED" ? "active" : "")" @onclick="@(() => SetFilter("CANCELLED"))">
+                <span>Released / Cancelled</span>
+                <span class="erp-filter-badge">@reservationList.Count(r => r.StatusCode == "CANCELLED")</span>
+            </button>
+        </div>
+    </div>
+
+    @if (selectedFilter == "PENDING")
+    {
+        @if (!pendingAllocations.Any())
+        {
+            <div class="alert alert-light border text-center py-5 shadow-xs">
+                <i class="bi bi-check2-circle text-success fs-1 d-block mb-2"></i>
+                <h6 class="fw-bold text-dark">No Pending Material Allocations</h6>
+                <p class="text-muted small mb-0">All released production order material requirements have been reserved.</p>
+            </div>
+        }
+        else
+        {
+            <DataGrid TItem="PendingMaterialAllocationDto"
+                      Items="@pendingAllocations"
+                      IsLoading="@isLoading"
+                      SearchPlaceholder="Search by indent #, PO, item, alloy..."
+                      SearchPredicate="@((p, term) =>
+                          (!string.IsNullOrEmpty(p.RequestNo) && p.RequestNo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                          (!string.IsNullOrEmpty(p.ProductionOrderNo) && p.ProductionOrderNo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                          (!string.IsNullOrEmpty(p.ItemName) && p.ItemName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                          (!string.IsNullOrEmpty(p.ItemCode) && p.ItemCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                          (!string.IsNullOrEmpty(p.AlloyCode) && p.AlloyCode.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+                      DefaultPageSize="10"
+                      ColSpan="8">
+                <HeaderContent>
+                    <th class="text-center" style="width: 50px;">NO</th>
+                    <DataGridColumnHeader Title="INDENT / PO" PropertyName="RequestNo" Style="width: 160px;" />
+                    <DataGridColumnHeader Title="ITEM / BILLET" PropertyName="ItemName" Style="width: 220px;" />
+                    <th class="text-end" style="width: 120px;">REQUIRED</th>
+                    <th class="text-end" style="width: 140px;">REMAINING NEEDED</th>
+                    <th class="text-end" style="width: 130px;">WH STOCK</th>
+                    <th class="text-center" style="width: 150px;">STOCK STATUS</th>
+                    <th class="text-center" style="width: 110px;">ACTIONS</th>
+                </HeaderContent>
+                <RowTemplate Context="row">
+                    <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+                    <td>
+                        <code class="code-badge">@row.Item.RequestNo</code>
+                        @if (!string.IsNullOrWhiteSpace(row.Item.ProductionOrderNo))
+                        {
+                            <div class="text-muted small" style="font-size: 11px;">PO: @row.Item.ProductionOrderNo</div>
+                        }
+                    </td>
+                    <td>
+                        <div class="fw-semibold text-dark text-truncate" title="@row.Item.ItemName">@row.Item.ItemName</div>
+                        <div class="text-muted small font-monospace" style="font-size: 11px;">
+                            @row.Item.ItemCode
+                            @if (!string.IsNullOrWhiteSpace(row.Item.AlloyCode))
+                            {
+                                <span> | Alloy: @row.Item.AlloyCode</span>
+                            }
+                        </div>
+                    </td>
+                    <td class="text-end">
+                        <div class="fw-semibold text-dark">@row.Item.RequestedQuantity.ToString("N2") @row.Item.UomCode</div>
+                        @if (row.Item.AlreadyReservedQuantity > 0)
+                        {
+                            <div class="text-muted small" style="font-size: 11px;">Reserved: @row.Item.AlreadyReservedQuantity.ToString("N2")</div>
+                        }
+                    </td>
+                    <td class="text-end">
+                        <div class="fw-bold text-primary">@row.Item.RemainingQuantity.ToString("N2") @row.Item.UomCode</div>
+                    </td>
+                    <td class="text-end">
+                        <div class="fw-semibold @(row.Item.HasSufficientStock ? "text-success" : "text-danger")">
+                            @row.Item.AvailableStockQuantity.ToString("N2") kg
+                        </div>
+                    </td>
+                    <td class="text-center">
+                        @if (row.Item.HasSufficientStock)
+                        {
+                            <span class="badge bg-success-subtle text-success border border-success-subtle">
+                                <i class="bi bi-check-circle-fill me-1"></i>Stock Available
+                            </span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle" title="Shortage of @row.Item.ShortageQuantity.ToString("N2") kg">
+                                <i class="bi bi-exclamation-triangle-fill me-1"></i>Shortage: @row.Item.ShortageQuantity.ToString("N1")
+                            </span>
+                        }
+                    </td>
+                    <td class="text-center">
+                        <div class="action-buttons-group justify-content-center">
+                            @if (CanCreatePage || CanReleasePage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+                            {
+                                @if (row.Item.HasSufficientStock)
+                                {
+                                    <button type="button" class="action-btn action-btn-approve" @onclick="() => HandleAutoAllocate(row.Item)" disabled="@isActionInProgress" title="Auto-Allocate & Reserve Stock (@row.Item.RemainingQuantity.ToString("N1") @row.Item.UomCode)">
+                                        <i class="bi bi-check-circle"></i>
+                                    </button>
+                                }
+                                else
+                                {
+                                    <button type="button" class="action-btn" style="opacity: 0.35; cursor: not-allowed; background: #f3f4f6; color: #9ca3af; border: 1px solid #e5e7eb;" disabled title="Cannot auto-allocate: Shortage of @row.Item.ShortageQuantity.ToString("N1") @row.Item.UomCode">
+                                        <i class="bi bi-check-circle"></i>
+                                    </button>
+                                }
+                                <button type="button" class="action-btn action-btn-edit" @onclick="() => OpenAdjustModal(row.Item)" disabled="@isActionInProgress" title="@(row.Item.HasSufficientStock ? "Manually Select Warehouse / Lots" : "Adjust & Allocate Available Lots (Shortage: " + row.Item.ShortageQuantity.ToString("N1") + " " + row.Item.UomCode + ")")">
+                                    <i class="bi bi-sliders"></i>
+                                </button>
+                            }
+                        </div>
+                    </td>
+                </RowTemplate>
+            </DataGrid>
+        }
+    }
+    else
+    {
+        @if (!FilteredReservations.Any())
+        {
+            <div class="alert alert-light border text-center py-5 shadow-xs">
+                <i class="bi bi-bookmark-x text-muted fs-1 d-block mb-2"></i>
+                <h6 class="fw-bold text-dark">No Material Reservations Found</h6>
+                <p class="text-muted small mb-0">Use the "Reserve Material" button above or allocate from "Pending Allocation" tab.</p>
+            </div>
+        }
+        else
+        {
+            <DataGrid TItem="MaterialReservationDto"
+                      Items="@FilteredReservations"
+                      IsLoading="@isLoading"
+                      SearchPlaceholder="Search by indent #, PO, item, lot #, heat #, warehouse..."
+                      SearchPredicate="@((r, term) =>
+                          (!string.IsNullOrEmpty(r.RequestNo) && r.RequestNo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                          (!string.IsNullOrEmpty(r.ProductionOrderNo) && r.ProductionOrderNo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                          (!string.IsNullOrEmpty(r.ItemName) && r.ItemName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                          (!string.IsNullOrEmpty(r.ItemCode) && r.ItemCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                          (!string.IsNullOrEmpty(r.LotNumber) && r.LotNumber.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                          (!string.IsNullOrEmpty(r.HeatNumber) && r.HeatNumber.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                          (!string.IsNullOrEmpty(r.WarehouseName) && r.WarehouseName.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+                      DefaultPageSize="10"
+                      ColSpan="9">
+                <HeaderContent>
+                    <th class="text-center" style="width: 50px;">NO</th>
+                    <DataGridColumnHeader Title="INDENT / REQUEST" PropertyName="RequestNo" Style="width: 160px;" />
+                    <DataGridColumnHeader Title="ITEM / BILLET" PropertyName="ItemName" Style="width: 220px;" />
+                    <DataGridColumnHeader Title="HEAT / LOT NUMBER" PropertyName="LotNumber" Style="width: 180px;" />
+                    <DataGridColumnHeader Title="WAREHOUSE" PropertyName="WarehouseName" Style="width: 160px;" />
+                    <th class="text-end" style="width: 140px;">RESERVED QTY</th>
+                    <DataGridColumnHeader Title="STATUS" PropertyName="StatusName" Class="text-center" Style="width: 130px;" />
+                    <DataGridColumnHeader Title="DATE" PropertyName="CreatedOn" Class="text-center" Style="width: 120px;" />
+                    <th class="text-center" style="width: 80px;">ACTIONS</th>
+                </HeaderContent>
+                <RowTemplate Context="row">
+                    <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+                    <td>
+                        <code class="code-badge">@row.Item.RequestNo</code>
+                        @if (!string.IsNullOrWhiteSpace(row.Item.ProductionOrderNo))
+                        {
+                            <div class="text-muted small" style="font-size: 11px;">PO: @row.Item.ProductionOrderNo</div>
+                        }
+                    </td>
+                    <td>
+                        <div class="fw-semibold text-dark text-truncate" title="@row.Item.ItemName">@row.Item.ItemName</div>
+                        <div class="text-muted small font-monospace" style="font-size: 11px;">@row.Item.ItemCode</div>
+                    </td>
+                    <td>
+                        @if (!string.IsNullOrWhiteSpace(row.Item.LotNumber))
+                        {
+                            <span class="badge bg-light text-dark border">@row.Item.LotNumber</span>
+                            @if (!string.IsNullOrWhiteSpace(row.Item.HeatNumber))
+                            {
+                                <div class="text-muted small" style="font-size: 11px;">Heat: @row.Item.HeatNumber</div>
+                            }
+                        }
+                        else
+                        {
+                            <span class="text-muted small">Generic Stock</span>
+                        }
+                    </td>
+                    <td><span class="cell-name-regular">@row.Item.WarehouseName</span></td>
+                    <td class="text-end">
+                        <div class="fw-bold text-dark">@row.Item.ReservedQuantity.ToString("N2")</div>
+                        @if (row.Item.ReservedWeightKg.HasValue && row.Item.ReservedWeightKg.Value > 0)
+                        {
+                            <div class="text-muted small" style="font-size: 11px;">@row.Item.ReservedWeightKg.Value.ToString("N2") kg</div>
+                        }
+                    </td>
+                    <td class="text-center">
+                        <span class="badge @GetStatusBadgeClass(row.Item.StatusCode)">
+                            @row.Item.StatusName
+                        </span>
+                    </td>
+                    <td class="text-center"><span>@row.Item.CreatedOn.ToString("dd-MMM-yyyy")</span></td>
+                    <td class="text-center">
+                        <div class="action-buttons-group justify-content-center">
+                            @if (row.Item.StatusCode == "RESERVED" && (CanApproveRejectPage || CanEditPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin))
+                            {
+                                <button type="button" class="action-btn action-btn-reject" @onclick="() => ConfirmCancelReservation(row.Item)" disabled="@isActionInProgress" title="Release / Cancel Reservation">
+                                    <i class="bi bi-x-circle"></i>
+                                </button>
+                            }
+                            else
+                            {
+                                <span class="text-muted small">—</span>
+                            }
+                        </div>
+                    </td>
+                </RowTemplate>
+            </DataGrid>
+        }
+    }
+}
+
+@* Quick Modal for Creating / Adjusting a Reservation *@
+@if (showReservationModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5); z-index: 1050;">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content shadow-lg border-0">
+                <div class="modal-header border-bottom py-3">
+                    <div class="d-flex align-items-center gap-2">
+                        <i class="bi bi-sliders text-primary fs-5"></i>
+                        <h5 class="modal-title fw-bold">Allocate & Reserve Material for Indent</h5>
+                    </div>
+                    <button type="button" class="btn-close" @onclick="CloseReservationModal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    @if (!string.IsNullOrWhiteSpace(modalErrorMessage))
+                    {
+                        <div class="alert alert-danger py-2 px-3 small mb-3">
+                            <i class="bi bi-exclamation-triangle-fill me-1"></i>@modalErrorMessage
+                        </div>
+                    }
+
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <label class="form-label fw-medium">Material Request Line Item <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int"
+                                              Value="@selectedReqItemId"
+                                              ValueChanged="OnReqItemChanged"
+                                              Options="@reqItemOptions"
+                                              Placeholder="-- Select Pending Indent Line --" />
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label fw-medium">Source Warehouse <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int"
+                                              @bind-Value="selectedWarehouseId"
+                                              Options="@warehouseOptions"
+                                              Placeholder="-- Select Warehouse --" />
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label fw-medium">Available Heat / Lot</label>
+                            <SearchableSelect TValue="int?"
+                                              @bind-Value="selectedLotId"
+                                              Options="@availableLotOptions"
+                                              Placeholder="-- Select Available Lot --"
+                                              AllowClear="true" />
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label fw-medium">Quantity to Reserve <span class="text-danger">*</span></label>
+                            <input type="number" step="0.01" min="0.01" class="form-control" @bind="reserveQty" />
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label fw-medium">Weight to Reserve (kg)</label>
+                            <input type="number" step="0.01" min="0" class="form-control" @bind="reserveWeightKg" placeholder="kg" />
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-top py-2 px-4">
+                    <button type="button" class="btn btn-light" @onclick="CloseReservationModal" disabled="@isSavingModal">Cancel</button>
+                    <button type="button" class="btn btn-primary" @onclick="SubmitReservation" disabled="@isSavingModal">
+                        @if (isSavingModal)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                        }
+                        Confirm Reservation
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    protected override string PagePermissionKey => "/materialreservation";
+
+    private List<MaterialReservationDto> reservationList = new();
+    private List<PendingMaterialAllocationDto> pendingAllocations = new();
+    private string selectedFilter = "PENDING";
+    private bool isLoading = true;
+    private bool isActionInProgress = false;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback;
+
+    // Modal state
+    private bool showReservationModal;
+    private bool isSavingModal;
+    private string? modalErrorMessage;
+    private int selectedReqItemId;
+    private int selectedWarehouseId;
+    private int? selectedLotId;
+    private decimal reserveQty = 1;
+    private decimal? reserveWeightKg;
+
+    private List<SelectOption<int>> reqItemOptions = new();
+    private List<SelectOption<int>> warehouseOptions = new();
+    private List<SelectOption<int?>> availableLotOptions = new();
+    private List<RawMaterialLotDto> allLots = new();
+    private List<MaterialRequestItemDto> pendingReqItems = new();
+
+    private List<MaterialReservationDto> FilteredReservations
+    {
+        get
+        {
+            if (selectedFilter == "RESERVED")
+                return reservationList.Where(r => r.StatusCode == "RESERVED").ToList();
+            if (selectedFilter == "FULFILLED")
+                return reservationList.Where(r => r.StatusCode == "FULFILLED").ToList();
+            if (selectedFilter == "CANCELLED")
+                return reservationList.Where(r => r.StatusCode == "CANCELLED").ToList();
+            return reservationList;
+        }
+    }
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        if (HasAccess)
+        {
+            await LoadData();
+        }
+        else
+        {
+            isLoading = false;
+        }
+    }
+
+    private void SetFilter(string filter) => selectedFilter = filter;
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        feedbackMessage = null;
+        try
+        {
+            var resTask = ReservationService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0);
+            var pendTask = ReservationService.GetPendingAllocationsAsync(CurrentBranchId, CurrentPlantId ?? 0);
+
+            await Task.WhenAll(resTask, pendTask);
+
+            reservationList = await resTask;
+            pendingAllocations = await pendTask;
+
+            if (!pendingAllocations.Any() && selectedFilter == "PENDING")
+            {
+                selectedFilter = reservationList.Any(r => r.StatusCode == "RESERVED") ? "RESERVED" : "ALL";
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error loading material reservations: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task HandleAutoAllocate(PendingMaterialAllocationDto item)
+    {
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", $"Approve and reserve {item.RemainingQuantity:N2} {item.UomCode} of '{item.ItemName}' from available stock for Indent #{item.RequestNo}?");
+        if (!confirmed) return;
+
+        isActionInProgress = true;
+        feedbackMessage = null;
+        try
+        {
+            var result = await ReservationService.AutoAllocateAsync(item.MaterialRequestItemId, CurrentBranchId, CurrentPlantId ?? 0);
+            if (result.IsSuccess)
+            {
+                feedbackMessage = result.Message ?? "Stock successfully reserved!";
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+            else
+            {
+                feedbackMessage = result.Message ?? "Failed to auto-allocate stock.";
+                isSuccessFeedback = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error auto-allocating stock: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+        finally
+        {
+            isActionInProgress = false;
+        }
+    }
+
+    private async Task OpenAdjustModal(PendingMaterialAllocationDto item)
+    {
+        await OpenNewReservationModal(item.MaterialRequestItemId, item.RemainingQuantity);
+    }
+
+    private async Task OpenNewReservationModal(int preselectedItemId = 0, decimal? preferredQty = null)
+    {
+        modalErrorMessage = null;
+        isSavingModal = false;
+        try
+        {
+            var reqs = await MaterialRequestService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0);
+            var activeReqs = reqs?.Where(r => r.IsActive && (r.StatusCode == "SUBMITTED" || r.StatusCode == "APPROVED")).ToList() ?? new();
+
+            var reservedByItem = reservationList.Where(res => res.StatusCode == "RESERVED" && res.IsActive)
+                                                .GroupBy(res => res.MaterialRequestItemId)
+                                                .ToDictionary(g => g.Key, g => g.Sum(x => x.ReservedQuantity));
+
+            pendingReqItems = new List<MaterialRequestItemDto>();
+            reqItemOptions = new List<SelectOption<int>>();
+
+            foreach (var r in activeReqs)
+            {
+                foreach (var i in (r.Items ?? new List<MaterialRequestItemDto>()).Where(item => item.IsActive))
+                {
+                    decimal alreadyReserved = reservedByItem.TryGetValue(i.Id, out var rQty) ? rQty : 0m;
+                    decimal totalReq = i.RequestedQuantity ?? i.RequestedWeight ?? 0m;
+                    decimal unreserved = Math.Max(0m, totalReq - alreadyReserved);
+
+                    if (unreserved <= 0 && i.Id != preselectedItemId)
+                        continue;
+
+                    pendingReqItems.Add(i);
+
+                    var poLabel = !string.IsNullOrWhiteSpace(r.ProductionOrderNo) ? $" (PO: {r.ProductionOrderNo})" : "";
+                    var partialTag = alreadyReserved > 0 
+                        ? $" — [Reserved: {alreadyReserved:N1} | Remaining: {unreserved:N1}]"
+                        : "";
+
+                    reqItemOptions.Add(new SelectOption<int>(
+                        i.Id,
+                        $"{r.RequestNo}{poLabel} - {i.ItemName} ({unreserved:N1} {i.UomCode} needed){partialTag}"
+                    ));
+                }
+            }
+
+            var warehouses = await WarehouseService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0);
+            warehouseOptions = warehouses.Where(w => w.IsActive).Select(w => new SelectOption<int>(w.Id, $"{w.WarehouseCode} - {w.WarehouseName}")).ToList();
+            selectedWarehouseId = warehouseOptions.FirstOrDefault()?.Value ?? 0;
+
+            allLots = await LotService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0);
+
+            if (preselectedItemId > 0 && reqItemOptions.Any(o => o.Value == preselectedItemId))
+            {
+                selectedReqItemId = preselectedItemId;
+                OnReqItemChanged(selectedReqItemId);
+                if (preferredQty.HasValue && preferredQty.Value > 0)
+                {
+                    reserveQty = preferredQty.Value;
+                    reserveWeightKg = preferredQty.Value;
+                }
+            }
+            else if (reqItemOptions.Any())
+            {
+                selectedReqItemId = reqItemOptions.First().Value;
+                OnReqItemChanged(selectedReqItemId);
+            }
+
+            showReservationModal = true;
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error preparing reservation: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+    }
+
+    private void OnReqItemChanged(int reqItemId)
+    {
+        selectedReqItemId = reqItemId;
+        var item = pendingReqItems.FirstOrDefault(i => i.Id == reqItemId);
+        if (item != null)
+        {
+            var alreadyReserved = reservationList.Where(res => res.StatusCode == "RESERVED" && res.IsActive && res.MaterialRequestItemId == item.Id).Sum(x => x.ReservedQuantity);
+            decimal totalReq = item.RequestedQuantity ?? item.RequestedWeight ?? 1m;
+            decimal remaining = Math.Max(0m, totalReq - alreadyReserved);
+
+            reserveQty = remaining > 0 ? remaining : totalReq;
+            reserveWeightKg = reserveQty;
+
+            var matchingLots = allLots.Where(l => l.ItemId == item.ItemId && l.CurrentPieces > 0).ToList();
+            availableLotOptions = matchingLots.Select(l => new SelectOption<int?>(
+                l.Id,
+                $"{l.LotNumber} (Heat: {l.HeatNumber}, Avail: {l.CurrentPieces:N0} pcs / {l.CurrentWeightKg:N1} kg)"
+            )).ToList();
+
+            selectedLotId = availableLotOptions.FirstOrDefault()?.Value;
+        }
+    }
+
+    private void CloseReservationModal()
+    {
+        showReservationModal = false;
+    }
+
+    private async Task SubmitReservation()
+    {
+        if (selectedReqItemId <= 0)
+        {
+            modalErrorMessage = "Please select a material request line item.";
+            return;
+        }
+        if (selectedWarehouseId <= 0)
+        {
+            modalErrorMessage = "Please select a warehouse.";
+            return;
+        }
+        if (reserveQty <= 0)
+        {
+            modalErrorMessage = "Quantity to reserve must be greater than zero.";
+            return;
+        }
+
+        isSavingModal = true;
+        modalErrorMessage = null;
+        try
+        {
+            var createDto = new CreateMaterialReservationDto
+            {
+                BranchId = CurrentBranchId,
+                PlantId = CurrentPlantId ?? 0,
+                MaterialRequestItemId = selectedReqItemId,
+                WarehouseId = selectedWarehouseId,
+                RawMaterialLotId = selectedLotId,
+                ReservedQuantity = reserveQty,
+                ReservedWeightKg = reserveWeightKg,
+                CreatedBy = CurrentUserId
+            };
+
+            var newId = await ReservationService.CreateAsync(createDto);
+            if (newId > 0)
+            {
+                showReservationModal = false;
+                feedbackMessage = "Material reserved successfully! Stock balance has been locked for this job.";
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+            else
+            {
+                modalErrorMessage = "Failed to reserve material. Please check available stock.";
+            }
+        }
+        catch (Exception ex)
+        {
+            modalErrorMessage = $"Error: {ex.Message}";
+        }
+        finally
+        {
+            isSavingModal = false;
+        }
+    }
+
+    private async Task ConfirmCancelReservation(MaterialReservationDto item)
+    {
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", $"Are you sure you want to release / cancel the reservation of {item.ReservedQuantity:N2} for Indent #{item.RequestNo}?");
+        if (!confirmed) return;
+
+        isActionInProgress = true;
+        try
+        {
+            var success = await ReservationService.CancelAsync(item.Id);
+            if (success)
+            {
+                feedbackMessage = $"Reservation #{item.Id} cancelled and reserved stock returned to available pool.";
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+            else
+            {
+                feedbackMessage = "Failed to cancel reservation.";
+                isSuccessFeedback = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error cancelling reservation: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+        finally
+        {
+            isActionInProgress = false;
+        }
+    }
+
+    private static string GetStatusBadgeClass(string? code) => code switch
+    {
+        "RESERVED" => "bg-warning-subtle text-warning-emphasis border border-warning-subtle",
+        "FULFILLED" => "bg-success-subtle text-success border border-success-subtle",
+        "CANCELLED" => "bg-secondary-subtle text-secondary border",
+        _ => "bg-light text-dark border"
+    };
+}

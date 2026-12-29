@@ -1,0 +1,61 @@
+@namespace Arna.Aluminium.Extrusion.Web.Components.UI
+
+@if (Variant.Equals("active", StringComparison.OrdinalIgnoreCase))
+{
+    <span class="status-pill-active @Class">
+        <span class="dot"></span>
+        @if (ChildContent != null)
+        {
+            @ChildContent
+        }
+        else
+        {
+            <span>Active</span>
+        }
+    </span>
+}
+else if (Variant.Equals("inactive", StringComparison.OrdinalIgnoreCase))
+{
+    <span class="status-pill-inactive @Class">
+        <span class="dot"></span>
+        @if (ChildContent != null)
+        {
+            @ChildContent
+        }
+        else
+        {
+            <span>Inactive</span>
+        }
+    </span>
+}
+else if (Variant.Equals("code", StringComparison.OrdinalIgnoreCase))
+{
+    <span class="code-badge @Class">
+        @ChildContent
+    </span>
+}
+else
+{
+    <span class="badge @GetVariantClass() @Class">
+        @ChildContent
+    </span>
+}
+
+@code {
+    [Parameter] public string Variant { get; set; } = "default"; // active, inactive, code, success, warning, destructive, secondary, outline, neutral, default
+    [Parameter] public string Class { get; set; } = string.Empty;
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private string GetVariantClass()
+    {
+        return Variant.ToLowerInvariant() switch
+        {
+            "success" => "bg-success-subtle text-success border border-success-subtle",
+            "warning" => "bg-warning-subtle text-warning-emphasis border border-warning-subtle",
+            "destructive" or "danger" => "bg-danger-subtle text-danger border border-danger-subtle",
+            "secondary" or "neutral" => "bg-light text-secondary border",
+            "outline" => "bg-white text-dark border",
+            _ => "bg-primary-subtle text-primary border border-primary-subtle"
+        };
+    }
+}

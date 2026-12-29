@@ -1,0 +1,266 @@
+@page "/qacheck"
+@page "/qualitycheck"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IQualityCheckService QualityCheckService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Incoming Quality Inspections - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Incoming Quality Inspections" Description="Inspect incoming raw material lots, dies, and packing materials prior to stock release or supplier return." IconClass="bi bi-shield-check">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadData" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <DataGrid TItem="QualityCheckDto"
+              Items="@FilteredChecks"
+              IsLoading="@isLoading"
+              SearchPlaceholder="Search Check #, GRN #, Supplier, Plant, Status..."
+              SearchPredicate="@((q, term) =>
+                  (!string.IsNullOrEmpty(q.CheckNo) && q.CheckNo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(q.GrnNo) && q.GrnNo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(q.SupplierName) && q.SupplierName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(q.PlantName) && q.PlantName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(q.PlantCode) && q.PlantCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(q.CheckType) && q.CheckType.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(q.PreparationNo) && q.PreparationNo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(q.InspectorUserName) && q.InspectorUserName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(q.StatusName) && q.StatusName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(q.StatusCode) && q.StatusCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(q.Remarks) && q.Remarks.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+              DefaultPageSize="10"
+              ColSpan="8">
+        <FilterToolbarContent>
+            <div class="erp-filter-segmented d-flex flex-wrap gap-1" role="tablist" aria-label="QA queue filters">
+                <button type="button"
+                        class="erp-filter-tab erp-filter-tab-pending @(selectedStatusCode == "PENDING" ? "active" : "")"
+                        @onclick="@(() => SetStatusFilter("PENDING"))">
+                    <span class="erp-filter-dot dot-pending"></span>
+                    <span>Pending</span>
+                    <span class="erp-filter-badge erp-filter-badge-pending">@PendingCount</span>
+                </button>
+                <button type="button"
+                        class="erp-filter-tab @(selectedStatusCode == "IN_PROGRESS" ? "active" : "")"
+                        @onclick="@(() => SetStatusFilter("IN_PROGRESS"))">
+                    <span class="erp-filter-dot" style="background-color: var(--bs-warning, #ffc107);"></span>
+                    <span>In Progress</span>
+                    <span class="erp-filter-badge bg-warning-subtle text-warning">@InProgressCount</span>
+                </button>
+                <button type="button"
+                        class="erp-filter-tab erp-filter-tab-approved @(selectedStatusCode == "PASSED" ? "active" : "")"
+                        @onclick="@(() => SetStatusFilter("PASSED"))">
+                    <span class="erp-filter-dot dot-approved"></span>
+                    <span>Passed</span>
+                    <span class="erp-filter-badge erp-filter-badge-approved">@PassedCount</span>
+                </button>
+                <button type="button"
+                        class="erp-filter-tab @(selectedStatusCode == "PARTIAL_PASS" ? "active" : "")"
+                        @onclick="@(() => SetStatusFilter("PARTIAL_PASS"))">
+                    <span class="erp-filter-dot" style="background-color: var(--bs-info, #0dcaf0);"></span>
+                    <span>Partial Pass</span>
+                    <span class="erp-filter-badge bg-info-subtle text-info">@PartialPassCount</span>
+                </button>
+                <button type="button"
+                        class="erp-filter-tab erp-filter-tab-rejected @(selectedStatusCode == "REJECTED" ? "active" : "")"
+                        @onclick="@(() => SetStatusFilter("REJECTED"))">
+                    <span class="erp-filter-dot dot-rejected"></span>
+                    <span>Rejected</span>
+                    <span class="erp-filter-badge erp-filter-badge-rejected">@RejectedCount</span>
+                </button>
+                <button type="button"
+                        class="erp-filter-tab erp-filter-tab-all @(string.IsNullOrEmpty(selectedStatusCode) ? "active" : "")"
+                        @onclick="@(() => SetStatusFilter(null))">
+                    <span>All Checks</span>
+                    <span class="erp-filter-badge erp-filter-badge-all">@AllCount</span>
+                </button>
+            </div>
+            <div class="ms-auto d-flex align-items-center gap-2" style="width: 200px;">
+                <SearchableSelect TValue="string"
+                                  Class="searchable-select-sm"
+                                  Value="@selectedCheckType"
+                                  ValueChanged="@((string val) => { selectedCheckType = val ?? ""; })"
+                                  Options="@checkTypeOptions"
+                                  Placeholder="All Check Types"
+                                  AllowClear="true" />
+            </div>
+        </FilterToolbarContent>
+        <HeaderContent>
+            <th class="text-center" style="width: 50px;">NO</th>
+            <DataGridColumnHeader Title="CHECK #" PropertyName="CheckNo" Style="width: 165px;" />
+            <DataGridColumnHeader Title="TYPE" PropertyName="CheckType" Style="width: 140px;" />
+            <DataGridColumnHeader Title="GRN / SOURCE" PropertyName="GrnNo" Style="width: 160px;" />
+            <DataGridColumnHeader Title="SUPPLIER" PropertyName="SupplierName" Style="width: 180px;" />
+            <DataGridColumnHeader Title="LOTS / SUMMARY" PropertyName="CheckDate" Style="width: 170px;" />
+            <DataGridColumnHeader Title="STATUS" PropertyName="StatusName" Class="text-center" Style="width: 140px;" />
+            <th class="text-center" style="width: 140px;">ACTIONS</th>
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+            <td>
+                <span class="badge bg-light text-dark border fw-bold">@row.Item.CheckNo</span>
+                <div class="text-muted" style="font-size: 0.72rem;">@row.Item.PlantName</div>
+            </td>
+            <td><span class="badge bg-info-subtle text-info border border-info-subtle">@row.Item.CheckType</span></td>
+            <td>
+                @if (row.Item.GoodsReceiptId.HasValue)
+                {
+                    <a href="/goodsinward/view/@row.Item.GoodsReceiptId" class="fw-semibold text-decoration-none">@row.Item.GrnNo</a>
+                }
+                else
+                {
+                    <span class="text-muted">@(row.Item.PreparationNo ?? "—")</span>
+                }
+                @if (row.Item.ReturnNos.Any())
+                {
+                    <div class="mt-1">
+                        @foreach (var idx in Enumerable.Range(0, row.Item.ReturnNos.Count))
+                        {
+                            <a href="/inwardreturn/view/@row.Item.ReturnIds[idx]" class="badge bg-warning-subtle text-warning border border-warning-subtle text-decoration-none me-1">
+                                @row.Item.ReturnNos[idx]
+                            </a>
+                        }
+                    </div>
+                }
+            </td>
+            <td>@(string.IsNullOrWhiteSpace(row.Item.SupplierName) ? "Internal Tooling" : row.Item.SupplierName)</td>
+            <td>
+                <span class="small">@row.Item.Items.Count line(s)</span>
+                <div class="text-muted" style="font-size: 0.72rem;">
+                    Acc: @row.Item.Items.Sum(x => x.AcceptedQuantity).ToString("0.##") |
+                    Rej: @row.Item.Items.Sum(x => x.RejectedQuantity).ToString("0.##")
+                </div>
+            </td>
+            <td class="text-center">
+                <span class="badge @GetStatusBadgeClass(row.Item.StatusCode)">@row.Item.StatusName</span>
+            </td>
+            <td class="text-center">
+                <div class="action-buttons-group justify-content-center">
+                    <button type="button" class="action-btn action-btn-view" @onclick="() => ViewCheck(row.Item.Id)" title="View QA Report">
+                        <i class="bi bi-eye"></i>
+                    </button>
+                    @if ((row.Item.StatusCode == "PENDING" || row.Item.StatusCode == "IN_PROGRESS") &&
+                         (CanEditPage || CanPostPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin))
+                    {
+                        <button type="button" class="action-btn action-btn-edit" @onclick="() => InspectCheck(row.Item.Id)" title="Inspect & Release / Reject">
+                            <i class="bi bi-clipboard2-check text-primary"></i>
+                        </button>
+                    }
+                </div>
+            </td>
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    protected override string PagePermissionKey => "/qacheck";
+
+    private List<QualityCheckDto> allChecks = new();
+    private bool isLoading = true;
+    private string? selectedCheckType;
+    private string? selectedStatusCode = "PENDING";
+    private string? feedbackMessage;
+    private bool isSuccessFeedback;
+
+    private readonly List<SelectOption<string>> checkTypeOptions = new()
+    {
+        new SelectOption<string>("INWARD_MATERIAL", "Inward Material Lots"),
+        new SelectOption<string>("INWARD_DIE", "Vendor Die Inward QA"),
+        new SelectOption<string>("TOOLROOM_DIE", "Toolroom Pre-Trial Die QA")
+    };
+
+    private int PendingCount => allChecks.Count(c => c.StatusCode == "PENDING");
+    private int InProgressCount => allChecks.Count(c => c.StatusCode == "IN_PROGRESS");
+    private int PassedCount => allChecks.Count(c => c.StatusCode == "PASSED");
+    private int PartialPassCount => allChecks.Count(c => c.StatusCode == "PARTIAL_PASS" || c.StatusCode == "CONDITIONAL");
+    private int RejectedCount => allChecks.Count(c => c.StatusCode == "REJECTED");
+    private int AllCount => allChecks.Count;
+
+    private IEnumerable<QualityCheckDto> FilterChecks()
+    {
+        var result = (IEnumerable<QualityCheckDto>)allChecks;
+
+        if (!string.IsNullOrEmpty(selectedStatusCode))
+        {
+            if (selectedStatusCode == "PARTIAL_PASS")
+            {
+                result = result.Where(c => c.StatusCode == "PARTIAL_PASS" || c.StatusCode == "CONDITIONAL");
+            }
+            else
+            {
+                result = result.Where(c => string.Equals(c.StatusCode, selectedStatusCode, StringComparison.OrdinalIgnoreCase));
+            }
+        }
+
+        if (!string.IsNullOrEmpty(selectedCheckType))
+        {
+            result = result.Where(c => string.Equals(c.CheckType, selectedCheckType, StringComparison.OrdinalIgnoreCase));
+        }
+
+        return result;
+    }
+
+    private IEnumerable<QualityCheckDto> FilteredChecks => FilterChecks();
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            allChecks = await QualityCheckService.GetAllAsync(
+                CurrentBranchId,
+                CurrentPlantId ?? 0,
+                null,
+                null) ?? new List<QualityCheckDto>();
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error loading quality checks: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void SetStatusFilter(string? statusCode)
+    {
+        selectedStatusCode = statusCode;
+    }
+
+    private void ViewCheck(int id) => Navigation.NavigateTo($"/qacheck/view/{id}");
+    private void InspectCheck(int id) => Navigation.NavigateTo($"/qacheck/inspect/{id}");
+
+    private static string GetStatusBadgeClass(string? code) => code switch
+    {
+        "PASSED" => "bg-success-subtle text-success border border-success-subtle",
+        "PARTIAL_PASS" => "bg-info-subtle text-info border border-info-subtle",
+        "CONDITIONAL" => "bg-primary-subtle text-primary border border-primary-subtle",
+        "REJECTED" => "bg-danger-subtle text-danger border border-danger-subtle",
+        "IN_PROGRESS" => "bg-warning-subtle text-warning border border-warning-subtle",
+        _ => "bg-secondary-subtle text-secondary border border-secondary-subtle"
+    };
+}

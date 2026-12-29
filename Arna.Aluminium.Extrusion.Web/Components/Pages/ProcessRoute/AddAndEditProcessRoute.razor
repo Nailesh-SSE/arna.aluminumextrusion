@@ -1,0 +1,1305 @@
+@page "/processroute/add"
+@page "/processroute/edit/{Id:int}"
+@page "/processroute/view/{Id:int}"
+@page "/processroutes/add"
+@page "/processroutes/edit/{Id:int}"
+@page "/processroutes/view/{Id:int}"
+@page "/process-route/add"
+@page "/process-route/edit/{Id:int}"
+@page "/process-route/view/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IProcessRouteMasterService RouteMasterService
+@inject IBranchService BranchService
+@inject IPlantService PlantService
+@inject IProcessMasterService ProcessService
+@inject IMachineTypeService MachineTypeService
+@inject IMachineService MachineService
+@inject IStatusMasterService StatusMasterService
+@inject IProfileMasterService ProfileService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Share.Enums
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>@(IsViewMode ? "View Process Route" : (IsEdit ? "Edit Process Route" : "Add Process Route")) - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (IsCreate && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/processroute" ButtonText="Back to Process Routes" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-signpost-split"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">
+                        @(IsViewMode ? $"View Process Route: {model.RouteCode}" : (IsEdit ? $"Edit Process Route: {model.RouteCode}" : "Create Process Route"))
+                    </h3>
+                    <p class="erp-header-subtitle">
+                        @(IsViewMode
+                            ? "Read-only view of manufacturing process route details and ordered operation steps."
+                            : (IsEdit
+                                ? "Update route parameters, versioning, and configure ordered manufacturing operations."
+                                : "Define route header and configure ordered manufacturing operations in a single screen."))
+                    </p>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                @if (IsViewMode && CanEditPage)
+                {
+                    <button type="button" class="btn-modern-primary" @onclick="@(() => Navigation.NavigateTo($"/processroute/edit/{Id}"))">
+                        <i class="bi bi-pencil"></i> Edit Route
+                    </button>
+                }
+                <button type="button" class="btn-erp-back" @onclick="Back">
+                    <i class="bi bi-arrow-left"></i> Back to Routes
+                </button>
+            </div>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading process route...</span>
+                </div>
+            </div>
+        }
+        else if (notFound)
+        {
+            <div class="p-4 text-center flex-grow-1">
+                <div class="alert alert-warning d-inline-block shadow-sm">
+                    <h5 class="fw-bold">Process Route Not Found</h5>
+                    <p class="mb-3">The requested route version could not be found.</p>
+                    <button type="button" class="btn-modern-primary" @onclick="Back">Back to Routes</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                    <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+                </div>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(stepFeedbackMessage))
+            {
+                <div class="alert alert-@(isStepFeedbackSuccess ? "success" : "danger") alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi @(isStepFeedbackSuccess ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@stepFeedbackMessage
+                    <button type="button" class="btn-close" @onclick="@(() => stepFeedbackMessage = null)"></button>
+                </div>
+            }
+
+            <EditForm Model="@model" OnValidSubmit="SaveRouteAsync" autocomplete="off" class="erp-form-flex-container">
+                <DataAnnotationsValidator />
+
+                <div class="erp-form-scrollable-body">
+                    <!-- Section A: Route Header & Lifecycle Definition -->
+                    <div class="erp-section-card mb-3">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-diagram-3 text-dark"></i>
+                                <span>Section A: Route Details (ProcessRouteMaster)</span>
+                            </div>
+                            @if (IsViewMode)
+                            {
+                                <span class="badge bg-secondary-subtle text-secondary border">Read-Only Mode</span>
+                            }
+                        </div>
+
+                        <div class="row g-3">
+                            @if (ShouldDisplayBranchField)
+                            {
+                                <div class="col-12 col-md-4">
+                                    <label class="form-label">Branch <span class="text-danger">*</span></label>
+                                    @if (IsViewMode)
+                                    {
+                                        <input type="text" class="form-control bg-light" value="@model.BranchName" disabled />
+                                    }
+                                    else
+                                    {
+                                        <SearchableSelect TValue="int"
+                                                          Value="model.BranchId"
+                                                          ValueChanged="OnBranchChanged"
+                                                          Options="@(branchList.Select(c => new SelectOption<int>(c.Id, c.BranchName)))"
+                                                          Placeholder="-- Select Branch --" />
+                                        <div class="text-danger small mt-1">
+                                            <ValidationMessage For="@(() => model.BranchId)" />
+                                        </div>
+                                    }
+                                </div>
+                            }
+
+                            @if (ShouldDisplayPlantField)
+                            {
+                                <div class="col-12 col-md-4">
+                                    <label class="form-label">Plant <span class="text-danger">*</span></label>
+                                    @if (IsViewMode)
+                                    {
+                                        <input type="text" class="form-control bg-light" value="@model.PlantName" disabled />
+                                    }
+                                    else
+                                    {
+                                        <SearchableSelect TValue="int"
+                                                          Value="model.PlantId"
+                                                          ValueChanged="OnPlantChanged"
+                                                          Options="@(filteredPlantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))"
+                                                          Placeholder="-- Select Plant --" />
+                                        <div class="text-danger small mt-1">
+                                            <ValidationMessage For="@(() => model.PlantId)" />
+                                        </div>
+                                    }
+                                </div>
+                            }
+
+                            <div class="col-12 col-md-4">
+                                <FormInput Label="Route Code" Required="true" FilterMode="InputFilterMode.Code" AutoUpperCase="true" MaxLength="30" Placeholder="e.g. RT-EXTR-6063" @bind-Value="model.RouteCode" For="@(() => model.RouteCode)" Disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <FormInput Label="Route Name" Required="true" FilterMode="InputFilterMode.AlphaNumericWithSpaces" MaxLength="100" Placeholder="e.g. Standard 6063 Architectural Extrusion Route" @bind-Value="model.RouteName" For="@(() => model.RouteName)" Disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-12 col-md-3">
+                                <label class="form-label">Profile (Optional)</label>
+                                @if (IsViewMode)
+                                {
+                                    <input type="text" class="form-control bg-light" value="@GetProfileDisplayName(model.ProfileId)" disabled />
+                                }
+                                else
+                                {
+                                    <SearchableSelect TValue="int?"
+                                                      Value="model.ProfileId"
+                                                      ValueChanged="OnProfileChanged"
+                                                      Options="@(filteredProfileList.Select(p => new SelectOption<int?>(p.Id, $"{p.ProfileCode} - {p.ProfileName}")))"
+                                                      Placeholder="-- Generic (All Profiles) --"
+                                                      AllowClear="true" />
+                                    <div class="text-muted small mt-1">Leave empty for generic plant route</div>
+                                }
+                            </div>
+
+                            <div class="col-12 col-md-3">
+                                <label class="form-label">Version No <span class="text-danger">*</span></label>
+                                <InputNumber class="form-control"
+                                           min="1"
+                                           @bind-Value="model.VersionNo"
+                                       disabled="@IsViewMode" />
+                                <div class="text-danger small mt-1">
+                                    <ValidationMessage For="@(() => model.VersionNo)" />
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Lifecycle Status <span class="text-danger">*</span></label>
+                                @if (IsViewMode)
+                                {
+                                    <input type="text" class="form-control bg-light" value="@model.StatusName" disabled />
+                                }
+                                else
+                                {
+                                    <SearchableSelect TValue="int"
+                                                      Value="model.StatusId"
+                                                      ValueChanged="@((int sId) => OnStatusChanged(sId))"
+                                                      Options="@(statusList.Select(s => new SelectOption<int>(s.Id, $"{s.StatusCode} ({s.StatusName})")))"
+                                                      Placeholder="-- Select Status --" />
+                                    <div class="text-danger small mt-1">
+                                        <ValidationMessage For="@(() => model.StatusId)" />
+                                    </div>
+                                }
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Effective From <span class="text-danger">*</span></label>
+                                <InputDate class="form-control"
+                                          @bind-Value="model.EffectiveFrom"
+                                       disabled="@IsViewMode" />
+                                <div class="text-danger small mt-1">
+                                    <ValidationMessage For="@(() => model.EffectiveFrom)" />
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Effective To (Optional)</label>
+                                <InputDate class="form-control"
+                                          @bind-Value="model.EffectiveTo"
+                                       disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label d-block">Active State</label>
+                                @if (IsViewMode)
+                                {
+                                    <FormBadge Variant="@(model.IsActive ? "active" : "inactive")" />
+                                }
+                                else
+                                {
+                                    <FormSwitch @bind-Value="model.IsActive" Label="Route Version Active" />
+                                }
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Section B: Process Route Steps (Editable Grid / Table) -->
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-list-ol text-dark"></i>
+                                <span>Section B: Route Steps (ProcessRouteStep)</span>
+                                <span class="badge bg-secondary-subtle text-secondary border ms-2">@model.Steps.Count operation(s)</span>
+                            </div>
+                            @if (!IsViewMode)
+                            {
+                                <button type="button" class="btn-modern-primary btn-sm" @onclick="OpenAddStepModal">
+                                    <i class="bi bi-plus-lg"></i> Add Step
+                                </button>
+                            }
+                        </div>
+
+                        @if (!model.Steps.Any())
+                        {
+                            <div class="p-4 text-center text-muted bg-light rounded border border-dashed">
+                                <i class="bi bi-diagram-3 fs-3 d-block mb-1 text-secondary"></i>
+                                <span>No manufacturing operations added yet. <strong>At least 1 operation step is required.</strong></span>
+                                @if (!IsViewMode)
+                                {
+                                    <div class="mt-2">
+                                        <button type="button" class="btn-modern-primary btn-sm" @onclick="OpenAddStepModal">
+                                            <i class="bi bi-plus-lg"></i> Add First Step
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="table-responsive">
+                                <table class="table modern-grid-table align-middle m-0">
+                                    <thead>
+                                        <tr>
+                                            <th style="width: 70px;" class="text-center">SEQ</th>
+                                            <th>OPERATION / PROCESS</th>
+                                            <th>MACHINE REQUIREMENT</th>
+                                            <th style="width: 100px;" class="text-center">MANDATORY</th>
+                                            <th style="width: 110px;" class="text-center">QUALITY GATE</th>
+                                            <th style="width: 100px;" class="text-center">OUTSOURCED</th>
+                                            <th style="width: 100px;" class="text-center">CHECKPOINT</th>
+                                            <th style="width: 90px;" class="text-center">STATUS</th>
+                                            @if (!IsViewMode)
+                                            {
+                                                <th style="width: 140px;" class="text-center">ACTIONS</th>
+                                            }
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @for (int i = 0; i < model.Steps.Count; i++)
+                                        {
+                                            var step = model.Steps[i];
+                                            var stepIndex = i;
+                                            <tr>
+                                                <td class="text-center">
+                                                    <span class="badge bg-dark-subtle text-dark border px-2 py-1">@step.SequenceNo</span>
+                                                </td>
+                                                <td>
+                                                    <div class="text-dark">@step.ProcessName</div>
+                                                    <div class="d-flex align-items-center gap-1 mt-1">
+                                                        <code class="code-badge small">@step.ProcessCode</code>
+                                                        @if (!string.IsNullOrWhiteSpace(step.ProcessCategory))
+                                                        {
+                                                            <span class="badge bg-light text-muted border" style="font-size: 0.75rem;">@step.ProcessCategory</span>
+                                                        }
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    <div class="small fw-semibold text-dark">
+                                                        <i class="bi @(string.IsNullOrWhiteSpace(step.MachineName) ? "bi-cpu text-secondary" : "bi-tools text-primary") me-1"></i>
+                                                        @step.MachineDisplay
+                                                    </div>
+                                                </td>
+                                                <td class="text-center">
+                                                    <span class="badge @(step.IsMandatory ? "bg-success-subtle text-success" : "bg-light text-muted") border">
+                                                        @(step.IsMandatory ? "Yes" : "Optional")
+                                                    </span>
+                                                </td>
+                                                <td class="text-center">
+                                                    <span class="badge @(step.IsQualityGate ? "bg-warning-subtle text-warning border border-warning" : "bg-light text-muted") border">
+                                                        @(step.IsQualityGate ? "QC Gate" : "Standard")
+                                                    </span>
+                                                </td>
+                                                <td class="text-center">
+                                                    <span class="badge @(step.IsOutsourced ? "bg-info-subtle text-info" : "bg-light text-muted") border">
+                                                        @(step.IsOutsourced ? "External" : "In-House")
+                                                    </span>
+                                                </td>
+                                                <td class="text-center small text-muted">
+                                                    @(step.QualityPlanCheckpointId.HasValue && step.QualityPlanCheckpointId.Value > 0 ? $"CP #{step.QualityPlanCheckpointId.Value}" : "—")
+                                                </td>
+                                                <td class="text-center">
+                                                    <FormBadge Variant="@(step.IsActive ? "active" : "inactive")" />
+                                                </td>
+                                                @if (!IsViewMode)
+                                                {
+                                                    <td class="text-center">
+                                                        <div class="action-buttons-group justify-content-center">
+                                                            <button type="button"
+                                                                    class="action-btn"
+                                                                    title="Move Up"
+                                                                    disabled="@(stepIndex == 0)"
+                                                                    @onclick="@(() => MoveStepUp(stepIndex))">
+                                                                <i class="bi bi-arrow-up"></i>
+                                                            </button>
+                                                            <button type="button"
+                                                                    class="action-btn"
+                                                                    title="Move Down"
+                                                                    disabled="@(stepIndex == model.Steps.Count - 1)"
+                                                                    @onclick="@(() => MoveStepDown(stepIndex))">
+                                                                <i class="bi bi-arrow-down"></i>
+                                                            </button>
+                                                            <button type="button"
+                                                                    class="action-btn action-btn-edit"
+                                                                    title="Edit Step"
+                                                                    @onclick="@(() => OpenEditStepModal(step))">
+                                                                <i class="bi bi-pencil"></i>
+                                                            </button>
+                                                            <button type="button"
+                                                                    class="action-btn action-btn-delete"
+                                                                    title="Remove Step"
+                                                                    @onclick="@(() => RemoveStep(stepIndex))">
+                                                                <i class="bi bi-trash3"></i>
+                                                            </button>
+                                                        </div>
+                                                    </td>
+                                                }
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <div class="erp-form-footer">
+                    @if (IsViewMode)
+                    {
+                        @if (CanEditPage)
+                        {
+                            <button type="button" class="btn-modern-primary me-2" @onclick="@(() => Navigation.NavigateTo($"/processroute/edit/{Id}"))">
+                                <i class="bi bi-pencil"></i> Edit Route
+                            </button>
+                        }
+                        <button type="button" class="btn-erp-back" @onclick="Back">
+                            <i class="bi bi-arrow-left"></i> Return to List
+                        </button>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn-modern-secondary me-2" @onclick="Back" disabled="@isSubmitting">
+                            Cancel
+                        </button>
+                        <button type="submit" class="btn-erp-save" disabled="@isSubmitting">
+                            <i class="bi @(isSubmitting ? "spinner-border spinner-border-sm" : "bi-check-lg")"></i>
+                            @(IsEdit ? "Save Changes" : "Save Process Route")
+                        </button>
+                    }
+                </div>
+            </EditForm>
+        }
+    </div>
+
+    <!-- Step Dialog Modal (Add / Edit Operation) -->
+    @if (showStepModal)
+    {
+        <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5); z-index: 1055;">
+            <div class="modal-dialog modal-dialog-centered modal-lg">
+                <div class="modal-content border-0 shadow">
+                    <div class="modal-header border-bottom py-2 bg-light">
+                        <h5 class="modal-title fw-bold" style="font-size: 1rem;">
+                            <i class="bi bi-gear-wide-connected text-primary me-2"></i>
+                            @(stepModalEditingIndex >= 0 ? "Edit Operation Step" : "Add Operation Step")
+                        </h5>
+                        <button type="button" class="btn-close" @onclick="CloseStepModal"></button>
+                    </div>
+                    <EditForm Model="@stepModel" OnValidSubmit="SaveStepModal">
+                        <DataAnnotationsValidator />
+                        <div class="modal-body p-4">
+                            @if (!string.IsNullOrWhiteSpace(stepModalError))
+                            {
+                                <div class="alert alert-danger py-2 small mb-3">
+                                    <i class="bi bi-exclamation-triangle-fill me-1"></i>@stepModalError
+                                </div>
+                            }
+
+                            <div class="row g-3">
+                                <div class="col-12 col-md-4">
+                                    <label class="form-label">Sequence No <span class="text-danger">*</span></label>
+                                    <InputNumber class="form-control"
+                                             @bind-Value="stepModel.SequenceNo"
+                                           min="1"
+                                           step="10"
+                                           placeholder="e.g. 10, 20, 30" />
+                                    <div class="text-danger small mt-1">
+                                        <ValidationMessage For="@(() => stepModel.SequenceNo)" />
+                                    </div>
+                                </div>
+
+                                <div class="col-12 col-md-8">
+                                    <label class="form-label">Manufacturing Process <span class="text-danger">*</span></label>
+                                    <SearchableSelect TValue="int"
+                                                      Value="stepModel.ProcessId"
+                                                      ValueChanged="OnStepProcessIdSelected"
+                                                      For="@(() => stepModel.ProcessId)"
+                                                      Options="@(processList.Select(p => new SelectOption<int>(p.Id, $"{p.ProcessCode} - {p.ProcessName} ({p.ProcessCategory})")))"
+                                                      Placeholder="-- Select Process --" />
+                                    <div class="text-danger small mt-1">
+                                        <ValidationMessage For="@(() => stepModel.ProcessId)" />
+                                    </div>
+                                </div>
+
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label">Machine Capability / Type (Optional)</label>
+                                    <SearchableSelect TValue="int?"
+                                                      Value="stepModel.MachineTypeId"
+                                                      ValueChanged="OnStepMachineTypeIdSelected"
+                                                      For="@(() => stepModel.MachineTypeId)"
+                                                      Options="@(machineTypeList.Select(mt => new SelectOption<int?>(mt.Id, $"{mt.MachineTypeCode} - {mt.MachineTypeName}")))"
+                                                      Placeholder="-- Any / Flexible Capability --"
+                                                      AllowClear="true" />
+                                    <div class="text-muted small mt-1">Filters selectable machines below</div>
+                                </div>
+
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label">Specific Fixed Machine (Optional)</label>
+                                    <SearchableSelect TValue="int?"
+                                                      Value="stepModel.MachineId"
+                                                      ValueChanged="OnStepMachineIdSelected"
+                                                      For="@(() => stepModel.MachineId)"
+                                                      Options="@(filteredStepMachines.Select(m => new SelectOption<int?>(m.Id, $"{m.MachineCode} - {m.MachineName}")))"
+                                                      Placeholder="-- Flexible / Dynamic Assignment --"
+                                                      AllowClear="true" />
+                                </div>
+
+                                <div class="col-12 col-md-4">
+                                    <div class="form-check pt-2">
+                                        <input class="form-check-input" type="checkbox" id="chkMandatory" @bind="stepModel.IsMandatory" />
+                                        <label class="form-check-label fw-semibold text-dark" for="chkMandatory">
+                                            Mandatory Step
+                                        </label>
+                                        <div class="text-muted small">Cannot be skipped in execution</div>
+                                    </div>
+                                </div>
+
+                                <div class="col-12 col-md-4">
+                                    <div class="form-check pt-2">
+                                        <input class="form-check-input" type="checkbox" id="chkQualityGate" @bind="stepModel.IsQualityGate" />
+                                        <label class="form-check-label fw-semibold text-dark" for="chkQualityGate">
+                                            Quality Gate
+                                        </label>
+                                        <div class="text-muted small">Requires QC inspection sign-off</div>
+                                    </div>
+                                </div>
+
+                                <div class="col-12 col-md-4">
+                                    <div class="form-check pt-2">
+                                        <input class="form-check-input" type="checkbox" id="chkOutsourced" @bind="stepModel.IsOutsourced" />
+                                        <label class="form-check-label fw-semibold text-dark" for="chkOutsourced">
+                                            Subcontracted / External
+                                        </label>
+                                        <div class="text-muted small">Performed by external vendor</div>
+                                    </div>
+                                </div>
+
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label">Quality Plan Checkpoint (Optional)</label>
+                                    <input type="number" class="form-control" @bind="stepModel.QualityPlanCheckpointId" placeholder="Optional Checkpoint ID" />
+                                </div>
+
+                                <div class="col-12 col-md-6">
+                                    <div class="form-check pt-4">
+                                        <input class="form-check-input" type="checkbox" id="chkActiveStep" @bind="stepModel.IsActive" />
+                                        <label class="form-check-label fw-semibold text-dark" for="chkActiveStep">
+                                            Step Active
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="modal-footer border-top py-2 bg-light">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CloseStepModal">
+                                Cancel
+                            </button>
+                            <button type="submit" class="btn btn-sm btn-primary">
+                                <i class="bi bi-check-lg"></i>
+                                @(stepModalEditingIndex >= 0 ? "Update Step" : "Add Step")
+                            </button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private bool IsViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
+    private bool IsEdit => Id > 0 && !IsViewMode;
+    private bool IsCreate => Id == 0;
+
+    private ProcessRouteMasterViewModel model = new();
+    private List<BranchDto> branchList = new();
+    private List<PlantDto> allPlantList = new();
+    private List<PlantDto> filteredPlantList = new();
+    private List<StatusMasterDto> allStatusList = new();
+    private List<StatusMasterDto> statusList = new();
+    private List<ProcessMasterDto> processList = new();
+    private List<MachineTypeDto> machineTypeList = new();
+    private List<MachineDto> plantMachineList = new();
+    private List<MachineDto> filteredStepMachines = new();
+    private List<ProfileMasterDto> allProfileList = new();
+    private List<ProfileMasterDto> filteredProfileList = new();
+
+    private bool isLoading = true;
+    private bool notFound = false;
+    private bool isSubmitting = false;
+    private string? errorMessage;
+    private string? stepFeedbackMessage;
+    private bool isStepFeedbackSuccess = true;
+
+    // Step modal state
+    private bool showStepModal = false;
+    private int stepModalEditingIndex = -1;
+    private string? stepModalError;
+    private ProcessRouteStepViewModel stepModel = new();
+
+    private int _loadedId = 0;
+    private bool _loadedViewMode = false;
+
+    protected override async Task OnParametersSetAuthorizedAsync()
+    {
+        if (_loadedId != Id || _loadedViewMode != IsViewMode)
+        {
+            _loadedId = Id;
+            _loadedViewMode = IsViewMode;
+            if (Id > 0 && branchList.Any())
+            {
+                await LoadRouteAsync();
+            }
+        }
+    }
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadDropdownsAsync();
+
+        if (Id > 0)
+        {
+            await LoadRouteAsync();
+        }
+        else
+        {
+            var defaultComp = !ShouldDisplayBranchField && UserSessionState.BranchId > 0
+                ? UserSessionState.BranchId
+                : (UserSessionState.BranchId > 0 ? UserSessionState.BranchId : (branchList.FirstOrDefault()?.Id ?? 1));
+
+            var defaultPlant = !ShouldDisplayPlantField && UserSessionState.PlantId.HasValue && UserSessionState.PlantId.Value > 0
+                ? UserSessionState.PlantId.Value
+                : (UserSessionState.PlantId.HasValue && UserSessionState.PlantId.Value > 0
+                    ? UserSessionState.PlantId.Value
+                    : (allPlantList.FirstOrDefault(p => p.BranchId == defaultComp)?.Id ?? 0));
+
+            FilterStatusesForBranch(defaultComp);
+            var activeStatus = statusList.FirstOrDefault(s => string.Equals(s.StatusCode, "ACTIVE", StringComparison.OrdinalIgnoreCase))
+                               ?? statusList.FirstOrDefault();
+
+            model = new ProcessRouteMasterViewModel
+            {
+                BranchId = defaultComp,
+                PlantId = defaultPlant,
+                StatusId = activeStatus?.Id ?? 0,
+                StatusCode = activeStatus?.StatusCode ?? string.Empty,
+                StatusName = activeStatus?.StatusName ?? string.Empty,
+                VersionNo = 1,
+                EffectiveFrom = DateTime.UtcNow.Date,
+                IsActive = true
+            };
+            filteredPlantList = allPlantList.Where(p => p.BranchId == defaultComp).ToList();
+            filteredProfileList = allProfileList.Where(p => p.BranchId == defaultComp).ToList();
+            await LoadPlantMachinesAsync(defaultPlant);
+
+            // Ensure at least 1 default operation step is present in create mode
+            if (processList.Any() && !model.Steps.Any())
+            {
+                var firstProc = processList.FirstOrDefault();
+                model.Steps.Add(new ProcessRouteStepViewModel
+                {
+                    SequenceNo = 10,
+                    ProcessId = firstProc?.Id ?? 0,
+                    ProcessCode = firstProc?.ProcessCode ?? string.Empty,
+                    ProcessName = firstProc?.ProcessName ?? string.Empty,
+                    ProcessCategory = firstProc?.ProcessCategory ?? string.Empty,
+                    IsMandatory = true,
+                    IsQualityGate = firstProc?.IsQualityRelevant ?? false,
+                    IsActive = true
+                });
+            }
+
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadDropdownsAsync()
+    {
+        try
+        {
+            var branchTask = BranchService.GetAllBranchesAsync();
+            var plantTask = PlantService.GetAllPlantsAsync();
+            var processTask = ProcessService.GetAllAsync();
+            var machineTypeTask = MachineTypeService.GetAllAsync();
+            var profileTask = ProfileService.GetAllAsync(0);
+            var statusTask = StatusMasterService.GetAllAsync(0, StatusGroup.ROUTE.ToString());
+
+            await Task.WhenAll(branchTask, plantTask, processTask, machineTypeTask, profileTask, statusTask);
+
+            branchList = (await branchTask) ?? new List<BranchDto>();
+            allPlantList = (await plantTask) ?? new List<PlantDto>();
+            processList = (await processTask) ?? new List<ProcessMasterDto>();
+            machineTypeList = (await machineTypeTask) ?? new List<MachineTypeDto>();
+            allProfileList = (await profileTask) ?? new List<ProfileMasterDto>();
+
+            allStatusList = ((await statusTask) ?? new List<StatusMasterDto>()).Where(s => s.IsActive).ToList();
+            if (!allStatusList.Any())
+            {
+                allStatusList = (await StatusMasterService.GetAllAsync() ?? new List<StatusMasterDto>()).Where(s => s.IsActive).ToList();
+            }
+            FilterStatusesForBranch(model.BranchId);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading lookups: {ex.Message}";
+        }
+    }
+
+    private async Task LoadPlantMachinesAsync(int plantId)
+    {
+        try
+        {
+            if (plantId > 0)
+            {
+                plantMachineList = await MachineService.GetByPlantAsync(plantId) ?? new List<MachineDto>();
+            }
+            else
+            {
+                plantMachineList = new List<MachineDto>();
+            }
+            filteredStepMachines = new List<MachineDto>(plantMachineList);
+        }
+        catch
+        {
+            plantMachineList = new List<MachineDto>();
+            filteredStepMachines = new List<MachineDto>();
+        }
+    }
+
+    private async Task LoadRouteAsync()
+    {
+        try
+        {
+            isLoading = true;
+            var dto = await RouteMasterService.GetByIdAsync(Id);
+            if (dto == null)
+            {
+                notFound = true;
+                return;
+            }
+
+            model = new ProcessRouteMasterViewModel
+            {
+                Id = dto.Id,
+                BranchId = dto.BranchId,
+                BranchName = dto.BranchName,
+                PlantId = dto.PlantId,
+                PlantName = dto.PlantName,
+                RouteCode = dto.RouteCode,
+                RouteName = dto.RouteName,
+                ProfileId = dto.ProfileId,
+                ProfileCode = dto.ProfileCode,
+                ProfileName = dto.ProfileName,
+                VersionNo = dto.VersionNo,
+                EffectiveFrom = dto.EffectiveFrom,
+                EffectiveTo = dto.EffectiveTo,
+                StatusId = dto.StatusId,
+                StatusCode = dto.StatusCode,
+                StatusName = dto.StatusName,
+                IsActive = dto.IsActive,
+                StepCount = dto.StepCount,
+                Steps = dto.Steps.Select(s => new ProcessRouteStepViewModel
+                {
+                    Id = s.Id,
+                    ProcessRouteMasterId = s.ProcessRouteMasterId,
+                    RouteCode = s.RouteCode,
+                    RouteName = s.RouteName,
+                    SequenceNo = s.SequenceNo,
+                    ProcessId = s.ProcessId,
+                    ProcessCode = s.ProcessCode,
+                    ProcessName = s.ProcessName,
+                    MachineTypeId = s.MachineTypeId,
+                    MachineTypeName = s.MachineTypeName,
+                    MachineId = s.MachineId,
+                    MachineCode = s.MachineCode,
+                    MachineName = s.MachineName,
+                    IsMandatory = s.IsMandatory,
+                    IsQualityGate = s.IsQualityGate,
+                    QualityPlanCheckpointId = s.QualityPlanCheckpointId,
+                    IsOutsourced = s.IsOutsourced,
+                    IsActive = s.IsActive
+                }).OrderBy(s => s.SequenceNo).ToList()
+            };
+
+            filteredPlantList = allPlantList.Where(p => p.BranchId == dto.BranchId).ToList();
+            filteredProfileList = allProfileList.Where(p => p.BranchId == dto.BranchId).ToList();
+            FilterStatusesForBranch(dto.BranchId);
+            await LoadPlantMachinesAsync(dto.PlantId);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading process route: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void FilterStatusesForBranch(int compId)
+    {
+        var previousStatusCode = statusList.FirstOrDefault(s => s.Id == model.StatusId)?.StatusCode;
+        var branchStatuses = compId > 0
+            ? allStatusList.Where(s => s.BranchId == compId).OrderBy(s => s.StatusName).ToList()
+            : new List<StatusMasterDto>();
+
+        statusList = branchStatuses.Any()
+            ? branchStatuses
+            : allStatusList.GroupBy(s => s.StatusCode, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).OrderBy(s => s.StatusName).ToList();
+
+        if (model.Id == 0 || (statusList.Any() && !statusList.Any(s => s.Id == model.StatusId)))
+        {
+            if (statusList.Any() && !statusList.Any(s => s.Id == model.StatusId))
+            {
+                var matched = (!string.IsNullOrWhiteSpace(previousStatusCode)
+                    ? statusList.FirstOrDefault(s => s.StatusCode.Equals(previousStatusCode, StringComparison.OrdinalIgnoreCase))
+                    : null) ?? statusList.First();
+                model.StatusId = matched.Id;
+                model.StatusCode = matched.StatusCode;
+                model.StatusName = matched.StatusName;
+            }
+        }
+    }
+
+    private void OnBranchChanged(int compId)
+    {
+        model.BranchId = compId;
+        filteredPlantList = allPlantList.Where(p => p.BranchId == compId).ToList();
+        filteredProfileList = allProfileList.Where(p => p.BranchId == compId).ToList();
+        FilterStatusesForBranch(compId);
+        if (model.ProfileId.HasValue && !filteredProfileList.Any(p => p.Id == model.ProfileId.Value))
+        {
+            model.ProfileId = null;
+            model.ProfileCode = null;
+            model.ProfileName = null;
+        }
+        if (!filteredPlantList.Any(p => p.Id == model.PlantId))
+        {
+            model.PlantId = filteredPlantList.FirstOrDefault()?.Id ?? 0;
+            _ = LoadPlantMachinesAsync(model.PlantId);
+        }
+    }
+
+    private void OnProfileChanged(int? profileId)
+    {
+        model.ProfileId = profileId > 0 ? profileId : null;
+        var prof = allProfileList.FirstOrDefault(p => p.Id == model.ProfileId);
+        model.ProfileCode = prof?.ProfileCode;
+        model.ProfileName = prof?.ProfileName;
+    }
+
+    private string GetProfileDisplayName(int? profileId)
+    {
+        if (!profileId.HasValue || profileId.Value <= 0)
+            return "Generic (All Profiles)";
+
+        var p = allProfileList.FirstOrDefault(x => x.Id == profileId.Value);
+        return p != null ? $"{p.ProfileCode} - {p.ProfileName}" : (!string.IsNullOrWhiteSpace(model.ProfileCode) ? $"{model.ProfileCode} - {model.ProfileName}" : $"Profile #{profileId.Value}");
+    }
+
+    private void OnPlantChanged(int plantId)
+    {
+        model.PlantId = plantId;
+        _ = LoadPlantMachinesAsync(plantId);
+    }
+
+    private void OnStatusChanged(int sId)
+    {
+        model.StatusId = sId;
+        var s = statusList.FirstOrDefault(x => x.Id == sId);
+        if (s != null)
+        {
+            model.StatusCode = s.StatusCode;
+            model.StatusName = s.StatusName;
+            if (string.Equals(s.StatusCode, "OBSOLETE", StringComparison.OrdinalIgnoreCase))
+            {
+                model.IsActive = false;
+            }
+        }
+    }
+
+    private async Task SaveRouteAsync()
+    {
+        if (IsViewMode) return;
+
+        try
+        {
+            isSubmitting = true;
+            errorMessage = null;
+            stepFeedbackMessage = null;
+
+            if (!ShouldDisplayBranchField && UserSessionState.BranchId > 0)
+            {
+                model.BranchId = UserSessionState.BranchId;
+            }
+            if (!ShouldDisplayPlantField && UserSessionState.PlantId.HasValue && UserSessionState.PlantId.Value > 0)
+            {
+                model.PlantId = UserSessionState.PlantId.Value;
+            }
+
+            if (model.BranchId <= 0)
+            {
+                errorMessage = "Please select a valid branch.";
+                return;
+            }
+
+            if (model.PlantId <= 0)
+            {
+                errorMessage = "Please select a valid plant.";
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(model.RouteCode))
+            {
+                errorMessage = "Route Code is required.";
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(model.RouteName))
+            {
+                errorMessage = "Route Name is required.";
+                return;
+            }
+
+            if (model.VersionNo <= 0)
+            {
+                errorMessage = "Version number must be at least 1.";
+                return;
+            }
+
+            if (model.EffectiveTo.HasValue && model.EffectiveTo.Value < model.EffectiveFrom)
+            {
+                errorMessage = "Effective To date must be on or after Effective From date.";
+                return;
+            }
+
+            if (model.StatusId <= 0)
+            {
+                errorMessage = "Please select a valid route lifecycle status.";
+                return;
+            }
+
+            // Step Validations: At least 1 step is required
+            if (model.Steps == null || !model.Steps.Any())
+            {
+                errorMessage = "At least one manufacturing operation step is required for the route. Click '+ Add Step' to define an operation.";
+                return;
+            }
+
+            var duplicateSeq = model.Steps
+                .GroupBy(s => s.SequenceNo)
+                .Where(g => g.Count() > 1)
+                .Select(g => g.Key)
+                .ToList();
+
+            if (duplicateSeq.Any())
+            {
+                errorMessage = $"Duplicate step sequence number {duplicateSeq.First()} found. Each operation step must have a unique sequence number.";
+                return;
+            }
+
+            if (IsEdit)
+            {
+                var updateDto = new UpdateProcessRouteMasterDto
+                {
+                    Id = model.Id,
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    RouteCode = model.RouteCode.Trim().ToUpper(),
+                    RouteName = model.RouteName.Trim(),
+                    ProfileId = model.ProfileId > 0 ? model.ProfileId : null,
+                    VersionNo = model.VersionNo,
+                    EffectiveFrom = model.EffectiveFrom,
+                    EffectiveTo = model.EffectiveTo,
+                    StatusId = model.StatusId,
+                    IsActive = model.IsActive,
+                    UpdatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1,
+                    Steps = model.Steps.Select(s => new UpdateProcessRouteStepDto
+                    {
+                        Id = s.Id,
+                        ProcessRouteMasterId = model.Id,
+                        SequenceNo = s.SequenceNo,
+                        ProcessId = s.ProcessId,
+                        MachineTypeId = s.MachineTypeId > 0 ? s.MachineTypeId : null,
+                        MachineId = s.MachineId > 0 ? s.MachineId : null,
+                        IsMandatory = s.IsMandatory,
+                        IsQualityGate = s.IsQualityGate,
+                        QualityPlanCheckpointId = s.QualityPlanCheckpointId > 0 ? s.QualityPlanCheckpointId : null,
+                        IsOutsourced = s.IsOutsourced,
+                        IsActive = s.IsActive,
+                        UpdatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1
+                    }).ToList()
+                };
+
+                var success = await RouteMasterService.UpdateAsync(updateDto);
+                if (success)
+                {
+                    Navigation.NavigateTo("/processroute");
+                }
+                else
+                {
+                    errorMessage = "Failed to update process route. A route version with this Route Code and Version Number may already exist for this plant.";
+                }
+            }
+            else
+            {
+                var createDto = new CreateProcessRouteMasterDto
+                {
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    RouteCode = model.RouteCode.Trim().ToUpper(),
+                    RouteName = model.RouteName.Trim(),
+                    ProfileId = model.ProfileId > 0 ? model.ProfileId : null,
+                    VersionNo = model.VersionNo,
+                    EffectiveFrom = model.EffectiveFrom,
+                    EffectiveTo = model.EffectiveTo,
+                    StatusId = model.StatusId,
+                    IsActive = model.IsActive,
+                    CreatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1,
+                    Steps = model.Steps.Select(s => new CreateProcessRouteStepDto
+                    {
+                        SequenceNo = s.SequenceNo,
+                        ProcessId = s.ProcessId,
+                        MachineTypeId = s.MachineTypeId > 0 ? s.MachineTypeId : null,
+                        MachineId = s.MachineId > 0 ? s.MachineId : null,
+                        IsMandatory = s.IsMandatory,
+                        IsQualityGate = s.IsQualityGate,
+                        QualityPlanCheckpointId = s.QualityPlanCheckpointId > 0 ? s.QualityPlanCheckpointId : null,
+                        IsOutsourced = s.IsOutsourced,
+                        IsActive = s.IsActive,
+                        CreatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1
+                    }).ToList()
+                };
+
+                var newId = await RouteMasterService.CreateAsync(createDto);
+                if (newId > 0)
+                {
+                    Navigation.NavigateTo("/processroute");
+                }
+                else
+                {
+                    errorMessage = "Failed to create process route. Verify that this Route Code and Version Number is unique within the selected plant.";
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error saving process route: {ex.Message}";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    // Step operations
+    private void OpenAddStepModal()
+    {
+        stepModalError = null;
+        stepModalEditingIndex = -1;
+
+        var nextSeq = model.Steps.Any() ? model.Steps.Max(s => s.SequenceNo) + 10 : 10;
+        var firstProc = processList.FirstOrDefault();
+
+        stepModel = new ProcessRouteStepViewModel
+        {
+            ProcessRouteMasterId = model.Id,
+            SequenceNo = nextSeq,
+            ProcessId = firstProc?.Id ?? 0,
+            ProcessCode = firstProc?.ProcessCode ?? string.Empty,
+            ProcessName = firstProc?.ProcessName ?? string.Empty,
+            ProcessCategory = firstProc?.ProcessCategory ?? string.Empty,
+            IsMandatory = true,
+            IsQualityGate = firstProc?.IsQualityRelevant ?? false,
+            IsOutsourced = false,
+            IsActive = true
+        };
+
+        FilterStepMachines(stepModel.MachineTypeId);
+        showStepModal = true;
+    }
+
+    private void OpenEditStepModal(ProcessRouteStepViewModel step)
+    {
+        stepModalError = null;
+        stepModalEditingIndex = model.Steps.IndexOf(step);
+
+        stepModel = new ProcessRouteStepViewModel
+        {
+            Id = step.Id,
+            ProcessRouteMasterId = step.ProcessRouteMasterId,
+            SequenceNo = step.SequenceNo,
+            ProcessId = step.ProcessId,
+            ProcessCode = step.ProcessCode,
+            ProcessName = step.ProcessName,
+            ProcessCategory = step.ProcessCategory,
+            MachineTypeId = step.MachineTypeId,
+            MachineTypeName = step.MachineTypeName,
+            MachineId = step.MachineId,
+            MachineCode = step.MachineCode,
+            MachineName = step.MachineName,
+            IsMandatory = step.IsMandatory,
+            IsQualityGate = step.IsQualityGate,
+            QualityPlanCheckpointId = step.QualityPlanCheckpointId,
+            IsOutsourced = step.IsOutsourced,
+            IsActive = step.IsActive
+        };
+
+        FilterStepMachines(stepModel.MachineTypeId);
+        showStepModal = true;
+    }
+
+    private void CloseStepModal()
+    {
+        showStepModal = false;
+        stepModalEditingIndex = -1;
+        stepModalError = null;
+    }
+
+    private void OnStepProcessIdSelected(int pid)
+    {
+        stepModel.ProcessId = pid;
+        var proc = processList.FirstOrDefault(p => p.Id == pid);
+        if (proc != null)
+        {
+            stepModel.ProcessCode = proc.ProcessCode;
+            stepModel.ProcessName = proc.ProcessName;
+            stepModel.ProcessCategory = proc.ProcessCategory;
+            if (proc.IsQualityRelevant)
+            {
+                stepModel.IsQualityGate = true;
+            }
+        }
+    }
+
+    private void OnStepMachineTypeIdSelected(int? mtId)
+    {
+        stepModel.MachineTypeId = mtId > 0 ? mtId : null;
+        if (stepModel.MachineTypeId.HasValue)
+        {
+            var mt = machineTypeList.FirstOrDefault(m => m.Id == stepModel.MachineTypeId.Value);
+            stepModel.MachineTypeName = mt?.MachineTypeName;
+        }
+        else
+        {
+            stepModel.MachineTypeName = null;
+        }
+
+        FilterStepMachines(stepModel.MachineTypeId);
+
+        // Reset machine if no longer matching
+        if (stepModel.MachineId.HasValue && !filteredStepMachines.Any(m => m.Id == stepModel.MachineId.Value))
+        {
+            stepModel.MachineId = null;
+            stepModel.MachineCode = null;
+            stepModel.MachineName = null;
+        }
+    }
+
+    private void OnStepMachineIdSelected(int? mId)
+    {
+        stepModel.MachineId = mId > 0 ? mId : null;
+        if (stepModel.MachineId.HasValue)
+        {
+            var machine = plantMachineList.FirstOrDefault(m => m.Id == stepModel.MachineId.Value);
+            if (machine != null)
+            {
+                stepModel.MachineCode = machine.MachineCode;
+                stepModel.MachineName = machine.MachineName;
+                if (!stepModel.MachineTypeId.HasValue || stepModel.MachineTypeId.Value == 0)
+                {
+                    stepModel.MachineTypeId = machine.MachineTypeId;
+                    var mt = machineTypeList.FirstOrDefault(t => t.Id == machine.MachineTypeId);
+                    stepModel.MachineTypeName = mt?.MachineTypeName;
+                }
+            }
+        }
+        else
+        {
+            stepModel.MachineCode = null;
+            stepModel.MachineName = null;
+        }
+    }
+
+    private void FilterStepMachines(int? machineTypeId)
+    {
+        if (machineTypeId.HasValue && machineTypeId.Value > 0)
+        {
+            filteredStepMachines = plantMachineList.Where(m => m.MachineTypeId == machineTypeId.Value).ToList();
+        }
+        else
+        {
+            filteredStepMachines = new List<MachineDto>(plantMachineList);
+        }
+    }
+
+    private void SaveStepModal()
+    {
+        stepModalError = null;
+
+        if (stepModel.SequenceNo <= 0)
+        {
+            stepModalError = "Sequence number must be greater than zero.";
+            return;
+        }
+
+        if (stepModel.ProcessId <= 0)
+        {
+            stepModalError = "Please select a valid manufacturing process.";
+            return;
+        }
+
+        // Check for duplicate sequence numbers in model.Steps
+        var isDuplicateSeq = model.Steps.Where((s, idx) => idx != stepModalEditingIndex).Any(s => s.SequenceNo == stepModel.SequenceNo);
+        if (isDuplicateSeq)
+        {
+            stepModalError = $"Sequence number {stepModel.SequenceNo} is already in use by another step in this route.";
+            return;
+        }
+
+        // Enrich names
+        var proc = processList.FirstOrDefault(p => p.Id == stepModel.ProcessId);
+        if (proc != null)
+        {
+            stepModel.ProcessCode = proc.ProcessCode;
+            stepModel.ProcessName = proc.ProcessName;
+            stepModel.ProcessCategory = proc.ProcessCategory;
+        }
+
+        if (stepModel.MachineTypeId.HasValue && stepModel.MachineTypeId.Value > 0)
+        {
+            var mt = machineTypeList.FirstOrDefault(t => t.Id == stepModel.MachineTypeId.Value);
+            stepModel.MachineTypeName = mt?.MachineTypeName;
+        }
+
+        if (stepModel.MachineId.HasValue && stepModel.MachineId.Value > 0)
+        {
+            var m = plantMachineList.FirstOrDefault(x => x.Id == stepModel.MachineId.Value);
+            stepModel.MachineCode = m?.MachineCode;
+            stepModel.MachineName = m?.MachineName;
+        }
+
+        if (stepModalEditingIndex >= 0 && stepModalEditingIndex < model.Steps.Count)
+        {
+            model.Steps[stepModalEditingIndex] = stepModel;
+            stepFeedbackMessage = $"Operation step {stepModel.SequenceNo} updated.";
+        }
+        else
+        {
+            model.Steps.Add(stepModel);
+            stepFeedbackMessage = $"Operation step {stepModel.SequenceNo} added.";
+        }
+
+        model.Steps = model.Steps.OrderBy(s => s.SequenceNo).ToList();
+        isStepFeedbackSuccess = true;
+        showStepModal = false;
+        stepModalEditingIndex = -1;
+    }
+
+    private void RemoveStep(int index)
+    {
+        if (model.Steps.Count <= 1)
+        {
+            stepFeedbackMessage = "A manufacturing route must contain at least one operation step. You cannot remove the last remaining step.";
+            isStepFeedbackSuccess = false;
+            return;
+        }
+
+        if (index >= 0 && index < model.Steps.Count)
+        {
+            var seq = model.Steps[index].SequenceNo;
+            model.Steps.RemoveAt(index);
+            stepFeedbackMessage = $"Step {seq} removed.";
+            isStepFeedbackSuccess = true;
+        }
+    }
+
+    private void MoveStepUp(int index)
+    {
+        if (index <= 0 || index >= model.Steps.Count) return;
+        var current = model.Steps[index];
+        var prev = model.Steps[index - 1];
+
+        // Swap sequence numbers
+        var tempSeq = current.SequenceNo;
+        current.SequenceNo = prev.SequenceNo;
+        prev.SequenceNo = tempSeq;
+
+        model.Steps = model.Steps.OrderBy(s => s.SequenceNo).ToList();
+    }
+
+    private void MoveStepDown(int index)
+    {
+        if (index < 0 || index >= model.Steps.Count - 1) return;
+        var current = model.Steps[index];
+        var next = model.Steps[index + 1];
+
+        // Swap sequence numbers
+        var tempSeq = current.SequenceNo;
+        current.SequenceNo = next.SequenceNo;
+        next.SequenceNo = tempSeq;
+
+        model.Steps = model.Steps.OrderBy(s => s.SequenceNo).ToList();
+    }
+
+    private void Back() => Navigation.NavigateTo("/processroute");
+
+    protected override bool CheckCurrentPageAccess(int? id = null)
+    {
+        if (IsViewMode)
+            return CanViewPage || CanShowInMenuPage;
+        if (IsEdit)
+            return CanEditPage;
+        if (IsCreate)
+            return CanCreatePage;
+        return base.CheckCurrentPageAccess(id);
+    }
+}

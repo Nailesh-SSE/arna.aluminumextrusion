@@ -1,0 +1,70 @@
+@page "/production/my-work/transfer-receipts"
+@using Arna.Aluminium.Extrusion.Web.Services.Http
+@inject HttpService Http
+
+<PageTitle>My transfer receipts</PageTitle>
+<h1>My transfer receipts</h1>
+@if (error != null)
+{
+    <p role="alert">@error</p>
+}
+else if (loading && tasks.Count == 0)
+{
+    <p>Loading assigned transfers…</p>
+}
+else if (tasks.Count == 0)
+{
+    <p>No dispatched transfers are waiting for your receipt.</p>
+}
+else
+{
+    <table class="table">
+        <thead><tr><th>Transfer</th><th>Receiving operation</th><th>Quantity to receive</th><th>Unit ID</th></tr></thead>
+        <tbody>
+        @foreach (var task in tasks)
+        {
+            <tr><td>@task.TransferNumber</td><td>@task.OperationId</td><td>@task.OutstandingQuantity</td><td>@task.UomId</td></tr>
+        }
+        </tbody>
+    </table>
+    @if (hasMore)
+    {
+        <button class="btn btn-secondary" disabled="@loading" @onclick="LoadAsync">Load more</button>
+    }
+}
+<button class="btn btn-secondary" disabled="@loading" @onclick="RefreshAsync">Refresh</button>
+
+@code {
+    private List<TransferReceiptTaskDto> tasks = new();
+    private bool loading;
+    private bool hasMore;
+    private string? error;
+
+    protected override Task OnInitializedAsync() => RefreshAsync();
+
+    private Task RefreshAsync()
+    {
+        tasks.Clear();
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            var afterId = tasks.LastOrDefault()?.TransferId ?? 0;
+            var result = await Http.GetAsync<Result<List<TransferReceiptTaskDto>>>($"api/production-registers/my-work/transfer-receipts?afterId={afterId}");
+            if (result?.IsSuccess != true || result.Data == null)
+            {
+                error = result?.Message ?? "Unable to load assigned transfers.";
+                return;
+            }
+            tasks.AddRange(result.Data);
+            hasMore = result.Data.Count == 50;
+        }
+        catch (HttpApiException exception) { error = exception.Message; }
+        finally { loading = false; }
+    }
+}

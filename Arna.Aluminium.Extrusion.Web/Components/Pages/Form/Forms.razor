@@ -1,0 +1,196 @@
+@page "/forms"
+@page "/form"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IJSRuntime JS
+@inject IFormService FormService
+@inject IPermissionService PermissionService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.ViewModels.AccessControlViewModel
+@using BlazorBootstrap
+
+<PageTitle>Forms & Menus - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <!-- Page Header Card -->
+    <PageHeader Title="Forms & Menus"
+                Description="Configure system navigation screens, routing endpoints, menu hierarchies and icons."
+                IconClass="bi bi-window-stack">
+        @if (CanViewPage)
+        {
+            <button type="button" class="btn-modern-secondary" @onclick="LoadForms" disabled="@isLoading" title="Refresh Forms">
+                <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+            </button>
+        }
+        @if (CanCreatePage)
+        {
+            <button type="button" class="btn-modern-primary" @onclick="NavigateToAdd">
+                <i class="bi bi-plus-lg"></i> Add Form Screen
+            </button>
+        }
+    </PageHeader>
+
+    @if (CanViewPage)
+    {
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center min-vh-50 py-5">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading form routes...</span>
+                </div>
+            </div>
+        }
+        else
+        {
+        <DataGrid TItem="FormViewModel"
+                  Items="@formList"
+                  IsLoading="@isLoading"
+                  SearchPlaceholder="Search form code, form name, route, parent menu..."
+                  SearchPredicate="@((f, term) =>
+                      (!string.IsNullOrEmpty(f.FormCode) && f.FormCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                      (!string.IsNullOrEmpty(f.FormName) && f.FormName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                      (!string.IsNullOrEmpty(f.RouteUrl) && f.RouteUrl.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                      (!string.IsNullOrEmpty(f.ParentFormName) && f.ParentFormName.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+                  DefaultPageSize="10"
+                  ColSpan="8">
+            <HeaderContent>
+                <th class="text-center" style="width: 60px;">NO</th>
+                <DataGridColumnHeader Title="FORM CODE" PropertyName="FormCode" Style="width: 120px;" />
+                <DataGridColumnHeader Title="FORM NAME" PropertyName="FormName" />
+                <DataGridColumnHeader Title="ROUTE / URL" PropertyName="RouteUrl" />
+                <DataGridColumnHeader Title="PARENT MENU" PropertyName="ParentFormName" Style="width: 180px;" />
+                <DataGridColumnHeader Title="ORDER" PropertyName="DisplayOrder" Style="width: 90px;" IsCenter="true" />
+                <th class="text-center" style="width: 110px;">IN MENU</th>
+                @if (CanEditPage || CanDeletePage)
+                {
+                    <th class="text-center" style="width: 110px;">ACTIONS</th>
+                }
+            </HeaderContent>
+            <RowTemplate Context="row">
+                <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+                <td><FormBadge Variant="code">@row.Item.FormCode</FormBadge></td>
+                <td>
+                    <div class="d-flex align-items-center gap-2">
+                        <div class="header-icon-badge" style="width: 24px; height: 24px; font-size: 11px;">
+                            <i class="@(string.IsNullOrEmpty(row.Item.Icon) ? "bi bi-window-stack" : row.Item.Icon) text-primary" style="font-size: 12px !important;"></i>
+                        </div>
+                        <span class="cell-name-bold">@row.Item.FormName</span>
+                    </div>
+                </td>
+                <td><span class="route-code">@row.Item.RouteUrl</span></td>
+                <td>
+                    @if (row.Item.ParentId.HasValue && row.Item.ParentId.Value > 0 && !string.IsNullOrEmpty(row.Item.ParentFormName) && row.Item.ParentFormName != "Root")
+                    {
+                        <span class="badge bg-purple-50 text-purple-700 border border-purple-200 px-2 py-1" style="background: #faf5ff; color: #7e22ce; border-color: #e9d5ff; font-size: 11.5px;">
+                            <i class="bi bi-diagram-3 me-1"></i>@row.Item.ParentFormName
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="badge bg-light text-muted border px-2 py-1" style="font-size: 11.5px;">
+                            Root (None)
+                        </span>
+                    }
+                </td>
+                <td class="text-center">
+                    <span class="badge bg-light text-secondary border px-2 py-1" style="font-size: 11.5px;">
+                        @row.Item.DisplayOrder
+                    </span>
+                </td>
+                <td class="text-center">
+                    <FormBadge Variant="@(row.Item.ShowInMenu ? "active" : "inactive")">@(row.Item.ShowInMenu ? "Visible" : "Hidden")</FormBadge>
+                </td>
+                @if (CanEditPage || CanDeletePage)
+                {
+                    <td class="text-center">
+                        <div class="action-buttons-group justify-content-center">
+                            @if (CanEditPage)
+                            {
+                                <button type="button" class="action-btn action-btn-edit" @onclick="() => NavigateToEdit(row.Item.Id)" title="Edit Form Route">
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                            }
+                            @if (CanDeletePage)
+                            {
+                                <button type="button" class="action-btn action-btn-delete" @onclick="() => DeleteForm(row.Item.Id)" title="Delete Form Route">
+                                    <i class="bi bi-trash3"></i>
+                                </button>
+                            }
+                        </div>
+                    </td>
+                }
+            </RowTemplate>
+        </DataGrid>
+        }
+    }
+}
+
+@code {
+    private bool isLoading = true;
+    private List<FormViewModel> formList = new();
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadForms();
+    }
+
+    private async Task LoadForms()
+    {
+        isLoading = true;
+        try
+        {
+            var dtos = await FormService.GetFormsAsync() ?? new List<FormDto>();
+            var parentMap = dtos.ToDictionary(x => x.Id, x => x.FormName ?? string.Empty);
+
+            formList = dtos.Select(d => new FormViewModel
+            {
+                Id = d.Id,
+                FormCode = d.FormCode ?? "",
+                FormName = d.FormName ?? "",
+                FormUrl = d.FormUrl ?? "",
+                ParentId = d.ParentId,
+                ParentFormName = (d.ParentId.HasValue && d.ParentId.Value > 0 && parentMap.TryGetValue(d.ParentId.Value, out var pName) && !string.IsNullOrWhiteSpace(pName)) ? pName : "Root",
+                DisplayIndex = d.DisplayIndex,
+                MenuIconClass = d.MenuIconClass ?? "bi bi-app",
+                ShowInMenu = d.ShowInMenu,
+                IsActive = d.IsActive
+            }).ToList();
+        }
+        catch
+        {
+            formList = new List<FormViewModel>();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/forms/add");
+    private void NavigateToEdit(int id) => Navigation.NavigateTo($"/forms/edit/{id}");
+
+    private async Task DeleteForm(int id)
+    {
+        bool confirm = await JS.InvokeAsync<bool>("confirm", "Delete this form route?");
+        if (confirm)
+        {
+            try
+            {
+                await FormService.DeleteAsync(id);
+                await UserSessionState.RefreshMenuFormsAsync(FormService, PermissionService, SessionPersistence);
+                await LoadForms();
+            }
+            catch (Exception ex)
+            {
+                await JS.InvokeVoidAsync("alert", $"Failed to delete form: {ex.Message}");
+            }
+        }
+    }
+}

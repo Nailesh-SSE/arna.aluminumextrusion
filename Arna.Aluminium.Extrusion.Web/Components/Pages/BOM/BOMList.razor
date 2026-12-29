@@ -1,0 +1,350 @@
+@page "/bom"
+@page "/boms"
+@page "/billofmaterial"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IBillOfMaterialService BOMService
+@inject IDieMasterService DieService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Bills of Materials - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Bills of Materials" Description="Production formulas, raw material billet/alloy mix, scrap allowances, and qualified extrusion dies." IconClass="bi bi-diagram-3">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadData" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+        @if (CanCreatePage)
+        {
+            <button type="button" class="btn-modern-primary" @onclick="NavigateToAdd">
+                <i class="bi bi-plus-lg"></i> Create BOM Version
+            </button>
+        }
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    @if (profilesNeedingBOM.Any())
+    {
+        <div class="alert alert-warning border shadow-xs d-flex align-items-center justify-content-between mb-3 py-2 px-3">
+            <div class="d-flex align-items-center gap-3">
+                <i class="bi bi-exclamation-circle-fill text-warning fs-4"></i>
+                <div>
+                    <strong class="text-dark">Tooling Qualified Awaiting BOM:</strong>
+                    <span class="text-muted small ms-1">@profilesNeedingBOM.Count profile(s) have qualified active dies without an approved BOM recipe.</span>
+                    <div class="mt-1 d-flex flex-wrap gap-2">
+                        @foreach (var p in profilesNeedingBOM.Take(3))
+                        {
+                            <span class="badge bg-light text-dark border">
+                                Profile: <strong>@p.ProfileCode</strong> (Die: @p.DieCode)
+                            </span>
+                        }
+                    </div>
+                </div>
+            </div>
+            <button type="button" class="btn btn-sm btn-warning fw-semibold shadow-xs" @onclick="@(() => NavigateToCreateBOMForProfile(profilesNeedingBOM.First().ProfileId, profilesNeedingBOM.First().DieId))">
+                <i class="bi bi-plus-lg me-1"></i> Create BOM
+            </button>
+        </div>
+    }
+
+
+    <DataGrid TItem="BillOfMaterialViewModel"
+              Items="@DisplayedBOMs"
+              IsLoading="@isLoading"
+              SearchPlaceholder="Search BOM code, BOM name, parent item, profile, route..."
+              SearchPredicate="@((b, term) =>
+                  (!string.IsNullOrEmpty(b.BOMCode) && b.BOMCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(b.BOMName) && b.BOMName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(b.ParentItemCode) && b.ParentItemCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(b.ParentItemName) && b.ParentItemName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(b.ProfileCode) && b.ProfileCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(b.ProcessRouteName) && b.ProcessRouteName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(b.StatusName) && b.StatusName.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+              DefaultPageSize="10"
+              ColSpan="10">
+        <HeaderContent>
+            <th class="text-center" style="width: 60px;">NO</th>
+            <DataGridColumnHeader Title="BOM CODE" PropertyName="BOMCode" Style="width: 140px;" />
+            <DataGridColumnHeader Title="BOM NAME" PropertyName="BOMName" />
+            <DataGridColumnHeader Title="PARENT ITEM / PROFILE" PropertyName="ParentItemName" />
+            <DataGridColumnHeader Title="VER." PropertyName="VersionNo" HeaderClass="text-center" Style="width: 70px;" />
+            <DataGridColumnHeader Title="BASE QTY" PropertyName="BaseQuantity" HeaderClass="text-end" Style="width: 120px;" />
+            <th class="text-center" style="width: 100px;">COMPONENTS</th>
+            <th class="text-center" style="width: 90px;">DIES</th>
+            <DataGridColumnHeader Title="STATUS" PropertyName="StatusName" Style="width: 140px;" />
+            @if (CanEditPage || CanDeletePage || CanViewPage)
+            {
+                <th class="text-center" style="width: 140px;">ACTIONS</th>
+            }
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+            <td>
+                <code class="code-badge">@row.Item.BOMCode</code>
+                @if (row.Item.IsDefault)
+                {
+                    <span class="badge bg-success-subtle text-success border border-success-subtle d-block mt-1" style="font-size: 10px;">DEFAULT</span>
+                }
+            </td>
+            <td>
+                <div class="d-flex align-items-center gap-2">
+                    <div class="header-icon-badge" style="width: 28px; height: 28px; font-size: 13px;">
+                        <i class="bi bi-diagram-3 text-primary" style="font-size: 14px !important;"></i>
+                    </div>
+                    <div>
+                        <span class="cell-name-bold">@row.Item.BOMName</span>
+                        <div class="text-muted small">Route: @(string.IsNullOrEmpty(row.Item.ProcessRouteName) ? "Standard Route" : row.Item.ProcessRouteName)</div>
+                    </div>
+                </div>
+            </td>
+            <td>
+                <div>
+                    <span>@row.Item.ParentItemCode</span> - @row.Item.ParentItemName
+                    @if (!string.IsNullOrEmpty(row.Item.ProfileCode))
+                    {
+                        <div class="text-muted small">Profile: @row.Item.ProfileCode</div>
+                    }
+                </div>
+            </td>
+            <td class="text-center">
+                <span class="badge bg-light text-dark border">v@(row.Item.VersionNo)</span>
+            </td>
+            <td class="text-end">
+                <span>@row.Item.BaseQuantity.ToString("N0") @row.Item.BaseUomCode</span>
+            </td>
+            <td class="text-center">
+                <span class="badge bg-primary-subtle text-primary border">@row.Item.Items.Count Items</span>
+            </td>
+            <td class="text-center">
+                <span class="badge bg-secondary-subtle text-secondary border">@row.Item.DieAssignments.Count Tooling</span>
+            </td>
+            <td>
+                <span class="@GetBOMStatusBadgeClass(row.Item.StatusCode)">
+                    @(string.IsNullOrWhiteSpace(row.Item.StatusName) ? "Active" : row.Item.StatusName)
+                </span>
+            </td>
+            @if (CanEditPage || CanDeletePage || CanViewPage)
+            {
+                <td class="text-center">
+                    <div class="action-buttons-group justify-content-center">
+                        @if (CanViewPage)
+                        {
+                            <button type="button" class="action-btn action-btn-view" @onclick="() => NavigateToView(row.Item.Id)" title="View BOM">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                        }
+                        @if (CanEditPage)
+                        {
+                            <button type="button" class="action-btn action-btn-edit" @onclick="() => NavigateToEdit(row.Item.Id)" title="Edit BOM">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                        }
+                        @if (CanDeletePage)
+                        {
+                            <button type="button" class="action-btn action-btn-delete" @onclick="() => ConfirmDelete(row.Item)" title="Delete BOM">
+                                <i class="bi bi-trash3"></i>
+                            </button>
+                        }
+                    </div>
+                </td>
+            }
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    protected override string PagePermissionKey => "/bom";
+
+    private bool isLoading = true;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback;
+    private List<BillOfMaterialViewModel> bomList = new();
+
+    private IEnumerable<BillOfMaterialViewModel> DisplayedBOMs => bomList;
+    private List<ProfileNeedingBOMModel> profilesNeedingBOM = new();
+
+    public class ProfileNeedingBOMModel
+    {
+        public int ProfileId { get; set; }
+        public string ProfileCode { get; set; } = string.Empty;
+        public int DieId { get; set; }
+        public string DieCode { get; set; } = string.Empty;
+    }
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        feedbackMessage = null;
+        try
+        {
+            var dtos = await BOMService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0);
+            bomList = dtos?.Select(b => new BillOfMaterialViewModel
+            {
+                Id = b.Id,
+                BranchId = b.BranchId,
+                BranchName = b.BranchName,
+                PlantId = b.PlantId,
+                PlantCode = b.PlantCode,
+                PlantName = b.PlantName,
+                BOMCode = b.BOMCode,
+                BOMName = b.BOMName,
+                ParentItemId = b.ParentItemId,
+                ParentItemCode = b.ParentItemCode,
+                ParentItemName = b.ParentItemName,
+                ProfileId = b.ProfileId,
+                ProfileCode = b.ProfileCode,
+                ProfileName = b.ProfileDescription,
+                VersionNo = b.VersionNo,
+                BaseQuantity = b.BaseQuantity,
+                BaseUomId = b.BaseUomId,
+                BaseUomCode = b.BaseUomCode,
+                ProcessRouteId = b.ProcessRouteId,
+                ProcessRouteCode = b.ProcessRouteCode,
+                ProcessRouteName = b.ProcessRouteName,
+                EffectiveFrom = b.EffectiveFrom,
+                EffectiveTo = b.EffectiveTo,
+                StatusId = b.StatusId,
+                StatusCode = b.StatusCode,
+                StatusName = b.StatusName,
+                IsDefault = b.IsDefault,
+                IsActive = b.IsActive,
+                Items = b.Items.Select(i => new BillOfMaterialItemViewModel
+                {
+                    Id = i.Id,
+                    BillOfMaterialId = i.BillOfMaterialId,
+                    LineNo = i.LineNo,
+                    ComponentItemId = i.ComponentItemId,
+                    ComponentItemCode = i.ComponentItemCode,
+                    ComponentItemName = i.ComponentItemName,
+                    AlloyId = i.AlloyId,
+                    AlloyCode = i.AlloyCode,
+                    QuantityPerBase = i.QuantityPerBase,
+                    UomId = i.UomId,
+                    UomCode = i.UomCode,
+                    ScrapPercent = i.ScrapPercent,
+                    IssueStageProcessId = i.IssueStageProcessId,
+                    IssueStageProcessName = i.IssueStageProcessName,
+                    IsRequired = i.IsRequired,
+                    Remarks = i.Remarks,
+                    IsActive = i.IsActive
+                }).ToList(),
+                DieAssignments = b.DieAssignments.Select(d => new BOMDieAssignmentViewModel
+                {
+                    Id = d.Id,
+                    BillOfMaterialId = d.BillOfMaterialId,
+                    DieId = d.DieId,
+                    DieCode = d.DieCode,
+                    DieDescription = d.DieDescription,
+                    PriorityNo = d.PriorityNo,
+                    EffectiveFrom = d.EffectiveFrom,
+                    EffectiveTo = d.EffectiveTo,
+                    IsDefault = d.IsDefault,
+                    IsActive = d.IsActive
+                }).ToList()
+            }).ToList() ?? new List<BillOfMaterialViewModel>();
+
+            // Check for profiles with ACTIVE dies but no approved BOM
+            try
+            {
+                var dies = await DieService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0);
+                var activeDies = dies?.Where(d => string.Equals(d.StatusCode, "ACTIVE", StringComparison.OrdinalIgnoreCase) && d.ProfileId > 0).ToList() ?? new();
+
+                var approvedProfileIds = bomList
+                    .Where(b => (string.Equals(b.StatusCode, "APPROVED", StringComparison.OrdinalIgnoreCase) || string.Equals(b.StatusCode, "BOM_APPROVED", StringComparison.OrdinalIgnoreCase)) && b.ProfileId.HasValue)
+                    .Select(b => b.ProfileId!.Value)
+                    .ToHashSet();
+
+                profilesNeedingBOM = activeDies
+                    .Where(d => !approvedProfileIds.Contains(d.ProfileId))
+                    .GroupBy(d => d.ProfileId)
+                    .Select(g => new ProfileNeedingBOMModel
+                    {
+                        ProfileId = g.Key,
+                        ProfileCode = g.First().ProfileCode ?? $"Profile #{g.Key}",
+                        DieId = g.First().Id,
+                        DieCode = g.First().DieCode
+                    })
+                    .ToList();
+            }
+            catch
+            {
+                profilesNeedingBOM = new();
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error loading BOM records: {ex.Message}";
+            isSuccessFeedback = false;
+            bomList = new List<BillOfMaterialViewModel>();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/bom/add");
+    private void NavigateToCreateBOMForProfile(int profileId, int dieId) => Navigation.NavigateTo($"/bom/add?profileId={profileId}&dieId={dieId}");
+    private void NavigateToEdit(int id) => Navigation.NavigateTo($"/bom/edit/{id}");
+    private void NavigateToView(int id) => Navigation.NavigateTo($"/bom/view/{id}");
+
+    private async Task ConfirmDelete(BillOfMaterialViewModel item)
+    {
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", $"Are you sure you want to delete BOM '{item.BOMCode}' v{item.VersionNo}? This will also delete component line definitions and tooling assignments.");
+        if (!confirmed) return;
+
+        try
+        {
+            var success = await BOMService.DeleteAsync(item.Id);
+            if (success)
+            {
+                feedbackMessage = $"BOM '{item.BOMCode}' v{item.VersionNo} deleted successfully.";
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+            else
+            {
+                feedbackMessage = "Cannot delete BOM. It has already been approved in technical reviews.";
+                isSuccessFeedback = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+    }
+
+    private string GetBOMStatusBadgeClass(string? code)
+    {
+        return code?.ToUpper() switch
+        {
+            "BOM_APPROVED" => "badge bg-success-subtle text-success border border-success-subtle",
+            "BOM_DRAFT" => "badge bg-warning-subtle text-warning border border-warning-subtle",
+            "BOM_OBSOLETE" => "badge bg-danger-subtle text-danger border border-danger-subtle",
+            _ => "badge bg-primary-subtle text-primary border border-primary-subtle"
+        };
+    }
+}

@@ -1,0 +1,262 @@
+@page "/bundle/add"
+@page "/bundle/edit/{Id:int}"
+@page "/bundle/view/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IBundleService EntityService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core.PackingAndFinishedGoods
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>@(IsViewMode ? "View Bundle" : (IsEdit ? "Edit Bundle" : "Add Bundle")) - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (IsCreate && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/bundle" ButtonText="Back to Bundles" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-archive"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">
+                        @(IsViewMode ? "View Bundle" : (IsEdit ? "Edit Bundle" : "Add New Bundle"))
+                    </h3>
+                    <p class="erp-header-subtitle">Packed finished profile bundles with weights and labels.</p>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                @if (IsViewMode && CanEditPage)
+                {
+                    <button type="button" class="btn-modern-primary" @onclick="@(() => Navigation.NavigateTo($"/bundle/edit/{Id}"))">
+                        <i class="bi bi-pencil"></i> Edit
+                    </button>
+                }
+                <button type="button" class="btn-erp-back" @onclick="Back">
+                    <i class="bi bi-arrow-left"></i> Back to List
+                </button>
+            </div>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading...</span>
+                </div>
+            </div>
+        }
+        else if (notFound)
+        {
+            <div class="p-4 text-center flex-grow-1">
+                <div class="alert alert-warning d-inline-block shadow-sm">
+                    <h5 class="fw-bold">Record Not Found</h5>
+                    <p class="mb-3">The requested Bundle record could not be found in your authorized scope.</p>
+                    <button type="button" class="btn-modern-primary" @onclick="Back">Back to List</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                    <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+                </div>
+            }
+
+            <EditForm Model="@model" OnValidSubmit="SaveAsync" autocomplete="off" class="erp-form-flex-container">
+                <DataAnnotationsValidator />
+
+                <div class="erp-form-scrollable-body">
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-info-circle text-dark"></i>
+                                <span>Bundle Details</span>
+                            </div>
+                            @if (IsViewMode)
+                            {
+                                <span class="badge bg-secondary-subtle text-secondary border">Read-Only Mode</span>
+                            }
+                        </div>
+
+                        <div class="row g-3">
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Bundle No</label>
+                                <input type="text" class="form-control" @bind="model.BundleNo" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Packing Order Id</label>
+                                <input type="number" step="1" class="form-control" @bind="model.PackingOrderId" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Sales Order Item Id</label>
+                                <input type="number" step="1" class="form-control" @bind="model.SalesOrderItemId" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Production Batch Id</label>
+                                <input type="number" step="1" class="form-control" @bind="model.ProductionBatchId" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Item Id</label>
+                                <input type="number" step="1" class="form-control" @bind="model.ItemId" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Packing Specification Id</label>
+                                <input type="number" step="1" class="form-control" @bind="model.PackingSpecificationId" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Profile Id</label>
+                                <input type="number" step="1" class="form-control" @bind="model.ProfileId" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Customer Id</label>
+                                <input type="number" step="1" class="form-control" @bind="model.CustomerId" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Packing Type Id</label>
+                                <input type="number" step="1" class="form-control" @bind="model.PackingTypeId" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Quantity</label>
+                                <input type="number" step="0.001" class="form-control" @bind="model.Quantity" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Uom Id</label>
+                                <input type="number" step="1" class="form-control" @bind="model.UomId" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Net Weight</label>
+                                <input type="number" step="0.001" class="form-control" @bind="model.NetWeight" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Gross Weight</label>
+                                <input type="number" step="0.001" class="form-control" @bind="model.GrossWeight" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Status Id</label>
+                                <input type="number" step="1" class="form-control" @bind="model.StatusId" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Barcode Id</label>
+                                <input type="number" step="1" class="form-control" @bind="model.BarcodeId" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Packed By User Id</label>
+                                <input type="number" step="1" class="form-control" @bind="model.PackedByUserId" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Packed On</label>
+                                <input type="datetime-local" class="form-control" @bind="model.PackedOn" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Packing Order Item Id</label>
+                                <input type="number" step="1" class="form-control" @bind="model.PackingOrderItemId" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4 d-flex align-items-center pt-3">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="fld_IsActive" @bind="model.IsActive" disabled="@IsViewMode" />
+                                    <label class="form-check-label" for="fld_IsActive">Active</label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                @if (!IsViewMode)
+                {
+                    <div class="erp-form-footer-card">
+                        <button type="button" class="btn-modern-secondary" @onclick="Back">Cancel</button>
+                        <button type="submit" class="btn-modern-primary" disabled="@isSaving">
+                            @if (isSaving)
+                            {
+                                <span class="spinner-border spinner-border-sm me-1"></span>
+                            }
+                            <i class="bi bi-check-lg"></i> @(IsEdit ? "Update" : "Save")
+                        </button>
+                    </div>
+                }
+            </EditForm>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private BundleRecordDto model = new() { IsActive = true };
+    private bool isLoading;
+    private bool isSaving;
+    private bool notFound;
+    private string? errorMessage;
+
+    private bool IsViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
+    private bool IsEdit => Id > 0 && !IsViewMode;
+    private bool IsCreate => Id <= 0 && !IsViewMode;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Id > 0)
+        {
+            isLoading = true;
+            try
+            {
+                var res = await EntityService.GetByIdAsync(Id);
+                if (res.IsSuccess && res.Data != null)
+                {
+                    model = res.Data;
+                }
+                else
+                {
+                    notFound = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+            }
+            finally
+            {
+                isLoading = false;
+            }
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (isSaving) return;
+        isSaving = true;
+        errorMessage = null;
+        try
+        {
+            var res = IsEdit
+                ? await EntityService.UpdateAsync(Id, model)
+                : await EntityService.CreateAsync(model);
+            if (res.IsSuccess)
+            {
+                Back();
+            }
+            else
+            {
+                errorMessage = res.Message;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void Back() => Navigation.NavigateTo("/bundle");
+}

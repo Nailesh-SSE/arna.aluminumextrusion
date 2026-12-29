@@ -1,0 +1,173 @@
+@page "/coolinglog"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject ICoolingLogService CoolingService
+@inject IProductionOperationService OpService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Share.Models
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Cooling & Quench Logs - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Cooling & Quench Logs" Description="Post-extrusion cooling methods, temperatures, cooling rates, and flow rates." IconClass="bi bi-snow">
+        <FormButton Variant="clear" OnClick="LoadData" Disabled="@isLoading" IconClass="@($"bi bi-arrow-clockwise {(isLoading ? "spin" : "")}")">Refresh</FormButton>
+        @if (CanCreatePage)
+        {
+            <FormButton Variant="save" OnClick="@(() => Navigation.NavigateTo("/coolinglog/add"))" IconClass="bi bi-plus-lg">Log Cooling</FormButton>
+        }
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">@feedbackMessage<button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button></div>
+    }
+
+    <DataGrid TItem="CoolingLogDto"
+              Items="@filteredList"
+              IsLoading="@isLoading"
+              ServerSide="@(selectedFilter == "ALL")"
+              ServerTotalCount="@serverTotalCount"
+              OnServerQuery="HandleServerQuery"
+              SearchPlaceholder="Search Run #, Operation, Method, Medium, Operator..."
+              SearchPredicate="@((x, term) =>
+                  (!string.IsNullOrEmpty(x.ExtrusionRunNo) && x.ExtrusionRunNo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(x.OperationSummary) && x.OperationSummary.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(x.CoolingMethod) && x.CoolingMethod.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(x.CoolingMedium) && x.CoolingMedium.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(x.OperatorUserName) && x.OperatorUserName.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+              DefaultPageSize="25"
+              ColSpan="8">
+        <FilterToolbarContent>
+            <div class="erp-filter-segmented d-flex" role="tablist">
+                <button type="button" class="erp-filter-tab @(selectedFilter == "ALL" ? "active" : "")" @onclick='@(() => SetFilter("ALL"))'>
+                    <span>All</span><span class="erp-filter-badge">@list.Count</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedFilter == "PENDING" ? "active" : "")" @onclick='@(() => SetFilter("PENDING"))'>
+                    <span class="text-warning">Pending</span><span class="erp-filter-badge">@list.Count(x => x.IsActive && !x.EndTime.HasValue)</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedFilter == "COMPLETED" ? "active" : "")" @onclick='@(() => SetFilter("COMPLETED"))'>
+                    <span class="text-success">Completed</span><span class="erp-filter-badge">@list.Count(x => x.EndTime.HasValue)</span>
+                </button>
+            </div>
+        </FilterToolbarContent>
+        <HeaderContent>
+            <th class="text-center" style="width: 55px;">NO</th>
+            <DataGridColumnHeader Title="EXTRUSION RUN" PropertyName="ExtrusionRunNo" Style="width: 150px;" />
+            <DataGridColumnHeader Title="OPERATION" PropertyName="OperationSummary" />
+            <DataGridColumnHeader Title="METHOD / MEDIUM" PropertyName="CoolingMethod" Style="width: 160px;" />
+            <DataGridColumnHeader Title="IN / OUT TEMP" PropertyName="InputTemperature" Style="width: 140px;" />
+            <DataGridColumnHeader Title="OPERATOR" PropertyName="OperatorUserName" Style="width: 150px;" />
+            <th class="text-center" style="width: 210px;">ACTIONS</th>
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted small fw-semibold">@row.Index</td>
+            <td><code class="code-badge">@row.Item.ExtrusionRunNo</code></td>
+            <td>@row.Item.OperationSummary</td>
+            <td>@(row.Item.CoolingMethod ?? "-") / @(row.Item.CoolingMedium ?? "-")</td>
+            <td>@(row.Item.InputTemperature?.ToString("N1") ?? "-")°C ➔ @(row.Item.OutputTemperature?.ToString("N1") ?? "-")°C</td>
+            <td>
+                @row.Item.OperatorUserName
+                @if (!row.Item.EndTime.HasValue && row.Item.ClaimedByUserId.HasValue && row.Item.ClaimedByUserId.Value != CurrentUserId)
+                {
+                    <div class="mt-1"><span class="badge bg-warning text-dark">In Progress (Claimed by @(row.Item.ClaimedByUserName ?? $"User #{row.Item.ClaimedByUserId}"))</span></div>
+                }
+            </td>
+            <td class="text-center">
+                <div class="d-flex justify-content-center gap-1 align-items-center">
+                    @if (CanEditPage && !row.Item.EndTime.HasValue)
+                    {
+                        bool claimedByOther = row.Item.ClaimedByUserId.HasValue && row.Item.ClaimedByUserId.Value != CurrentUserId;
+                        <button type="button" class="btn btn-sm btn-primary py-0 px-2" disabled="@claimedByOther" title="@(claimedByOther ? $"Claimed by {row.Item.ClaimedByUserName}" : "Claim & Proceed")" @onclick="@(() => ClaimAndProceed(row.Item.Id))">
+                            <i class="bi bi-play-fill me-1"></i>Proceed
+                        </button>
+                        @if (claimedByOther && (IsAdminRole || UserSessionState.IsSuperAdmin || IsBranchSuperAdmin))
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-warning py-0 px-2" title="Release Worker Claim" @onclick="@(() => ReleaseClaim(row.Item))">Release</button>
+                        }
+                    }
+                    <button type="button" class="action-btn action-btn-view" title="View" @onclick="@(() => Navigation.NavigateTo($"/coolinglog/view/{row.Item.Id}"))"><i class="bi bi-eye"></i></button>
+                    @if (CanEditPage && row.Item.CanEdit && !row.Item.EndTime.HasValue)
+                    {
+                        bool lockEdit = row.Item.ClaimedByUserId.HasValue && row.Item.ClaimedByUserId.Value != CurrentUserId && !IsAdminRole && !UserSessionState.IsSuperAdmin && !IsBranchSuperAdmin;
+                        <button type="button" class="action-btn action-btn-edit" disabled="@lockEdit" title="Edit" @onclick="@(() => Navigation.NavigateTo($"/coolinglog/edit/{row.Item.Id}"))"><i class="bi bi-pencil"></i></button>
+                    }
+                    @if (CanDeletePage && row.Item.CanDelete && !row.Item.EndTime.HasValue) { <button type="button" class="action-btn action-btn-delete" title="Delete" @onclick="@(() => ConfirmDelete(row.Item))"><i class="bi bi-trash"></i></button> }
+                </div>
+            </td>
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    private List<CoolingLogDto> list = new();
+    private string selectedFilter = "PENDING";
+    private int serverTotalCount;
+    private PagedQueryRequest currentPaging = new(1, 25);
+    private IEnumerable<CoolingLogDto> filteredList => selectedFilter switch
+    {
+        "PENDING" => list.Where(x => x.IsActive && !x.EndTime.HasValue),
+        "COMPLETED" => list.Where(x => x.EndTime.HasValue),
+        _ => list
+    };
+    private bool isLoading = true;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback;
+    protected override async Task OnPageInitializedAsync() => await LoadData();
+    private async Task SetFilter(string filter) { selectedFilter = filter; await LoadData(); }
+    private Task HandleServerQuery(PagedQueryRequest paging) { currentPaging = paging; return LoadData(); }
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            if (selectedFilter == "ALL")
+            {
+                var paged = await CoolingService.GetPagedAsync(currentPaging, CurrentBranchId, CurrentPlantId ?? 0);
+                list = paged.Items;
+                serverTotalCount = paged.TotalCount;
+            }
+            else
+            {
+                list = await CoolingService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0);
+                serverTotalCount = list.Count;
+            }
+        }
+        finally { isLoading = false; }
+    }
+
+    private async Task ClaimAndProceed(int id)
+    {
+        feedbackMessage = null;
+        var res = await OpService.ClaimStageTaskAsync("COOLING_LOG", id, CurrentUserId);
+        if (res.IsSuccess)
+            Navigation.NavigateTo($"/coolinglog/edit/{id}");
+        else
+        {
+            feedbackMessage = res.Message;
+            isSuccessFeedback = false;
+            await LoadData();
+        }
+    }
+
+    private async Task ReleaseClaim(CoolingLogDto item)
+    {
+        var res = await OpService.ReleaseStageTaskClaimAsync("COOLING_LOG", item.Id, CurrentUserId);
+        feedbackMessage = res.IsSuccess ? $"Claim released for cooling log #{item.Id}." : res.Message;
+        isSuccessFeedback = res.IsSuccess;
+        await LoadData();
+    }
+    private async Task ConfirmDelete(CoolingLogDto item)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Delete Cooling Log for {item.ExtrusionRunNo}?")) return;
+        if (await CoolingService.DeleteAsync(item.Id)) await LoadData();
+    }
+}

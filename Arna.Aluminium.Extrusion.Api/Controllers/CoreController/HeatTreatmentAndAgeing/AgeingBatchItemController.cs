@@ -1,0 +1,63 @@
+using Arna.Aluminium.Extrusion.Api.Extensions;
+using Arna.Aluminium.Extrusion.Application.Core.HeatTreatmentAndAgeing.AgeingBatchItem.Commands;
+using Arna.Aluminium.Extrusion.Application.Core.HeatTreatmentAndAgeing.AgeingBatchItem.Queries;
+using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos;
+using Arna.Aluminium.Extrusion.Share.Models;
+using MediatR;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Arna.Aluminium.Extrusion.Api.Controllers.CoreController.HeatTreatmentAndAgeing;
+
+[Microsoft.AspNetCore.Authorization.Authorize(AuthenticationSchemes = "ProductionSession")]
+[ApiController]
+[Route("api/heat-treatment/ageing-batch-item")]
+public class AgeingBatchItemController(ISender sender) : ControllerBase
+{
+    [HttpGet]
+    public async Task<ActionResult<List<AgeingBatchItemRecordDto>>> GetAll(
+        [FromQuery] int companyId = 0,
+        [FromQuery] int branchId = 0,
+        [FromQuery] int plantId = 0)
+    {
+        var ho = Request.ResolveCompanyId(companyId);
+        var (co, pl, _) = Request.ResolveScopeWithAllowedPlants(branchId, plantId);
+        return Ok(await sender.Send(new GetAllAgeingBatchItemRecordsQuery(co, pl, ho)));
+    }
+
+    [HttpGet("{id:int}")]
+    public async Task<ActionResult<Result<AgeingBatchItemRecordDto>>> GetById(int id)
+    {
+        var ho = Request.ResolveCompanyId();
+        var (co, pl, _) = Request.ResolveScopeWithAllowedPlants();
+        var result = await sender.Send(new GetAgeingBatchItemByIdQuery(id, co, pl, ho));
+        return result.IsSuccess ? Ok(result) : NotFound(result);
+    }
+
+    [HttpPost]
+    public async Task<ActionResult<Result<int>>> Create([FromBody] AgeingBatchItemRecordDto dto)
+    {
+        var (co, pl, _) = Request.ResolveScopeWithAllowedPlants();
+        var userId = Request.ResolveUserId();
+        var result = await sender.Send(new CreateAgeingBatchItemCommand(dto, co, pl, userId));
+        return result.IsSuccess ? Ok(result) : BadRequest(result);
+    }
+
+    [HttpPut("{id:int}")]
+    public async Task<ActionResult<Result<int>>> Update(int id, [FromBody] AgeingBatchItemRecordDto dto)
+    {
+        dto.Id = id;
+        var (co, pl, _) = Request.ResolveScopeWithAllowedPlants();
+        var userId = Request.ResolveUserId();
+        var result = await sender.Send(new UpdateAgeingBatchItemCommand(dto, co, pl, userId));
+        return result.IsSuccess ? Ok(result) : BadRequest(result);
+    }
+
+    [HttpDelete("{id:int}")]
+    public async Task<ActionResult<Result<int>>> Delete(int id)
+    {
+        var (co, pl, _) = Request.ResolveScopeWithAllowedPlants();
+        var userId = Request.ResolveUserId();
+        var result = await sender.Send(new DeleteAgeingBatchItemCommand(id, co, pl, userId));
+        return result.IsSuccess ? Ok(result) : BadRequest(result);
+    }
+}

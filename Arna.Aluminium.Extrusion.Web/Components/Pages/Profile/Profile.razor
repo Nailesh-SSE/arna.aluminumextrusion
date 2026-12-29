@@ -1,0 +1,315 @@
+@page "/profile"
+@page "/profiles"
+@page "/profilemaster"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IProfileMasterService ProfileService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Profiles - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Profiles" Description="Die sections, engineering drawings, alloy specifications, dimensions, tolerances, and plant availability." IconClass="bi bi-grid-3x3">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadData" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+        @if (CanCreatePage)
+        {
+            <button type="button" class="btn-modern-primary" @onclick="NavigateToAdd">
+                <i class="bi bi-plus-lg"></i> Add Profile
+            </button>
+        }
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <DataGrid TItem="ProfileViewModel"
+              Items="@profileList"
+              IsLoading="@isLoading"
+              SearchPlaceholder="Search profile code, profile name, alloy, drawing number..."
+              SearchPredicate="@((p, term) =>
+                  (!string.IsNullOrEmpty(p.ProfileCode) && p.ProfileCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(p.ProfileName) && p.ProfileName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(p.AlloyCode) && p.AlloyCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(p.TemperCode) && p.TemperCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(p.DrawingNumber) && p.DrawingNumber.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+              DefaultPageSize="10"
+              ColSpan="9">
+        <HeaderContent>
+            <th class="text-center" style="width: 60px;">NO</th>
+            <DataGridColumnHeader Title="PROFILE CODE" PropertyName="ProfileCode" Style="width: 140px;" />
+            <DataGridColumnHeader Title="PROFILE NAME" PropertyName="ProfileName" />
+            <th style="width: 160px;">ALLOY / TEMPER</th>
+            <DataGridColumnHeader Title="WEIGHT (KG/M)" PropertyName="NominalWeightPerMeterKg" Style="width: 130px;" />
+            <DataGridColumnHeader Title="DRAWING / CROSS-SECTION" PropertyName="DrawingNumber" Style="width: 170px;" />
+            <th class="text-center" style="width: 100px;">DIMENSIONS</th>
+            <th class="text-center" style="width: 100px;">STATUS</th>
+            @if (CanViewPage || CanEditPage || CanDeletePage)
+            {
+                <th class="text-center" style="width: 140px;">ACTIONS</th>
+            }
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+            <td>
+                <code class="code-badge">@row.Item.ProfileCode</code>
+            </td>
+            <td>
+                <div class="d-flex align-items-center gap-2">
+                    <div class="header-icon-badge" style="width: 28px; height: 28px; font-size: 13px;">
+                        <i class="bi bi-grid-3x3 text-primary" style="font-size: 14px !important;"></i>
+                    </div>
+                    <span class="cell-name-bold">@row.Item.ProfileName</span>
+                </div>
+            </td>
+            <td>
+                <div>
+                    <span class="fw-medium">@row.Item.AlloyCode</span>
+                    @if (!string.IsNullOrWhiteSpace(row.Item.TemperCode))
+                    {
+                        <span class="badge bg-secondary-subtle text-secondary ms-1">@row.Item.TemperCode</span>
+                    }
+                </div>
+            </td>
+            <td>
+                <span>@(row.Item.NominalWeightPerMeterKg.HasValue ? row.Item.NominalWeightPerMeterKg.Value.ToString("F3") : "—")</span>
+            </td>
+            <td>
+                <div class="d-flex align-items-center gap-2">
+                    @if (!string.IsNullOrWhiteSpace(row.Item.DrawingImage))
+                    {
+                        <img src="@row.Item.DrawingImage" alt="Drawing" class="rounded border shadow-xs" style="width: 32px; height: 32px; object-fit: contain; cursor: pointer; background: #fff;" @onclick="() => PreviewDrawing(row.Item)" title="Click to view full drawing" />
+                    }
+                    else
+                    {
+                        <div class="rounded border bg-light d-flex align-items-center justify-content-center text-muted" style="width: 32px; height: 32px; font-size: 14px;" title="No drawing image">
+                            <i class="bi bi-file-earmark-code"></i>
+                        </div>
+                    }
+                    <div class="d-flex flex-column" style="line-height: 1.2;">
+                        <span class="small fw-semibold text-truncate" style="max-width: 105px;" title="@(row.Item.DrawingNumber ?? "No drawing no")">
+                            @(string.IsNullOrWhiteSpace(row.Item.DrawingNumber) ? (string.IsNullOrWhiteSpace(row.Item.DrawingImage) ? "—" : "Dwg Image") : row.Item.DrawingNumber)
+                        </span>
+                    </div>
+                </div>
+            </td>
+            <td class="text-center">
+                <span class="badge bg-primary-subtle text-primary border">@row.Item.Dimensions.Count</span>
+            </td>
+            <td class="text-center">
+                <FormBadge Variant="@(row.Item.IsActive ? "active" : "inactive")" />
+            </td>
+            @if (CanViewPage || CanEditPage || CanDeletePage)
+            {
+                <td class="text-center">
+                    <div class="action-buttons-group justify-content-center">
+                        @if (CanViewPage)
+                        {
+                            <button type="button" class="action-btn action-btn-view" title="View Profile" @onclick="() => NavigateToView(row.Item.Id)">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                        }
+                        @if (CanEditPage)
+                        {
+                            <button type="button" class="action-btn action-btn-edit" title="Edit Profile" @onclick="() => NavigateToEdit(row.Item.Id)">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                        }
+                        @if (CanDeletePage)
+                        {
+                            <button type="button" class="action-btn action-btn-delete" title="Delete Profile" @onclick="() => DeleteItem(row.Item.Id)">
+                                <i class="bi bi-trash3"></i>
+                            </button>
+                        }
+                    </div>
+                </td>
+            }
+        </RowTemplate>
+    </DataGrid>
+
+    @if (selectedDrawingProfile != null && !string.IsNullOrWhiteSpace(selectedDrawingProfile.DrawingImage))
+    {
+        <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.65); z-index: 1060;" @onclick="ClosePreview">
+            <div class="modal-dialog modal-dialog-centered modal-lg" @onclick:stopPropagation="true">
+                <div class="modal-content shadow-lg border-0">
+                    <div class="modal-header py-2 px-3 bg-light border-bottom">
+                        <div class="d-flex align-items-center gap-2">
+                            <i class="bi bi-file-earmark-image text-primary fs-5"></i>
+                            <h6 class="modal-title fw-bold mb-0">Profile Drawing: @selectedDrawingProfile.ProfileCode</h6>
+                            @if (!string.IsNullOrWhiteSpace(selectedDrawingProfile.DrawingNumber))
+                            {
+                                <span class="badge bg-secondary">@selectedDrawingProfile.DrawingNumber</span>
+                            }
+                        </div>
+                        <button type="button" class="btn-close" @onclick="ClosePreview" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body p-3 text-center bg-white" style="max-height: 75vh; overflow: auto;">
+                        <img src="@selectedDrawingProfile.DrawingImage" alt="Profile Blueprint" class="img-fluid rounded border shadow-sm" style="max-height: 65vh; object-fit: contain;" />
+                    </div>
+                    <div class="modal-footer py-2 px-3 bg-light border-top d-flex justify-content-between align-items-center">
+                        <span class="text-muted small">@selectedDrawingProfile.ProfileName</span>
+                        <div class="d-flex gap-2">
+                            <button type="button" class="btn btn-outline-primary btn-sm" @onclick="() => NavigateToView(selectedDrawingProfile.Id)">
+                                <i class="bi bi-eye me-1"></i> View Details
+                            </button>
+                            <button type="button" class="btn btn-secondary btn-sm" @onclick="ClosePreview">Close</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private bool isLoading = true;
+    private List<ProfileViewModel> profileList = new();
+    private string? feedbackMessage;
+    private bool isSuccessFeedback = true;
+    private ProfileViewModel? selectedDrawingProfile;
+
+    private void PreviewDrawing(ProfileViewModel item)
+    {
+        selectedDrawingProfile = item;
+    }
+
+    private void ClosePreview()
+    {
+        selectedDrawingProfile = null;
+    }
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        try
+        {
+            isLoading = true;
+            feedbackMessage = null;
+            var targetBranchId = ShouldDisplayBranchField ? 0 : UserSessionState.BranchId;
+            var dtos = await ProfileService.GetAllAsync(targetBranchId);
+            var mapped = dtos?.Select(p => new ProfileViewModel
+            {
+                Id = p.Id,
+                BranchId = p.BranchId,
+                BranchName = p.BranchName,
+                ItemId = p.ItemId,
+                ItemCode = p.ItemCode,
+                ItemName = p.ItemName,
+                ProfileCode = p.ProfileCode,
+                ProfileName = p.ProfileName,
+                DrawingNumber = p.DrawingNumber,
+                DrawingImage = p.DrawingImage,
+                AlloyId = p.AlloyId,
+                AlloyCode = p.AlloyCode,
+                AlloyName = p.AlloyName,
+                TemperId = p.TemperId,
+                TemperCode = p.TemperCode,
+                TemperName = p.TemperName,
+                NominalWeightPerMeterKg = p.NominalWeightPerMeterKg,
+                StandardLengthMm = p.StandardLengthMm,
+                IsCustomProfile = p.IsCustomProfile,
+                IsActive = p.IsActive,
+                Dimensions = p.Dimensions?.Select(d => new ProfileDimensionViewModel
+                {
+                    Id = d.Id,
+                    ProfileId = d.ProfileId,
+                    DimensionCode = d.DimensionCode,
+                    DimensionName = d.DimensionName,
+                    NominalValue = d.NominalValue,
+                    UomId = d.UomId,
+                    UomCode = d.UomCode,
+                    InspectionOrder = d.InspectionOrder,
+                    IsCritical = d.IsCritical,
+                    IsActive = d.IsActive,
+                    Tolerance = d.Tolerance != null ? new ProfileToleranceViewModel
+                    {
+                        Id = d.Tolerance.Id,
+                        ProfileDimensionId = d.Tolerance.ProfileDimensionId,
+                        LowerTolerance = d.Tolerance.LowerTolerance,
+                        UpperTolerance = d.Tolerance.UpperTolerance,
+                        ToleranceStandard = d.Tolerance.ToleranceStandard,
+                        IsActive = d.Tolerance.IsActive
+                    } : null
+                }).ToList() ?? new List<ProfileDimensionViewModel>(),
+                PlantMappings = p.PlantMappings?.Select(pm => new ProfilePlantMappingViewModel
+                {
+                    Id = pm.Id,
+                    ProfileId = pm.ProfileId,
+                    PlantId = pm.PlantId,
+                    PlantName = pm.PlantName,
+                    DefaultProcessRouteId = pm.DefaultProcessRouteId,
+                    DefaultProcessRouteName = pm.DefaultRouteName,
+                    IsActive = pm.IsActive
+                }).ToList() ?? new List<ProfilePlantMappingViewModel>()
+            }).ToList() ?? new List<ProfileViewModel>();
+
+            if (!ShouldDisplayPlantField && UserSessionState.PlantId.HasValue && UserSessionState.PlantId.Value > 0)
+            {
+                mapped = mapped.Where(p => !p.PlantMappings.Any() || p.PlantMappings.Any(pm => pm.PlantId == UserSessionState.PlantId.Value)).ToList();
+            }
+
+            profileList = mapped;
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error loading profiles: {ex.Message}";
+            isSuccessFeedback = false;
+            profileList = new List<ProfileViewModel>();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task DeleteItem(int id)
+    {
+        bool confirm = await JS.InvokeAsync<bool>("confirm", "Are you sure you want to delete this extrusion profile?");
+        if (!confirm) return;
+
+        try
+        {
+            var success = await ProfileService.DeleteAsync(id);
+            if (success)
+            {
+                feedbackMessage = "Profile deleted successfully.";
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+            else
+            {
+                feedbackMessage = "Failed to delete profile. It may be referenced by active extrusion dies.";
+                isSuccessFeedback = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error deleting profile: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+    }
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/profile/add");
+    private void NavigateToEdit(int id) => Navigation.NavigateTo($"/profile/edit/{id}");
+    private void NavigateToView(int id) => Navigation.NavigateTo($"/profile/view/{id}");
+}

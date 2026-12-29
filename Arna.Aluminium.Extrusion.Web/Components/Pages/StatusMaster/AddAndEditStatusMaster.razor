@@ -1,0 +1,307 @@
+@page "/statusmaster/add"
+@page "/statusmaster/edit/{Id:int}"
+@page "/status-master/add"
+@page "/status-master/edit/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IStatusMasterService StatusMasterService
+@inject IBranchService BranchService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Share.Enums
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>@(Id > 0 ? "Edit Status" : "Add Status") - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess || (IsEdit && !CanEditPage) || (!IsEdit && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/statusmaster" ButtonText="Back to Statuses" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-tag"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">@(Id > 0 ? "Edit Status" : "Add New Status")</h3>
+                    <p class="erp-header-subtitle">@(Id > 0 ? "Update lifecycle status and operational group classification." : "Register a workflow status for equipment, manufacturing routes, or production.")</p>
+                </div>
+            </div>
+            <button type="button" class="btn-erp-back" @onclick="Back">
+                <i class="bi bi-arrow-left"></i> Back to List
+            </button>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading status...</span>
+                </div>
+            </div>
+        }
+        else if (notFound)
+        {
+            <div class="p-4 text-center flex-grow-1">
+                <div class="alert alert-warning d-inline-block shadow-sm">
+                    <h5 class="fw-bold">Status Not Found</h5>
+                    <p class="mb-3">The requested record could not be loaded.</p>
+                    <button type="button" class="btn-modern-primary" @onclick="Back">Back to Statuses</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                    <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+                </div>
+            }
+
+            <EditForm Model="@model" OnValidSubmit="SaveAsync" autocomplete="off" class="erp-form-flex-container">
+                <DataAnnotationsValidator />
+
+                <div class="erp-form-scrollable-body">
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center gap-2 mb-3 fw-bold text-dark" style="font-size: 0.9375rem;">
+                            <i class="bi bi-buildings text-dark"></i>
+                            <span>Enterprise & Group Scope</span>
+                        </div>
+
+                        <div class="row g-3">
+                            @if (ShouldDisplayBranchField)
+                            {
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label">Branch <span class="text-danger">*</span></label>
+                                    <SearchableSelect TValue="int"
+                                                      Value="model.BranchId"
+                                                      ValueChanged="OnBranchChanged"
+                                                      For="@(() => model.BranchId)"
+                                                      Options="@(branchList.Select(c => new SelectOption<int>(c.Id, c.BranchName)))"
+                                                      Placeholder="-- Select Branch --" />
+                                    <div class="text-danger small mt-1">
+                                        <ValidationMessage For="@(() => model.BranchId)" />
+                                    </div>
+                                </div>
+                            }
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Status Group <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="string"
+                                                  Value="model.StatusGroup"
+                                                  ValueChanged="@((string val) => model.StatusGroup = val)"
+                                                  For="@(() => model.StatusGroup)"
+                                                  Options="@statusGroupOptions"
+                                                  Placeholder="-- Select Status Group --" />
+                                <div class="form-text text-muted small">Select the target ERP module this status belongs to.</div>
+                                <div class="text-danger small mt-1">
+                                    <ValidationMessage For="@(() => model.StatusGroup)" />
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <FormInput Label="Status Code"
+                                           Required="true"
+                                           IconClass="bi bi-tag"
+                                           Placeholder="e.g. OPERATING, ACTIVE, ON_HOLD"
+                                           @bind-Value="model.StatusCode"
+                                           For="@(() => model.StatusCode)" FilterMode="InputFilterMode.Code" AutoUpperCase="true" MaxLength="30" />
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <FormInput Label="Status Name"
+                                           Required="true"
+                                           IconClass="bi bi-card-text"
+                                           Placeholder="e.g. Running / Normal Operation"
+                                           @bind-Value="model.StatusName"
+                                           For="@(() => model.StatusName)" FilterMode="InputFilterMode.AlphaNumericWithSpaces" MaxLength="100" />
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Active Status</label>
+                                <div class="pt-2">
+                                    <FormSwitch @bind-Value="model.IsActive" Label="Enable Status for new transactions" />
+                                </div>
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label">Description / Lifecycle Guidelines</label>
+                                <textarea class="form-control" rows="3" @bind="model.Description" placeholder="Optional notes on when this status should be applied..."></textarea>
+                                <div class="text-danger small mt-1">
+                                    <ValidationMessage For="@(() => model.Description)" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="erp-form-footer">
+                    <FormButton Variant="clear" OnClick="Back" IconClass="bi bi-x-circle" Disabled="@isSubmitting">
+                        Cancel
+                    </FormButton>
+                    <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check-circle">
+                        @(Id > 0 ? "Update Status" : "Save Status")
+                    </FormButton>
+                </div>
+            </EditForm>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    private bool IsEdit => Id > 0;
+
+    private StatusMasterViewModel model = new();
+    private List<BranchDto> branchList = new();
+
+    private static readonly List<SelectOption<string>> statusGroupOptions =
+        Enum.GetValues<StatusGroup>()
+            .Select(g => new SelectOption<string>(g.ToString(), $"{g.GetDisplayName()} ({g})"))
+            .ToList();
+
+    private bool isLoading = true;
+    private bool notFound = false;
+    private bool isSubmitting = false;
+    private string? errorMessage;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadDropdownsAsync();
+
+        if (IsEdit)
+        {
+            await LoadItemAsync();
+        }
+        else
+        {
+            model = new StatusMasterViewModel
+            {
+                BranchId = UserSessionState.BranchId > 0 ? UserSessionState.BranchId : (branchList.FirstOrDefault()?.Id ?? 1),
+                StatusGroup = StatusGroup.DIE.ToString(),
+                IsActive = true
+            };
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadDropdownsAsync()
+    {
+        try
+        {
+            branchList = await BranchService.GetAllBranchesAsync() ?? new List<BranchDto>();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading branches: {ex.Message}";
+        }
+    }
+
+    private async Task LoadItemAsync()
+    {
+        try
+        {
+            isLoading = true;
+            var dto = await StatusMasterService.GetByIdAsync(Id);
+            if (dto == null)
+            {
+                notFound = true;
+                return;
+            }
+
+            model = new StatusMasterViewModel
+            {
+                Id = dto.Id,
+                BranchId = dto.BranchId,
+                BranchName = dto.BranchName,
+                StatusCode = dto.StatusCode,
+                StatusName = dto.StatusName,
+                StatusGroup = dto.StatusGroup,
+                Description = dto.Description,
+                IsActive = dto.IsActive
+            };
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading status: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void OnBranchChanged(int compId)
+    {
+        model.BranchId = compId;
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            if (!ShouldDisplayBranchField && UserSessionState.BranchId > 0)
+            {
+                model.BranchId = UserSessionState.BranchId;
+            }
+
+            isSubmitting = true;
+            errorMessage = null;
+
+            if (IsEdit)
+            {
+                var updateDto = new UpdateStatusMasterDto
+                {
+                    Id = model.Id,
+                    BranchId = model.BranchId,
+                    StatusCode = model.StatusCode,
+                    StatusName = model.StatusName,
+                    StatusGroup = model.StatusGroup,
+                    Description = model.Description,
+                    IsActive = model.IsActive,
+                    UpdatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1
+                };
+
+                var success = await StatusMasterService.UpdateAsync(updateDto);
+                if (success) Navigation.NavigateTo("/statusmaster");
+                else errorMessage = "Failed to update status. A record with this code may already exist in this group.";
+            }
+            else
+            {
+                var createDto = new CreateStatusMasterDto
+                {
+                    BranchId = model.BranchId,
+                    StatusCode = model.StatusCode,
+                    StatusName = model.StatusName,
+                    StatusGroup = model.StatusGroup,
+                    Description = model.Description,
+                    IsActive = model.IsActive,
+                    CreatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1
+                };
+
+                var newId = await StatusMasterService.CreateAsync(createDto);
+                if (newId > 0) Navigation.NavigateTo("/statusmaster");
+                else errorMessage = "Failed to create status. Verify uniqueness within this group.";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error saving status: {ex.Message}";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private void Back() => Navigation.NavigateTo("/statusmaster");
+}

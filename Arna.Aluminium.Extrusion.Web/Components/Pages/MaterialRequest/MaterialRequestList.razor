@@ -1,0 +1,359 @@
+@page "/materialrequest"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IMaterialRequestService MaterialRequestService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Share.Models
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Material Requests - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Material Requests" Description="Request raw aluminium billets, master alloys, and tooling for shop floor production." IconClass="bi bi-arrow-left-right">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadData" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+        @if (CanCreatePage)
+        {
+            <button type="button" class="btn-modern-primary" @onclick="NavigateToAdd">
+                <i class="bi bi-plus-lg"></i> Create Request
+            </button>
+        }
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <div class="d-flex align-items-center justify-content-between mb-3">
+        <div class="erp-filter-tabs-wrapper d-flex gap-2">
+            <button type="button" class="erp-filter-tab @(selectedFilter == "ALL" ? "active" : "")" @onclick="@(() => SetFilter("ALL"))">
+                <span>All Requests</span>
+                <span class="erp-filter-badge">@requestList.Count</span>
+            </button>
+            <button type="button" class="erp-filter-tab @(selectedFilter == "PENDING" ? "active" : "")" @onclick="@(() => SetFilter("PENDING"))">
+                <span>Pending Approval</span>
+                <span class="erp-filter-badge bg-warning text-dark">@requestList.Count(r => r.StatusCode == "SUBMITTED" || r.StatusCode == "DRAFT")</span>
+            </button>
+            <button type="button" class="erp-filter-tab @(selectedFilter == "APPROVED" ? "active" : "")" @onclick="@(() => SetFilter("APPROVED"))">
+                <span>Approved for Issue</span>
+                <span class="erp-filter-badge bg-primary text-white">@requestList.Count(r => r.StatusCode == "APPROVED")</span>
+            </button>
+            <button type="button" class="erp-filter-tab @(selectedFilter == "ISSUED" ? "active" : "")" @onclick="@(() => SetFilter("ISSUED"))">
+                <span>Fully Issued</span>
+                <span class="erp-filter-badge bg-success text-white">@requestList.Count(r => r.StatusCode == "COMPLETED" || r.StatusCode == "ISSUED")</span>
+            </button>
+        </div>
+    </div>
+
+    <DataGrid TItem="MaterialRequestViewModel"
+              Items="@FilteredRequests"
+              IsLoading="@isLoading"
+              ServerSide="@(selectedFilter == "ALL")"
+              ServerTotalCount="@serverTotalCount"
+              OnServerQuery="HandleServerQuery"
+              SearchPlaceholder="Search by request #, production order, requested by, status..."
+              SearchPredicate="@((r, term) =>
+                  (!string.IsNullOrEmpty(r.RequestNo) && r.RequestNo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(r.ProductionOrderNo) && r.ProductionOrderNo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(r.RequestedByUserName) && r.RequestedByUserName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(r.StatusName) && r.StatusName.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+              DefaultPageSize="25"
+              ColSpan="8">
+        <HeaderContent>
+            <th class="text-center" style="width: 50px;">NO</th>
+            <DataGridColumnHeader Title="REQUEST NUMBER" PropertyName="RequestNo" Style="width: 160px;" />
+            <DataGridColumnHeader Title="PRODUCTION ORDER" PropertyName="ProductionOrderNo" Style="width: 160px;" />
+            <DataGridColumnHeader Title="REQUESTED BY" PropertyName="RequestedByUserName" Style="width: 150px;" />
+            <DataGridColumnHeader Title="REQUEST DATE" PropertyName="RequestDate" Class="text-center" Style="width: 130px;" />
+            <th class="text-center" style="width: 90px;">ITEMS</th>
+            <DataGridColumnHeader Title="STATUS" PropertyName="StatusName" Class="text-center" Style="width: 130px;" />
+            @if (CanViewPage || CanEditPage || CanDeletePage || CanApproveRejectPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+            {
+                <th class="text-center" style="width: 140px;">ACTIONS</th>
+            }
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+            <td><span class="badge bg-light text-dark border">@row.Item.RequestNo</span></td>
+            <td><span>@(string.IsNullOrWhiteSpace(row.Item.ProductionOrderNo) ? "General Store Indent" : row.Item.ProductionOrderNo)</span></td>
+            <td><span class="cell-name-regular">@row.Item.RequestedByUserName</span></td>
+            <td class="text-center"><span>@row.Item.RequestDate.ToString("dd-MMM-yyyy")</span></td>
+            <td class="text-center"><span class="badge bg-secondary-subtle text-secondary border">@row.Item.Items.Count line(s)</span></td>
+            <td class="text-center">
+                <span class="badge @GetStatusBadgeClass(row.Item.StatusCode)">
+                    @row.Item.StatusName
+                </span>
+            </td>
+            @if (CanViewPage || CanEditPage || CanDeletePage || CanApproveRejectPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+            {
+                <td class="text-center">
+                    <div class="action-buttons-group justify-content-center">
+                        @if (CanViewPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+                        {
+                            <button type="button" class="action-btn action-btn-view" @onclick="() => NavigateToView(row.Item.Id)" title="View Request">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                        }
+                        @if ((row.Item.StatusCode == "SUBMITTED" || row.Item.StatusCode == "DRAFT") && (CanEditPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin))
+                        {
+                            <button type="button" class="action-btn text-primary border-primary" @onclick="@(() => Navigation.NavigateTo("/materialreservation"))" title="Reserve Stock for this Request">
+                                <i class="bi bi-bookmark-check"></i>
+                            </button>
+                        }
+                        @if (row.Item.StatusCode == "SUBMITTED" && (CanApproveRejectPage || CanEditPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin))
+                        {
+                            <button type="button" class="action-btn text-success border-success" @onclick="() => ConfirmApprove(row.Item)" title="Approve Request for Store Issue">
+                                <i class="bi bi-check-circle"></i>
+                            </button>
+                        }
+                        @if ((row.Item.StatusCode == "SUBMITTED" || row.Item.StatusCode == "APPROVED") && (CanApproveRejectPage || CanEditPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin))
+                        {
+                            <button type="button" class="action-btn text-danger border-danger" @onclick="() => ConfirmCancelRequest(row.Item)" title="Cancel Request & Release Reserved Stock">
+                                <i class="bi bi-x-circle"></i>
+                            </button>
+                        }
+                        @if (row.Item.StatusCode != "ISSUED" && row.Item.StatusCode != "COMPLETED" && row.Item.StatusCode != "CANCELLED")
+                        {
+                            @if (row.Item.CanEdit && (CanEditPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin) && row.Item.StatusCode != "APPROVED")
+                            {
+                                <button type="button" class="action-btn action-btn-edit" @onclick="() => NavigateToEdit(row.Item.Id)" title="Edit Request">
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                            }
+                            @if (row.Item.CanDelete && (CanDeletePage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin) && row.Item.StatusCode != "APPROVED")
+                            {
+                                <button type="button" class="action-btn action-btn-delete" @onclick="() => ConfirmDelete(row.Item)" title="Delete Request">
+                                    <i class="bi bi-trash3"></i>
+                                </button>
+                            }
+                        }
+                    </div>
+                </td>
+            }
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    protected override string PagePermissionKey => "/materialrequest";
+
+    private List<MaterialRequestViewModel> requestList = new();
+    private bool isLoading = true;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback;
+    private string selectedFilter = "ALL";
+    private int serverTotalCount;
+    private PagedQueryRequest currentPaging = new(1, 25);
+
+    private async Task SetFilter(string filter)
+    {
+        selectedFilter = filter;
+        await LoadData();
+    }
+
+    private Task HandleServerQuery(PagedQueryRequest paging)
+    {
+        currentPaging = paging;
+        return LoadData();
+    }
+
+    private List<MaterialRequestViewModel> FilteredRequests => (selectedFilter switch
+    {
+        "PENDING" => requestList.Where(r => r.StatusCode == "SUBMITTED" || r.StatusCode == "DRAFT").ToList(),
+        "APPROVED" => requestList.Where(r => r.StatusCode == "APPROVED").ToList(),
+        "ISSUED" => requestList.Where(r => r.StatusCode == "COMPLETED" || r.StatusCode == "ISSUED").ToList(),
+        _ => requestList
+    });
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        feedbackMessage = null;
+        try
+        {
+            List<MaterialRequestDto>? dtos;
+            if (selectedFilter == "ALL")
+            {
+                var paged = await MaterialRequestService.GetPagedAsync(currentPaging, CurrentBranchId, CurrentPlantId ?? 0);
+                dtos = paged?.Items;
+                serverTotalCount = paged?.TotalCount ?? 0;
+            }
+            else
+            {
+                dtos = await MaterialRequestService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0);
+                serverTotalCount = dtos?.Count ?? 0;
+            }
+            requestList = dtos?.Select(m => new MaterialRequestViewModel
+            {
+                Id = m.Id,
+                BranchId = m.BranchId,
+                BranchName = m.BranchName,
+                PlantId = m.PlantId,
+                PlantCode = m.PlantCode,
+                PlantName = m.PlantName,
+                RequestNo = m.RequestNo,
+                ProductionOrderId = m.ProductionOrderId,
+                ProductionOrderNo = m.ProductionOrderNo,
+                RequestedByUserId = m.RequestedByUserId,
+                RequestedByUserName = m.RequestedByUserName,
+                RequestDate = m.RequestDate,
+                StatusId = m.StatusId,
+                StatusCode = m.StatusCode,
+                StatusName = m.StatusName,
+                Remarks = m.Remarks,
+                IsActive = m.IsActive,
+                CanEdit = m.CanEdit,
+                CanDelete = m.CanDelete,
+                CanToggleActive = m.CanToggleActive,
+                ActionLockReason = m.ActionLockReason,
+                CreatedOn = m.CreatedOn,
+                Items = m.Items.Select(i => new MaterialRequestItemViewModel
+                {
+                    Id = i.Id,
+                    MaterialRequestId = i.MaterialRequestId,
+                    LineNo = i.LineNo,
+                    ProductionOrderItemId = i.ProductionOrderItemId,
+                    BillOfMaterialItemId = i.BillOfMaterialItemId,
+                    ItemId = i.ItemId,
+                    ItemCode = i.ItemCode,
+                    ItemName = i.ItemName,
+                    AlloyId = i.AlloyId,
+                    AlloyCode = i.AlloyCode,
+                    RequestedQuantity = i.RequestedQuantity,
+                    UomId = i.UomId,
+                    UomCode = i.UomCode,
+                    RequestedWeight = i.RequestedWeight,
+                    RequiredByProcessId = i.RequiredByProcessId,
+                    RequiredByProcessName = i.RequiredByProcessName,
+                    RequiredByDate = i.RequiredByDate,
+                    Priority = i.Priority,
+                    Remarks = i.Remarks,
+                    IsActive = i.IsActive
+                }).ToList()
+            }).ToList() ?? new List<MaterialRequestViewModel>();
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error loading material requests: {ex.Message}";
+            isSuccessFeedback = false;
+            requestList = new List<MaterialRequestViewModel>();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/materialrequest/add");
+    private void NavigateToEdit(int id) => Navigation.NavigateTo($"/materialrequest/edit/{id}");
+    private void NavigateToView(int id) => Navigation.NavigateTo($"/materialrequest/view/{id}");
+
+    private async Task ConfirmApprove(MaterialRequestViewModel item)
+    {
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", $"Are you sure you want to approve Material Request '{item.RequestNo}'? Once approved, warehouse store operators can issue and dispatch these materials.");
+        if (!confirmed) return;
+
+        try
+        {
+            var result = await MaterialRequestService.ApproveAsync(item.Id, CurrentUserId);
+            if (result.IsSuccess)
+            {
+                feedbackMessage = result.Message ?? $"Material Request '{item.RequestNo}' successfully approved for store issue.";
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+            else
+            {
+                feedbackMessage = result.Message ?? "Failed to approve material request.";
+                isSuccessFeedback = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+    }
+
+    private async Task ConfirmCancelRequest(MaterialRequestViewModel item)
+    {
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", $"Are you sure you want to cancel Material Request '{item.RequestNo}'? Any reserved raw material lots will be automatically released back to inventory balance.");
+        if (!confirmed) return;
+
+        try
+        {
+            var result = await MaterialRequestService.CancelAsync(item.Id, CurrentUserId);
+            if (result.IsSuccess)
+            {
+                feedbackMessage = result.Message ?? $"Material Request '{item.RequestNo}' cancelled and allocated inventory released.";
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+            else
+            {
+                feedbackMessage = "Failed to cancel material request. It may already be in process of dispatch.";
+                isSuccessFeedback = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+    }
+
+    private async Task ConfirmDelete(MaterialRequestViewModel item)
+    {
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", $"Are you sure you want to delete Material Request '{item.RequestNo}'?");
+        if (!confirmed) return;
+
+        try
+        {
+            var success = await MaterialRequestService.DeleteAsync(item.Id);
+            if (success)
+            {
+                feedbackMessage = $"Material Request '{item.RequestNo}' deleted successfully.";
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+            else
+            {
+                feedbackMessage = "Failed to delete request. Ensure it is not already approved or issued.";
+                isSuccessFeedback = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+    }
+
+    private string GetStatusBadgeClass(string? code) => code switch
+    {
+        "APPROVED" => "bg-primary-subtle text-primary border border-primary-subtle",
+        "COMPLETED" or "ISSUED" => "bg-success-subtle text-success border border-success-subtle",
+        "SUBMITTED" or "DRAFT" => "bg-warning-subtle text-warning border border-warning-subtle",
+        "CANCELLED" => "bg-danger-subtle text-danger border border-danger-subtle",
+        _ => "bg-secondary-subtle text-secondary border border-secondary-subtle"
+    };
+}

@@ -1,0 +1,16 @@
+@namespace Arna.Aluminium.Extrusion.Web.Components.Layout
+@using Arna.Aluminium.Extrusion.Web.ViewModels.AccessControlViewModel
+
+@if (Items != null && Items.Any())
+{
+    @foreach (var item in Items)
+    {
+        <SidebarMenuItem MenuItem="@item" IsTopLevel="@IsTopLevel" Depth="@(IsTopLevel ? 0 : Depth)" />
+    }
+}
+
+@code {
+    [Parameter] public List<SidebarMenuModel> Items { get; set; } = new();
+    [Parameter] public bool IsTopLevel { get; set; }
+    [Parameter] public int Depth { get; set; } = 0;
+}

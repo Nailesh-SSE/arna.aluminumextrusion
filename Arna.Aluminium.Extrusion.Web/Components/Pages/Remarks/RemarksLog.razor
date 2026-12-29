@@ -1,0 +1,93 @@
+@page "/remarks"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IEntityRemarkService RemarkService
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Share.Models
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Remarks Log - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Remarks Log" Description="Immutable audit trail of remarks across modules, scoped by Company, Branch, and Plant." IconClass="bi bi-chat-square-text">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadData" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+    </PageHeader>
+
+    <DataGrid TItem="EntityRemarkDto"
+              Items="@items"
+              IsLoading="@isLoading"
+              ServerSide="true"
+              ServerTotalCount="@totalCount"
+              OnServerQuery="HandleServerQuery"
+              SearchPlaceholder="Search remark text, module, type..."
+              DefaultPageSize="25"
+              ColSpan="7">
+        <HeaderContent>
+            <th class="text-center" style="width: 55px;">NO</th>
+            <DataGridColumnHeader Title="MODULE / RECORD" PropertyName="ModuleName" Style="width: 170px;" />
+            <DataGridColumnHeader Title="TYPE" PropertyName="RemarkType" Style="width: 110px;" />
+            <DataGridColumnHeader Title="REMARK" PropertyName="RemarkText" />
+            <DataGridColumnHeader Title="USER" PropertyName="UserName" Style="width: 150px;" />
+            <DataGridColumnHeader Title="ORG SCOPE" PropertyName="BranchName" Style="width: 210px;" />
+            <DataGridColumnHeader Title="DATE / TIME" PropertyName="CreatedOn" Style="width: 155px;" />
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted small fw-semibold">@row.Index</td>
+            <td>
+                <div class="fw-semibold small">@row.Item.ModuleName</div>
+                <div class="text-muted" style="font-size: 0.72rem;">@row.Item.EntityName #@row.Item.EntityId</div>
+            </td>
+            <td><span class="badge bg-secondary-subtle text-secondary">@row.Item.RemarkType</span></td>
+            <td>@row.Item.RemarkText</td>
+            <td class="small">@row.Item.UserName</td>
+            <td class="small">
+                @if (!string.IsNullOrWhiteSpace(row.Item.CompanyName)) { <div class="text-muted" style="font-size: 0.72rem;">HO: @row.Item.CompanyName</div> }
+                <div>@row.Item.BranchName</div>
+                @if (!string.IsNullOrWhiteSpace(row.Item.PlantName)) { <div class="text-muted" style="font-size: 0.72rem;">@row.Item.PlantName</div> }
+            </td>
+            <td class="small text-nowrap">@row.Item.CreatedOn.ToLocalTime().ToString("dd-MMM-yyyy HH:mm")</td>
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    private bool isLoading = true;
+    private List<EntityRemarkDto> items = new();
+    private int totalCount;
+    private PagedQueryRequest currentPaging = new(1, 25);
+
+    protected override async Task OnPageInitializedAsync() => await LoadData();
+
+    private Task HandleServerQuery(PagedQueryRequest paging)
+    {
+        currentPaging = paging;
+        return LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            var paged = await RemarkService.GetPagedAsync(
+                currentPaging,
+                companyId: UserSessionState.CompanyId ?? 0,
+                branchId: CurrentBranchId,
+                plantId: CurrentPlantId ?? 0);
+            items = paged.Items;
+            totalCount = paged.TotalCount;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+}

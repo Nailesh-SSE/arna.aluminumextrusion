@@ -1,0 +1,190 @@
+@page "/supplier"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject ISupplierService SupplierService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Suppliers - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Suppliers" Description="Manage raw material and equipment suppliers, vendors, and vendor contacts." IconClass="bi bi-truck">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadData" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+        @if (CanCreatePage)
+        {
+            <button type="button" class="btn-modern-primary" @onclick="NavigateToAdd">
+                <i class="bi bi-plus-lg"></i> Add Supplier
+            </button>
+        }
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <DataGrid TItem="SupplierViewModel"
+              Items="@supplierList"
+              IsLoading="@isLoading"
+              SearchPlaceholder="Search by supplier code, name, contact, phone, email, address..."
+              SearchPredicate="@((s, term) =>
+                  (!string.IsNullOrEmpty(s.SupplierCode) && s.SupplierCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(s.SupplierName) && s.SupplierName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(s.ContactPerson) && s.ContactPerson.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(s.Phone) && s.Phone.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(s.Email) && s.Email.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(s.Address) && s.Address.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+              DefaultPageSize="10"
+              ColSpan="8">
+        <HeaderContent>
+            <th class="text-center" style="width: 50px;">NO</th>
+            <DataGridColumnHeader Title="SUPPLIER CODE" PropertyName="SupplierCode" Style="width: 130px;" />
+            <DataGridColumnHeader Title="SUPPLIER NAME" PropertyName="SupplierName" Style="width: 200px;" />
+            <DataGridColumnHeader Title="CONTACT PERSON" PropertyName="ContactPerson" Style="width: 160px;" />
+            <DataGridColumnHeader Title="PHONE" PropertyName="Phone" Style="width: 140px;" />
+            <DataGridColumnHeader Title="EMAIL" PropertyName="Email" Style="width: 180px;" />
+            <DataGridColumnHeader Title="OFFICE & PLANT ADDRESS" PropertyName="Address" />
+            <th class="text-center" style="width: 110px;">STATUS</th>
+            @if (CanViewPage || CanEditPage || CanDeletePage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+            {
+                <th class="text-center" style="width: 140px;">ACTIONS</th>
+            }
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+            <td><span class="badge bg-light text-dark border">@row.Item.SupplierCode</span></td>
+            <td><span class="cell-name-regular">@row.Item.SupplierName</span></td>
+            <td><span>@(string.IsNullOrWhiteSpace(row.Item.ContactPerson) ? "—" : row.Item.ContactPerson)</span></td>
+            <td><span>@(string.IsNullOrWhiteSpace(row.Item.Phone) ? "—" : row.Item.Phone)</span></td>
+            <td><span>@(string.IsNullOrWhiteSpace(row.Item.Email) ? "—" : row.Item.Email)</span></td>
+            <td>
+                <span class="small text-muted text-truncate d-inline-block" style="max-width: 210px;" title="@row.Item.Address">@row.Item.Address</span>
+            </td>
+            <td class="text-center">
+                <span class="badge @(row.Item.IsActive ? "bg-success-subtle text-success border border-success-subtle" : "bg-danger-subtle text-danger border border-danger-subtle")">
+                    @(row.Item.IsActive ? "Active" : "Inactive")
+                </span>
+            </td>
+            @if (CanViewPage || CanEditPage || CanDeletePage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+            {
+                <td class="text-center">
+                    <div class="action-buttons-group justify-content-center">
+                        @if (CanViewPage)
+                        {
+                            <button type="button" class="action-btn action-btn-view" @onclick="() => NavigateToView(row.Item.Id)" title="View Details">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                        }
+                        @if (CanEditPage)
+                        {
+                            <button type="button" class="action-btn action-btn-edit" @onclick="() => NavigateToEdit(row.Item.Id)" title="Edit Supplier">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                        }
+                        @if (CanDeletePage)
+                        {
+                            <button type="button" class="action-btn action-btn-delete" @onclick="() => ConfirmDelete(row.Item)" title="Delete Supplier">
+                                <i class="bi bi-trash3"></i>
+                            </button>
+                        }
+                    </div>
+                </td>
+            }
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    private bool isLoading = true;
+    private List<SupplierViewModel> supplierList = new();
+    private string? feedbackMessage;
+    private bool isSuccessFeedback = true;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        try
+        {
+            isLoading = true;
+            feedbackMessage = null;
+            var dtos = await SupplierService.GetAllAsync();
+            supplierList = dtos?.Select(s => new SupplierViewModel
+            {
+                Id = s.Id,
+                BranchId = s.BranchId,
+                BranchName = s.BranchName,
+                SupplierCode = s.SupplierCode,
+                SupplierName = s.SupplierName,
+                ContactPerson = s.ContactPerson ?? string.Empty,
+                Email = s.Email ?? string.Empty,
+                Phone = s.Phone ?? string.Empty,
+                Address = s.Address ?? string.Empty,
+                GstNumber = s.GstNumber ?? string.Empty,
+                PanNumber = s.PanNumber,
+                PaymentTerms = s.PaymentTerms ?? string.Empty,
+                Remarks = s.Remarks,
+                IsActive = s.IsActive,
+                CreatedOn = s.CreatedOn
+            }).ToList() ?? new List<SupplierViewModel>();
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error loading suppliers: {ex.Message}";
+            isSuccessFeedback = false;
+            supplierList = new List<SupplierViewModel>();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/supplier/add");
+    private void NavigateToEdit(int id) => Navigation.NavigateTo($"/supplier/edit/{id}");
+    private void NavigateToView(int id) => Navigation.NavigateTo($"/supplier/view/{id}");
+
+    private async Task ConfirmDelete(SupplierViewModel item)
+    {
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", $"Are you sure you want to delete supplier '{item.SupplierName}' ({item.SupplierCode})?");
+        if (!confirmed) return;
+
+        try
+        {
+            var success = await SupplierService.DeleteAsync(item.Id);
+            if (success)
+            {
+                feedbackMessage = $"Supplier '{item.SupplierName}' deleted successfully.";
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+            else
+            {
+                feedbackMessage = "Failed to delete supplier. Ensure no goods receipt or lot records depend on it.";
+                isSuccessFeedback = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+    }
+}

@@ -1,0 +1,522 @@
+@page "/productionorder"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IProductionOrderService ProductionOrderService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Share.Models
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Production Orders - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Production Orders" Description="Plan, schedule, and release manufacturing orders for aluminium extrusion profiles." IconClass="bi bi-clipboard-data">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadData" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+        @if (CanCreatePage)
+        {
+            <button type="button" class="btn-modern-primary" @onclick="NavigateToAdd">
+                <i class="bi bi-plus-lg"></i> Create Order
+            </button>
+        }
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <div class="d-flex align-items-center justify-content-between mb-3">
+        <div class="erp-filter-tabs-wrapper d-flex gap-2">
+            <button type="button" class="erp-filter-tab @(selectedFilter == "READY_FOR_PLANNING" ? "active" : "")" @onclick="@(() => SetFilter("READY_FOR_PLANNING"))" style="@(selectedFilter == "READY_FOR_PLANNING" ? "background-color: #ede9fe; color: #6d28d9; border-color: #c4b5fd;" : "")">
+                <i class="bi bi-star-fill text-warning me-1"></i>
+                <span>Ready for Planning</span>
+                <span class="erp-filter-badge @(readyForPlanningLines.Any() ? "bg-warning text-dark fw-bold" : "bg-light text-muted")">@readyForPlanningLines.Count</span>
+            </button>
+            <button type="button" class="erp-filter-tab @(selectedFilter == "ALL" ? "active" : "")" @onclick="@(() => SetFilter("ALL"))">
+                <span>All Orders</span>
+                <span class="erp-filter-badge">@orderList.Count</span>
+            </button>
+            <button type="button" class="erp-filter-tab @(selectedFilter == "PLANNED" ? "active" : "")" @onclick="@(() => SetFilter("PLANNED"))">
+                <span>Draft / Planned</span>
+                <span class="erp-filter-badge">@orderList.Count(o => o.StatusCode == "DRAFT")</span>
+            </button>
+            <button type="button" class="erp-filter-tab @(selectedFilter == "RELEASED" ? "active" : "")" @onclick="@(() => SetFilter("RELEASED"))">
+                <span>Released to Shop Floor</span>
+                <span class="erp-filter-badge bg-success text-white">@orderList.Count(o => o.StatusCode == "RELEASED")</span>
+            </button>
+            <button type="button" class="erp-filter-tab @(selectedFilter == "CLOSED" ? "active" : "")" @onclick="@(() => SetFilter("CLOSED"))">
+                <span>Closed</span>
+                <span class="erp-filter-badge">@orderList.Count(o => o.StatusCode == "CLOSED")</span>
+            </button>
+        </div>
+    </div>
+
+    @if (selectedFilter == "READY_FOR_PLANNING")
+    {
+        @if (!readyForPlanningLines.Any())
+        {
+            <div class="alert alert-light border text-center py-5 shadow-xs">
+                <i class="bi bi-check2-circle text-success fs-1 d-block mb-2"></i>
+                <h6 class="fw-bold text-dark">All Approved Sales Orders Have Been Planned</h6>
+                <p class="text-muted small mb-0">When new customer order lines pass Technical Feasibility Review, they will appear here dynamically ready to be scheduled into manufacturing.</p>
+            </div>
+        }
+        else
+        {
+            <DataGrid TItem="SalesOrderReadyForPlanningDto"
+                      Items="@readyForPlanningLines"
+                      IsLoading="@isLoading"
+                      SearchPlaceholder="Search by sales order #, customer, profile, alloy..."
+                      SearchPredicate="@((s, term) =>
+                          (!string.IsNullOrEmpty(s.OrderNo) && s.OrderNo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                          (!string.IsNullOrEmpty(s.CustomerName) && s.CustomerName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                          (!string.IsNullOrEmpty(s.ItemName) && s.ItemName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                          (!string.IsNullOrEmpty(s.ProfileCode) && s.ProfileCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                          (!string.IsNullOrEmpty(s.AlloyCode) && s.AlloyCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                          (!string.IsNullOrEmpty(s.ReviewNo) && s.ReviewNo.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+                      DefaultPageSize="10"
+                      ColSpan="8">
+                <HeaderContent>
+                    <th class="text-center" style="width: 50px;">NO</th>
+                    <DataGridColumnHeader Title="SALES ORDER" PropertyName="OrderNo" Style="width: 140px;" />
+                    <DataGridColumnHeader Title="CUSTOMER" PropertyName="CustomerName" Style="width: 220px;" />
+                    <DataGridColumnHeader Title="PRODUCT / PROFILE" PropertyName="ItemName" Style="width: 240px;" />
+                    <th class="text-center" style="width: 140px;">QTY / CUT LENGTH</th>
+                    <DataGridColumnHeader Title="TECH REVIEW" PropertyName="ReviewNo" Style="width: 160px;" />
+                    <DataGridColumnHeader Title="REQUIRED DATE" PropertyName="RequiredDeliveryDate" Class="text-center" Style="width: 120px;" />
+                    <th class="text-center" style="width: 130px;">ACTION</th>
+                </HeaderContent>
+                <RowTemplate Context="row">
+                    <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+                    <td>
+                        <code class="code-badge">@row.Item.OrderNo</code>
+                        @if (!string.IsNullOrWhiteSpace(row.Item.CustomerPONo))
+                        {
+                            <div class="text-muted small" style="font-size: 11px;">PO: @row.Item.CustomerPONo</div>
+                        }
+                    </td>
+                    <td>
+                        <div class="fw-semibold text-dark text-truncate" title="@row.Item.CustomerName">@row.Item.CustomerName</div>
+                        @if (!string.IsNullOrWhiteSpace(row.Item.CustomerCode))
+                        {
+                            <div class="text-muted small" style="font-size: 11px;">@row.Item.CustomerCode</div>
+                        }
+                    </td>
+                    <td>
+                        <div class="fw-medium text-dark text-truncate" title="@row.Item.ItemName">@row.Item.ItemName</div>
+                        <div class="d-flex align-items-center gap-1 mt-1">
+                            @if (!string.IsNullOrWhiteSpace(row.Item.ProfileCode))
+                            {
+                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 11px;">@row.Item.ProfileCode</span>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(row.Item.AlloyCode))
+                            {
+                                <span class="badge bg-light text-dark border" style="font-size: 10px;">@row.Item.AlloyCode-@(row.Item.TemperCode ?? "T6")</span>
+                            }
+                        </div>
+                    </td>
+                    <td class="text-center">
+                        <span class="fw-bold text-dark">@row.Item.OrderQuantity.ToString("N0") @row.Item.UomCode</span>
+                        @if (row.Item.RequiredLengthMm.HasValue)
+                        {
+                            <div class="text-muted small">@row.Item.RequiredLengthMm.Value.ToString("N0") mm</div>
+                        }
+                    </td>
+                    <td>
+                        <span class="badge bg-success-subtle text-success border border-success-subtle mb-1">
+                            <i class="bi bi-check-circle-fill me-1"></i>Approved
+                        </span>
+                        <div class="small font-monospace text-muted" style="font-size: 11px;">@row.Item.ReviewNo</div>
+                    </td>
+                    <td class="text-center">
+                        <span>@(row.Item.RequiredDeliveryDate.HasValue ? row.Item.RequiredDeliveryDate.Value.ToString("dd-MMM-yyyy") : "—")</span>
+                    </td>
+                    <td class="text-center">
+                        <button type="button" class="btn btn-sm btn-primary d-inline-flex align-items-center gap-1 shadow-xs px-2 py-1" @onclick="() => NavigateToCreateFromSalesOrder(row.Item.SalesOrderId)" title="Create Production Order for Sales Order @row.Item.OrderNo">
+                            <i class="bi bi-plus-circle"></i> Plan Order
+                        </button>
+                    </td>
+                </RowTemplate>
+            </DataGrid>
+        }
+    }
+    else
+    {
+        <DataGrid TItem="ProductionOrderViewModel"
+                  Items="@FilteredOrders"
+                  IsLoading="@isLoading"
+                  ServerSide="@(selectedFilter == "ALL")"
+                  ServerTotalCount="@serverTotalCount"
+                  OnServerQuery="HandleServerQuery"
+                  SearchPlaceholder="Search by order #, sales order #, type, status..."
+                  SearchPredicate="@((p, term) =>
+                      (!string.IsNullOrEmpty(p.ProductionOrderNo) && p.ProductionOrderNo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                      (!string.IsNullOrEmpty(p.SalesOrderNo) && p.SalesOrderNo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                      (!string.IsNullOrEmpty(p.OrderType) && p.OrderType.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                      (!string.IsNullOrEmpty(p.StatusName) && p.StatusName.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+                  DefaultPageSize="25"
+                  ColSpan="9">
+            <HeaderContent>
+                <th class="text-center" style="width: 50px;">NO</th>
+                <DataGridColumnHeader Title="ORDER NUMBER" PropertyName="ProductionOrderNo" Style="width: 160px;" />
+                <DataGridColumnHeader Title="ORDER TYPE" PropertyName="OrderType" Style="width: 160px;" />
+                <DataGridColumnHeader Title="SALES ORDER" PropertyName="SalesOrderNo" Style="width: 150px;" />
+                <DataGridColumnHeader Title="PLANNED START" PropertyName="PlannedStartDateTime" Class="text-center" Style="width: 120px;" />
+                <DataGridColumnHeader Title="PLANNED FINISH" PropertyName="PlannedFinishDateTime" Class="text-center" Style="width: 120px;" />
+                <th class="text-center" style="width: 90px;">ITEMS</th>
+                <DataGridColumnHeader Title="STATUS" PropertyName="StatusName" Class="text-center" Style="width: 130px;" />
+                @if (CanViewPage || CanEditPage || CanDeletePage || CanReleasePage || CanApproveRejectPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+                {
+                    <th class="text-center" style="width: 160px;">ACTIONS</th>
+                }
+            </HeaderContent>
+            <RowTemplate Context="row">
+                <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+                <td><span class="badge bg-light text-dark border">@row.Item.ProductionOrderNo</span></td>
+                <td><span class="cell-name-regular">@FormatOrderType(row.Item.OrderType)</span></td>
+                <td><span>@(string.IsNullOrWhiteSpace(row.Item.SalesOrderNo) ? "Internal / Rework" : row.Item.SalesOrderNo)</span></td>
+                <td class="text-center"><span>@(row.Item.PlannedStartDateTime.HasValue ? row.Item.PlannedStartDateTime.Value.ToString("dd-MMM-yyyy") : "—")</span></td>
+                <td class="text-center"><span>@(row.Item.PlannedFinishDateTime.HasValue ? row.Item.PlannedFinishDateTime.Value.ToString("dd-MMM-yyyy") : "—")</span></td>
+                <td class="text-center"><span class="badge bg-secondary-subtle text-secondary border">@row.Item.Items.Count line(s)</span></td>
+                <td class="text-center">
+                    <span class="badge @GetStatusBadgeClass(row.Item.StatusCode)">
+                        @row.Item.StatusName
+                    </span>
+                </td>
+                @if (CanViewPage || CanEditPage || CanDeletePage || CanReleasePage || CanApproveRejectPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+                {
+                    <td class="text-center">
+                        <div class="action-buttons-group justify-content-center">
+                            @if (CanViewPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+                            {
+                                <button type="button" class="action-btn action-btn-view" @onclick="() => NavigateToView(row.Item.Id)" title="View Order">
+                                    <i class="bi bi-eye"></i>
+                                </button>
+                            }
+                            @if (row.Item.StatusCode == "RELEASED")
+                            {
+                                <button type="button" class="action-btn action-btn-review" @onclick="() => NavigateToRaiseMaterialRequest(row.Item.Id)" title="View Material Indents / Warehouse Request">
+                                    <i class="bi bi-box-arrow-up-right"></i>
+                                </button>
+                                @if (CanApproveRejectPage || CanEditPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+                                {
+                                    <button type="button" class="action-btn text-danger border-danger" @onclick="() => ConfirmCancelOrder(row.Item)" title="Cancel Order & Release Reserved Stock">
+                                        <i class="bi bi-x-circle"></i>
+                                    </button>
+                                }
+                            }
+                            @if (row.Item.StatusCode == "DRAFT")
+                            {
+                                @if (row.Item.CanEdit && (CanEditPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin))
+                                {
+                                    <button type="button" class="action-btn action-btn-edit" @onclick="() => NavigateToEdit(row.Item.Id)" title="Edit Order">
+                                        <i class="bi bi-pencil"></i>
+                                    </button>
+                                }
+                                @if (CanReleasePage || CanEditPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+                                {
+                                    <button type="button" class="action-btn action-btn-approve" @onclick="() => ReleaseOrder(row.Item)" title="Release Order to Shop Floor">
+                                        <i class="bi bi-play-circle"></i>
+                                    </button>
+                                }
+                                @if (row.Item.CanDelete && (CanDeletePage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin))
+                                {
+                                    <button type="button" class="action-btn action-btn-delete" @onclick="() => ConfirmDelete(row.Item)" title="Delete Order">
+                                        <i class="bi bi-trash3"></i>
+                                    </button>
+                                }
+                            }
+                        </div>
+                    </td>
+                }
+            </RowTemplate>
+        </DataGrid>
+    }
+}
+
+@code {
+    protected override string PagePermissionKey => "/productionorder";
+
+    private List<ProductionOrderViewModel> orderList = new();
+    private List<SalesOrderReadyForPlanningDto> readyForPlanningLines = new();
+    private bool isLoading = true;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback;
+
+    private string selectedFilter = "ALL";
+    private int serverTotalCount;
+    private PagedQueryRequest currentPaging = new(1, 25);
+    private async Task SetFilter(string filter)
+    {
+        selectedFilter = filter;
+        await LoadData();
+    }
+    private Task HandleServerQuery(PagedQueryRequest paging)
+    {
+        currentPaging = paging;
+        return LoadData();
+    }
+
+    private List<ProductionOrderViewModel> FilteredOrders => (selectedFilter switch
+    {
+        "PLANNED" => orderList.Where(o => o.StatusCode == "DRAFT"),
+        "RELEASED" => orderList.Where(o => o.StatusCode == "RELEASED"),
+        "CLOSED" => orderList.Where(o => o.StatusCode == "CLOSED" || o.StatusCode == "COMPLETED" || o.StatusCode == "CANCELLED"),
+        _ => orderList
+    }).ToList();
+
+    private void NavigateToCreateFromSalesOrder(int salesOrderId)
+    {
+        Navigation.NavigateTo($"/productionorder/add?salesOrderId={salesOrderId}");
+    }
+
+    private void NavigateToRaiseMaterialRequest(int productionOrderId)
+    {
+        Navigation.NavigateTo($"/materialrequest/add?productionOrderId={productionOrderId}");
+    }
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadData();
+        if (readyForPlanningLines.Any() && !orderList.Any())
+        {
+            selectedFilter = "READY_FOR_PLANNING";
+        }
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        feedbackMessage = null;
+        try
+        {
+            List<ProductionOrderDto>? dtos;
+            if (selectedFilter == "ALL")
+            {
+                var pagedTask = ProductionOrderService.GetPagedAsync(currentPaging, CurrentBranchId, CurrentPlantId ?? 0);
+                var readyTask = ProductionOrderService.GetReadyForPlanningAsync(CurrentBranchId, CurrentPlantId ?? 0);
+                await Task.WhenAll(pagedTask, readyTask);
+                var paged = await pagedTask;
+                dtos = paged?.Items;
+                serverTotalCount = paged?.TotalCount ?? 0;
+                readyForPlanningLines = (await readyTask) ?? new List<SalesOrderReadyForPlanningDto>();
+            }
+            else
+            {
+                var dtosTask = ProductionOrderService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0);
+                var readyTask = ProductionOrderService.GetReadyForPlanningAsync(CurrentBranchId, CurrentPlantId ?? 0);
+                await Task.WhenAll(dtosTask, readyTask);
+                dtos = await dtosTask;
+                serverTotalCount = dtos?.Count ?? 0;
+                readyForPlanningLines = (await readyTask) ?? new List<SalesOrderReadyForPlanningDto>();
+            }
+
+            orderList = dtos?.Select(p => new ProductionOrderViewModel
+            {
+                Id = p.Id,
+                BranchId = p.BranchId,
+                BranchName = p.BranchName,
+                PlantId = p.PlantId,
+                PlantCode = p.PlantCode,
+                PlantName = p.PlantName,
+                ProductionOrderNo = p.ProductionOrderNo,
+                SalesOrderId = p.SalesOrderId,
+                SalesOrderNo = p.SalesOrderNo,
+                OrderType = p.OrderType,
+                PlannedStartDateTime = p.PlannedStartDateTime,
+                PlannedFinishDateTime = p.PlannedFinishDateTime,
+                StatusId = p.StatusId,
+                StatusCode = p.StatusCode,
+                StatusName = p.StatusName,
+                ReleasedByUserId = p.ReleasedByUserId,
+                ReleasedByUserName = p.ReleasedByUserName,
+                ReleasedOn = p.ReleasedOn,
+                IsActive = p.IsActive,
+                CanEdit = p.CanEdit,
+                CanDelete = p.CanDelete,
+                CanToggleActive = p.CanToggleActive,
+                ActionLockReason = p.ActionLockReason,
+                CreatedOn = p.CreatedOn,
+                Items = p.Items.Select(i => new ProductionOrderItemViewModel
+                {
+                    Id = i.Id,
+                    ProductionOrderId = i.ProductionOrderId,
+                    LineNo = i.LineNo,
+                    SalesOrderItemId = i.SalesOrderItemId,
+                    ItemId = i.ItemId,
+                    ItemCode = i.ItemCode,
+                    ItemName = i.ItemName,
+                    ProfileId = i.ProfileId,
+                    ProfileCode = i.ProfileCode,
+                    ProfileName = i.ProfileDescription ?? i.ProfileCode,
+                    AlloyId = i.AlloyId,
+                    AlloyCode = i.AlloyCode,
+                    TemperId = i.TemperId,
+                    TemperCode = i.TemperCode,
+                    RequiredLengthMm = i.RequiredLengthMm,
+                    PlannedQuantity = i.PlannedQuantity,
+                    UomId = i.UomId,
+                    UomCode = i.UomCode,
+                    ProcessRouteId = i.ProcessRouteId,
+                    ProcessRouteName = i.ProcessRouteName,
+                    BOMId = i.BOMId,
+                    BOMNo = i.BOMNo,
+                    DieId = i.DieId,
+                    DieCode = i.DieCode,
+                    FinishMasterId = i.FinishMasterId,
+                    FinishCode = i.FinishCode,
+                    TechnicalFeasibilityReviewId = i.TechnicalFeasibilityReviewId,
+                    TechnicalReviewNo = i.TechnicalReviewNo,
+                    Remarks = i.Remarks,
+                    IsActive = i.IsActive
+                }).ToList()
+            }).ToList() ?? new List<ProductionOrderViewModel>();
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error loading production orders: {ex.Message}";
+            isSuccessFeedback = false;
+            orderList = new List<ProductionOrderViewModel>();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/productionorder/add");
+    private void NavigateToEdit(int id) => Navigation.NavigateTo($"/productionorder/edit/{id}");
+    private void NavigateToView(int id) => Navigation.NavigateTo($"/productionorder/view/{id}");
+
+    private async Task ReleaseOrder(ProductionOrderViewModel order)
+    {
+        try
+        {
+            var availability = await ProductionOrderService.CheckStockAvailabilityAsync(order.Id);
+            bool confirmed = false;
+
+            if (availability != null && !availability.IsSufficient)
+            {
+                var shortagePrompt = $"⚠️ STOCK SHORTAGE WARNING for '{order.ProductionOrderNo}':\n\n" +
+                                     $"• Required Material: {availability.TotalRequiredQuantity:N1} kg\n" +
+                                     $"• Available in Warehouse: {availability.TotalAvailableQuantity:N1} kg\n" +
+                                     $"• Missing / Shortage: {availability.TotalShortageQuantity:N1} kg\n\n" +
+                                     $"Raw billet stock is insufficient. Do you still want to confirm and release this order with a shortage?";
+                confirmed = await JS.InvokeAsync<bool>("confirm", shortagePrompt);
+            }
+            else
+            {
+                var availKg = availability?.TotalAvailableQuantity ?? 0m;
+                var okPrompt = availability != null
+                    ? $"Release Production Order '{order.ProductionOrderNo}' to manufacturing floor?\n\nStock is sufficient ({availKg:N1} kg available). This will allocate inventory and generate warehouse indents."
+                    : $"Release Production Order '{order.ProductionOrderNo}' to manufacturing floor? This will automatically allocate inventory and generate warehouse indents.";
+                confirmed = await JS.InvokeAsync<bool>("confirm", okPrompt);
+            }
+
+            if (!confirmed) return;
+
+            var res = await ProductionOrderService.ReleaseWithResultAsync(order.Id, CurrentUserId);
+            if (res.IsSuccess)
+            {
+                feedbackMessage = res.Message;
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+            else
+            {
+                feedbackMessage = res.Message ?? "Failed to release production order.";
+                isSuccessFeedback = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error releasing production order: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+    }
+
+    private async Task ConfirmDelete(ProductionOrderViewModel order)
+    {
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", $"Are you sure you want to delete Production Order '{order.ProductionOrderNo}'?");
+        if (!confirmed) return;
+
+        try
+        {
+            var success = await ProductionOrderService.DeleteAsync(order.Id);
+            if (success)
+            {
+                feedbackMessage = $"Production Order '{order.ProductionOrderNo}' deleted successfully.";
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+            else
+            {
+                feedbackMessage = "Failed to delete production order.";
+                isSuccessFeedback = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error deleting production order: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+    }
+
+    private async Task ConfirmCancelOrder(ProductionOrderViewModel order)
+    {
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", $"Cancel Released Production Order '{order.ProductionOrderNo}'? This will cancel all pending indents and release all reserved billet stock back to warehouse.");
+        if (!confirmed) return;
+
+        try
+        {
+            var result = await ProductionOrderService.CancelAsync(order.Id, CurrentUserId);
+            if (result.IsSuccess)
+            {
+                feedbackMessage = result.Message ?? $"Production Order '{order.ProductionOrderNo}' cancelled successfully.";
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+            else
+            {
+                feedbackMessage = result.Message ?? "Failed to cancel production order.";
+                isSuccessFeedback = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error cancelling production order: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+    }
+
+    private string FormatOrderType(string type) => type switch
+    {
+        "MAKE_TO_ORDER" => "Make to Order",
+        "INTERNAL" => "Internal Replenishment",
+        "REWORK" => "Rework Order",
+        _ => type
+    };
+
+    private string GetStatusBadgeClass(string? code) => code switch
+    {
+        "DRAFT" => "bg-secondary text-white",
+        "RELEASED" => "bg-primary text-white",
+        "IN_PROGRESS" => "bg-info text-white",
+        "COMPLETED" => "bg-success text-white",
+        "CANCELLED" => "bg-danger text-white",
+        _ => "bg-secondary text-white"
+    };
+}

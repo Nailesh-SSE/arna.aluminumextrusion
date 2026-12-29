@@ -1,0 +1,647 @@
+@page "/finish/add"
+@page "/finish/edit/{Id:int}"
+@page "/finish/view/{Id:int}"
+@page "/finishes/add"
+@page "/finishes/edit/{Id:int}"
+@page "/finishes/view/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IFinishMasterService FinishService
+@inject ITreatmentMasterService TreatmentService
+@inject IBranchService BranchService
+@inject IPlantService PlantService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>@(IsViewMode ? "View Surface Finish" : (IsEdit ? "Edit Surface Finish" : "Add Surface Finish")) - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (IsCreate && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/finish" ButtonText="Back to Finishes" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-brush"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">
+                        @(IsViewMode ? $"View Finish: {model.FinishCode}" : (IsEdit ? $"Edit Finish: {model.FinishCode}" : "Create Surface Finish Definition"))
+                    </h3>
+                    <p class="erp-header-subtitle">
+                        @(IsViewMode ? "Read-only surface finish specifications and treatment sequence steps." : (IsEdit ? "Update finish properties and configure treatment sequence steps." : "Define a surface finish and its required chemical/mechanical treatment steps."))
+                    </p>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                @if (IsViewMode && CanEditPage)
+                {
+                    <button type="button" class="btn-modern-primary" @onclick="@(() => Navigation.NavigateTo($"/finish/edit/{Id}"))">
+                        <i class="bi bi-pencil"></i> Edit Finish
+                    </button>
+                }
+                <button type="button" class="btn-erp-back" @onclick="Back">
+                    <i class="bi bi-arrow-left"></i> Back to List
+                </button>
+            </div>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading finish details...</span>
+                </div>
+            </div>
+        }
+        else if (notFound)
+        {
+            <div class="p-4 text-center flex-grow-1">
+                <div class="alert alert-warning d-inline-block shadow-sm">
+                    <h5 class="fw-bold">Finish Not Found</h5>
+                    <p class="mb-3">The requested finish record could not be found.</p>
+                    <button type="button" class="btn-modern-primary" @onclick="Back">Back to Finishes</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                    <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+                </div>
+            }
+
+            <EditForm Model="@model" OnValidSubmit="SaveAsync" autocomplete="off" class="erp-form-flex-container">
+                <DataAnnotationsValidator />
+
+                <div class="erp-form-scrollable-body">
+                    <!-- Section A: Finish Header -->
+                    <div class="erp-section-card mb-3">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-card-heading text-dark"></i>
+                                <span>Section A: Surface Finish Details</span>
+                            </div>
+                            @if (IsViewMode)
+                            {
+                                <span class="badge bg-secondary-subtle text-secondary border">Read-Only Mode</span>
+                            }
+                        </div>
+
+                        <div class="row g-3">
+                            @if (ShouldDisplayBranchField)
+                            {
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label">Branch <span class="text-danger">*</span></label>
+                                    @if (IsViewMode)
+                                    {
+                                        <input type="text" class="form-control bg-light" value="@model.BranchName" disabled />
+                                    }
+                                    else
+                                    {
+                                        <SearchableSelect TValue="int"
+                                                          Value="model.BranchId"
+                                                          ValueChanged="OnBranchChanged"
+                                                          For="@(() => model.BranchId)"
+                                                          Options="@(branchList.Select(c => new SelectOption<int>(c.Id, c.BranchName)))"
+                                                          Placeholder="-- Select Branch --" />
+                                        <div class="text-danger small mt-1">
+                                            <ValidationMessage For="@(() => model.BranchId)" />
+                                        </div>
+                                    }
+                                </div>
+                            }
+
+                            @if (ShouldDisplayPlantField)
+                            {
+                                <div class="col-12 @(ShouldDisplayBranchField ? "col-md-6" : "col-md-12")">
+                                    <label class="form-label">Plant <span class="text-danger">*</span></label>
+                                    @if (IsViewMode)
+                                    {
+                                        <input type="text" class="form-control bg-light" value="@model.PlantName" disabled />
+                                    }
+                                    else
+                                    {
+                                        <SearchableSelect TValue="int"
+                                                          Value="model.PlantId"
+                                                          ValueChanged="@((int val) => model.PlantId = val)"
+                                                          For="@(() => model.PlantId)"
+                                                          Options="@(filteredPlantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))"
+                                                          Placeholder="-- Select Plant --" />
+                                        <div class="text-danger small mt-1">
+                                            <ValidationMessage For="@(() => model.PlantId)" />
+                                        </div>
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="col-12 @(ShouldDisplayBranchField ? "col-md-6" : "col-md-12")">
+                                    <label class="form-label">Plant</label>
+                                    <div class="input-group">
+                                        <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi bi-lock-fill"></i></span>
+                                        <input type="text" class="form-control bg-light border-start-0" value="@(string.IsNullOrWhiteSpace(model.PlantName) ? CurrentPlantName : model.PlantName)" disabled />
+                                    </div>
+                                    <span class="text-muted small">Auto-scoped to your assigned plant.</span>
+                                </div>
+                            }
+
+                            <div class="col-12 col-md-4">
+                                <FormInput Label="Finish Code" Required="true" FilterMode="InputFilterMode.Code" AutoUpperCase="true" MaxLength="30" Placeholder="e.g. FIN-ANOD-SILVER" @bind-Value="model.FinishCode" For="@(() => model.FinishCode)" Disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <FormInput Label="Finish Name" Required="true" FilterMode="InputFilterMode.AlphaNumericWithSpaces" MaxLength="100" Placeholder="e.g. Natural Matt Silver Anodized 15 Micron" @bind-Value="model.FinishName" For="@(() => model.FinishName)" Disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Finish Category <span class="text-danger">*</span></label>
+                                @if (IsViewMode)
+                                {
+                                    <input type="text" class="form-control bg-light" value="@model.FinishCategory" disabled />
+                                }
+                                else
+                                {
+                                    <SearchableSelect TValue="string"
+                                                      Value="model.FinishCategory"
+                                                      ValueChanged="@((string val) => model.FinishCategory = val)"
+                                                      For="@(() => model.FinishCategory)"
+                                                      Options="@finishCategoryOptions"
+                                                      Placeholder="-- Select Finish Category --" />
+                                    <div class="text-danger small mt-1">
+                                        <ValidationMessage For="@(() => model.FinishCategory)" />
+                                    </div>
+                                }
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label">Description / Finishing Specification <span class="text-muted small fw-normal">(Optional)</span></label>
+                                <InputTextArea class="form-control"
+                                               @bind-Value="model.Description"
+                                               rows="2"
+                                               placeholder="Enter coating thickness, gloss levels, pretreatment standards, or color references..."
+                                               maxlength="500"
+                                               disabled="@IsViewMode" />
+                                <div class="text-danger small mt-1">
+                                    <ValidationMessage For="@(() => model.Description)" />
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Status</label>
+                                <div class="pt-2">
+                                    <FormSwitch @bind-Value="model.IsActive" Label="Active (selectable for manufacturing orders)" Disabled="@IsViewMode" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Section B: Treatment Steps (FinishTreatmentMapping) -->
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-list-ol text-dark"></i>
+                                <span>Section B: Treatment Steps Sequence (@model.Steps.Count) <span class="text-muted small fw-normal">(Optional)</span></span>
+                            </div>
+                            @if (!IsViewMode)
+                            {
+                                <button type="button" class="btn-modern-primary py-1 px-3 fs-7" @onclick="AddStep">
+                                    <i class="bi bi-plus-lg"></i> Add Step
+                                </button>
+                            }
+                        </div>
+
+                        @if (!model.Steps.Any())
+                        {
+                            <div class="alert alert-light border text-center py-4 text-muted">
+                                <i class="bi bi-diagram-3 fs-4 d-block mb-2"></i>
+                                <span>No treatment steps configured yet. Click <strong>Add Step</strong> to define the surface treatment sequence.</span>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="table-responsive">
+                                <table class="table modern-grid-table align-middle m-0">
+                                    <thead>
+                                        <tr>
+                                            <th style="width: 80px;" class="text-center">SEQ</th>
+                                            <th style="width: 250px;">TREATMENT <span class="text-danger">*</span></th>
+                                            <th>STEP DESCRIPTION / INSTRUCTIONS</th>
+                                            <th style="width: 100px;" class="text-center">ACTIVE</th>
+                                            @if (!IsViewMode)
+                                            {
+                                                <th style="width: 110px;" class="text-center">ACTIONS</th>
+                                            }
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @for (int i = 0; i < model.Steps.Count; i++)
+                                        {
+                                            var index = i;
+                                            var step = model.Steps[index];
+                                            <tr>
+                                                <td class="text-center">
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span class="badge bg-primary-subtle text-primary fw-bold">#@step.SequenceNo</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="number" class="form-control text-center font-monospace form-control-sm"
+                                                               @bind="step.SequenceNo" min="1" max="999" style="width: 70px; margin: 0 auto;" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span class="cell-name-bold">@step.TreatmentName</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <SearchableSelect TValue="int"
+                                                                          Value="@step.TreatmentMasterId"
+                                                                          ValueChanged="@((int val) => step.TreatmentMasterId = val)"
+                                                                          Options="@(treatmentList.Select(t => new SelectOption<int>(t.Id, $"{t.TreatmentCode} - {t.TreatmentName}")))"
+                                                                          Class="searchable-select-sm"
+                                                                          Placeholder="-- Select Treatment --" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@(string.IsNullOrWhiteSpace(step.StepDescription) ? "—" : step.StepDescription)</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="text" class="form-control form-control-sm"
+                                                               @bind="step.StepDescription" placeholder="Optional step parameters or chemical tank instructions" maxlength="500" />
+                                                    }
+                                                </td>
+                                                <td class="text-center">
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <FormBadge Variant="@(step.IsActive ? "active" : "inactive")" />
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="checkbox" class="form-check-input" @bind="step.IsActive" />
+                                                    }
+                                                </td>
+                                                @if (!IsViewMode)
+                                                {
+                                                    <td class="text-center">
+                                                        <div class="action-buttons-group justify-content-center">
+                                                            <button type="button" class="action-btn" title="Move Up" disabled="@(index == 0)" @onclick="() => MoveStepUp(index)">
+                                                                <i class="bi bi-arrow-up"></i>
+                                                            </button>
+                                                            <button type="button" class="action-btn" title="Move Down" disabled="@(index == model.Steps.Count - 1)" @onclick="() => MoveStepDown(index)">
+                                                                <i class="bi bi-arrow-down"></i>
+                                                            </button>
+                                                            <button type="button" class="action-btn action-btn-delete" title="Remove Step" @onclick="() => RemoveStep(index)">
+                                                                <i class="bi bi-trash3"></i>
+                                                            </button>
+                                                        </div>
+                                                    </td>
+                                                }
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <div class="erp-form-footer">
+                    <FormButton Variant="clear" OnClick="Back" IconClass="bi bi-x-circle" Disabled="@isSubmitting">
+                        @(IsViewMode ? "Close" : "Cancel")
+                    </FormButton>
+                    @if (!IsViewMode)
+                    {
+                        <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check-circle">
+                            @(IsEdit ? "Update Finish & Steps" : "Save Finish & Steps")
+                        </FormButton>
+                    }
+                </div>
+            </EditForm>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private bool IsViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
+    private bool IsEdit => Id > 0 && !IsViewMode;
+    private bool IsCreate => Id == 0;
+
+    private FinishViewModel model = new();
+    private List<BranchDto> branchList = new();
+    private List<PlantDto> plantList = new();
+    private List<PlantDto> filteredPlantList = new();
+    private List<TreatmentMasterDto> treatmentList = new();
+
+    private static readonly List<SelectOption<string>> finishCategoryOptions = new()
+    {
+        new("Anodized", "Anodized"),
+        new("Powder Coated", "Powder Coated"),
+        new("Mill Finish", "Mill Finish"),
+        new("Wood Finish", "Wood Finish"),
+        new("Polished", "Polished"),
+        new("Other", "Other")
+    };
+
+    private bool isLoading = true;
+    private bool notFound = false;
+    private bool isSubmitting = false;
+    private string? errorMessage;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadDropdownsAsync();
+
+        if (Id > 0)
+        {
+            await LoadItemAsync();
+        }
+        else
+        {
+            var defaultCompId = UserSessionState.BranchId > 0 ? UserSessionState.BranchId : (branchList.FirstOrDefault()?.Id ?? 1);
+            var defaultPlantId = (!ShouldDisplayPlantField && UserSessionState.PlantId.HasValue && UserSessionState.PlantId.Value > 0)
+                ? UserSessionState.PlantId.Value
+                : (plantList.FirstOrDefault(p => p.BranchId == defaultCompId)?.Id ?? 0);
+
+            model = new FinishViewModel
+            {
+                BranchId = defaultCompId,
+                PlantId = defaultPlantId,
+                PlantName = CurrentPlantName ?? string.Empty,
+                FinishCategory = "Anodized",
+                IsActive = true
+            };
+            FilterPlants();
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadDropdownsAsync()
+    {
+        try
+        {
+            var branchTask = ShouldDisplayBranchField
+                ? BranchService.GetAllBranchesAsync()
+                : Task.FromResult(new List<BranchDto>());
+
+            var plantTask = (!ShouldDisplayBranchField && UserSessionState.UserPlants != null && UserSessionState.UserPlants.Any())
+                ? Task.FromResult(UserSessionState.UserPlants)
+                : PlantService.GetAllPlantsAsync();
+
+            var treatmentTask = TreatmentService.GetAllAsync();
+
+            await Task.WhenAll(branchTask, plantTask, treatmentTask);
+
+            branchList = (await branchTask) ?? new List<BranchDto>();
+            plantList = (await plantTask) ?? new List<PlantDto>();
+            treatmentList = (await treatmentTask) ?? new List<TreatmentMasterDto>();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading lookups: {ex.Message}";
+        }
+    }
+
+    private void FilterPlants()
+    {
+        filteredPlantList = plantList.Where(p => p.BranchId == model.BranchId).ToList();
+        if (UserSessionState.AllowedPlantIds.Any() && !UserSessionState.IsGlobal && !UserSessionState.IsBranchSuperAdmin)
+        {
+            filteredPlantList = filteredPlantList.Where(p => UserSessionState.AllowedPlantIds.Contains(p.Id)).ToList();
+        }
+    }
+
+    private void OnBranchChanged(int compId)
+    {
+        model.BranchId = compId;
+        FilterPlants();
+        model.PlantId = filteredPlantList.FirstOrDefault()?.Id ?? 0;
+    }
+
+    private async Task LoadItemAsync()
+    {
+        try
+        {
+            isLoading = true;
+            var dto = await FinishService.GetByIdAsync(Id);
+            if (dto == null)
+            {
+                notFound = true;
+                return;
+            }
+
+            model = new FinishViewModel
+            {
+                Id = dto.Id,
+                BranchId = dto.BranchId,
+                BranchName = dto.BranchName,
+                PlantId = dto.PlantId,
+                PlantName = dto.PlantName,
+                FinishCode = dto.FinishCode,
+                FinishName = dto.FinishName,
+                FinishCategory = dto.FinishCategory,
+                Description = dto.Description,
+                IsActive = dto.IsActive,
+                Steps = dto.TreatmentSteps?.OrderBy(s => s.SequenceNo).Select(s => new FinishTreatmentMappingViewModel
+                {
+                    Id = s.Id,
+                    FinishMasterId = s.FinishMasterId,
+                    SequenceNo = s.SequenceNo,
+                    TreatmentMasterId = s.TreatmentMasterId,
+                    TreatmentCode = s.TreatmentCode,
+                    TreatmentName = s.TreatmentName,
+                    StepDescription = s.StepDescription,
+                    IsActive = s.IsActive
+                }).ToList() ?? new List<FinishTreatmentMappingViewModel>()
+            };
+
+            filteredPlantList = plantList.Where(p => p.BranchId == model.BranchId).ToList();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading finish: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void AddStep()
+    {
+        int nextSeq = model.Steps.Any() ? model.Steps.Max(s => s.SequenceNo) + 1 : 1;
+        model.Steps.Add(new FinishTreatmentMappingViewModel
+        {
+            SequenceNo = nextSeq,
+            TreatmentMasterId = treatmentList.FirstOrDefault()?.Id ?? 0,
+            IsActive = true
+        });
+    }
+
+    private void RemoveStep(int index)
+    {
+        if (index >= 0 && index < model.Steps.Count)
+        {
+            model.Steps.RemoveAt(index);
+            // Re-sequence
+            for (int i = 0; i < model.Steps.Count; i++)
+            {
+                model.Steps[i].SequenceNo = i + 1;
+            }
+        }
+    }
+
+    private void MoveStepUp(int index)
+    {
+        if (index > 0)
+        {
+            var temp = model.Steps[index];
+            model.Steps[index] = model.Steps[index - 1];
+            model.Steps[index - 1] = temp;
+            for (int i = 0; i < model.Steps.Count; i++)
+            {
+                model.Steps[i].SequenceNo = i + 1;
+            }
+        }
+    }
+
+    private void MoveStepDown(int index)
+    {
+        if (index < model.Steps.Count - 1)
+        {
+            var temp = model.Steps[index];
+            model.Steps[index] = model.Steps[index + 1];
+            model.Steps[index + 1] = temp;
+            for (int i = 0; i < model.Steps.Count; i++)
+            {
+                model.Steps[i].SequenceNo = i + 1;
+            }
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (IsViewMode) return;
+
+        // Validation for steps
+        foreach (var s in model.Steps)
+        {
+            if (s.TreatmentMasterId <= 0)
+            {
+                errorMessage = "Every treatment step must have a valid treatment method selected.";
+                return;
+            }
+            if (s.SequenceNo <= 0)
+            {
+                errorMessage = "Step Sequence No must be greater than zero.";
+                return;
+            }
+        }
+
+        if (model.Steps.GroupBy(s => s.SequenceNo).Any(g => g.Count() > 1))
+        {
+            errorMessage = "Step Sequence numbers must be unique.";
+            return;
+        }
+
+        try
+        {
+            isSubmitting = true;
+            errorMessage = null;
+
+            if (IsEdit)
+            {
+                var updateDto = new UpdateFinishMasterDto
+                {
+                    Id = model.Id,
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    FinishCode = model.FinishCode.Trim(),
+                    FinishName = model.FinishName.Trim(),
+                    FinishCategory = model.FinishCategory.Trim(),
+                    Description = model.Description?.Trim(),
+                    IsActive = model.IsActive,
+                    UpdatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1,
+                    TreatmentSteps = model.Steps.Select(s => new UpdateFinishTreatmentMappingDto
+                    {
+                        Id = s.Id,
+                        SequenceNo = s.SequenceNo,
+                        TreatmentMasterId = s.TreatmentMasterId,
+                        StepDescription = s.StepDescription?.Trim(),
+                        IsActive = s.IsActive
+                    }).ToList()
+                };
+
+                var success = await FinishService.UpdateAsync(updateDto);
+                if (success)
+                {
+                    Navigation.NavigateTo("/finish");
+                }
+                else
+                {
+                    errorMessage = "Failed to update finish and treatment steps.";
+                }
+            }
+            else
+            {
+                var createDto = new CreateFinishMasterDto
+                {
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    FinishCode = model.FinishCode.Trim(),
+                    FinishName = model.FinishName.Trim(),
+                    FinishCategory = model.FinishCategory.Trim(),
+                    Description = model.Description?.Trim(),
+                    IsActive = model.IsActive,
+                    CreatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1,
+                    TreatmentSteps = model.Steps.Select(s => new CreateFinishTreatmentMappingDto
+                    {
+                        SequenceNo = s.SequenceNo,
+                        TreatmentMasterId = s.TreatmentMasterId,
+                        StepDescription = s.StepDescription?.Trim(),
+                        IsActive = s.IsActive
+                    }).ToList()
+                };
+
+                var newId = await FinishService.CreateAsync(createDto);
+                if (newId > 0)
+                {
+                    Navigation.NavigateTo("/finish");
+                }
+                else
+                {
+                    errorMessage = "Failed to create finish and treatment steps.";
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error saving finish: {ex.Message}";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private void Back() => Navigation.NavigateTo("/finish");
+}

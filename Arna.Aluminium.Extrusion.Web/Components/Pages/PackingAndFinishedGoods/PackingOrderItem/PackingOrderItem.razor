@@ -1,0 +1,125 @@
+@page "/packing-order-item"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IPackingOrderItemService EntityService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core.PackingAndFinishedGoods
+
+<PageTitle>Packing Order Items - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Packing Order Items" Description="Released batches scheduled for packing." IconClass="bi bi-card-checklist">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadDataAsync" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+        @if (CanCreatePage)
+        {
+            <button type="button" class="btn-modern-primary" @onclick="NavigateToAdd">
+                <i class="bi bi-plus-lg"></i> Add Packing Order Item
+            </button>
+        }
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <DataGrid TItem="PackingOrderItemRecordDto"
+              Items="@items"
+              IsLoading="@isLoading"
+              SearchPlaceholder="Search Packing Order Items..."
+              SearchPredicate="@((x, term) => x.Id.ToString().Contains(term))"
+              DefaultPageSize="10"
+              ColSpan="7">
+        <HeaderContent>
+            <th class="text-center" style="width: 60px;">NO</th>
+                <DataGridColumnHeader Title="PACKING ORDER ID" PropertyName="PackingOrderId" />
+                <DataGridColumnHeader Title="LINE NO" PropertyName="LineNo" />
+                <DataGridColumnHeader Title="PRODUCTION BATCH ID" PropertyName="ProductionBatchId" />
+                <DataGridColumnHeader Title="ITEM ID" PropertyName="ItemId" />
+            <th class="text-center" style="width: 110px;">STATUS</th>
+            <th class="text-center" style="width: 140px;">ACTIONS</th>
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+                <td>@row.Item.PackingOrderId</td>
+                <td>@row.Item.LineNo</td>
+                <td>@row.Item.ProductionBatchId</td>
+                <td>@row.Item.ItemId</td>
+            <td class="text-center">
+                <FormBadge Variant="@(row.Item.IsActive ? "active" : "inactive")" />
+            </td>
+            <td class="text-center">
+                <div class="action-buttons-group justify-content-center">
+                    @if (CanViewPage)
+                    {
+                        <button type="button" class="action-btn action-btn-view" title="View" @onclick="() => NavigateToView(row.Item.Id)">
+                            <i class="bi bi-eye"></i>
+                        </button>
+                    }
+                        @if (CanEditPage)
+                        {
+                            <button type="button" class="action-btn action-btn-edit" title="Edit" @onclick="() => NavigateToEdit(row.Item.Id)">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                        }
+                        @if (CanDeletePage)
+                        {
+                            <button type="button" class="action-btn action-btn-delete" title="Delete" @onclick="() => DeleteItemAsync(row.Item.Id)">
+                                <i class="bi bi-trash3"></i>
+                            </button>
+                        }
+                </div>
+            </td>
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    private List<PackingOrderItemRecordDto> items = new();
+    private bool isLoading = true;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback;
+
+    protected override async Task OnInitializedAsync() => await LoadDataAsync();
+
+    private async Task LoadDataAsync()
+    {
+        isLoading = true;
+        try
+        {
+            items = await EntityService.GetAllAsync();
+        }
+        catch (Exception ex)
+        {
+            isSuccessFeedback = false;
+            feedbackMessage = $"Failed to load records: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/packing-order-item/add");
+    private void NavigateToView(int id) => Navigation.NavigateTo($"/packing-order-item/view/{id}");
+    private void NavigateToEdit(int id) => Navigation.NavigateTo($"/packing-order-item/edit/{id}");
+
+    private async Task DeleteItemAsync(int id)
+    {
+        var result = await EntityService.DeleteAsync(id);
+        isSuccessFeedback = result.IsSuccess;
+        feedbackMessage = result.Message;
+        if (result.IsSuccess) await LoadDataAsync();
+    }
+}

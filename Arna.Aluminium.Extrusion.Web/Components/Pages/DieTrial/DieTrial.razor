@@ -1,0 +1,379 @@
+@page "/dietrial"
+@page "/die-trial"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IDieTrialService TrialService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Die Trials - Arna Aluminium ERP</PageTitle>
+
+@if (IsCheckingAuth)
+{
+    <div class="d-flex align-items-center justify-content-center min-vh-50 py-5">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Checking authorization...</span>
+        </div>
+    </div>
+}
+else if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Die Trials" Description="Trial-extrusion runs on the press to validate die performance, wall thickness, and profile surface quality." IconClass="bi bi-stopwatch">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadData" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+        @if (CanCreatePage)
+        {
+            <button type="button" class="btn-modern-primary" @onclick="NavigateToAdd">
+                <i class="bi bi-plus-lg"></i> Record Trial
+            </button>
+        }
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <DataGrid TItem="DieTrialViewModel"
+              Items="@FilteredList"
+              IsLoading="@isLoading"
+              SearchPlaceholder="Search Trial #, Die Code, Review #, Operator, Location, Status, Remarks..."
+              SearchPredicate="@((item, term) => MatchesSearch(item, term))"
+              DefaultPageSize="10"
+              ColSpan="10">
+        <FilterToolbarContent>
+            <div class="erp-filter-segmented d-flex" role="tablist">
+                <button type="button"
+                        class="erp-filter-tab @(selectedResult == "ALL" ? "active" : "")"
+                        @onclick='@(() => SetResultFilter("ALL"))'>
+                    <span>All</span>
+                    <span class="erp-filter-badge">@allList.Count</span>
+                </button>
+                <button type="button"
+                        class="erp-filter-tab @(selectedResult == "PENDING" ? "active" : "")"
+                        @onclick='@(() => SetResultFilter("PENDING"))'>
+                    <span class="text-primary">Pending</span>
+                    <span class="erp-filter-badge bg-primary-subtle text-primary">@allList.Count(x => IsPendingStatus(x))</span>
+                </button>
+                <button type="button"
+                        class="erp-filter-tab @(selectedResult == "PASS" ? "active" : "")"
+                        @onclick='@(() => SetResultFilter("PASS"))'>
+                    <span class="text-success">Passed</span>
+                    <span class="erp-filter-badge bg-success-subtle text-success">@allList.Count(x => IsPassStatus(x))</span>
+                </button>
+                <button type="button"
+                        class="erp-filter-tab @(selectedResult == "CORRECTION" ? "active" : "")"
+                        @onclick='@(() => SetResultFilter("CORRECTION"))'>
+                    <span class="text-warning">Correction</span>
+                    <span class="erp-filter-badge bg-warning-subtle text-warning">@allList.Count(x => IsCorrectionStatus(x))</span>
+                </button>
+                <button type="button"
+                        class="erp-filter-tab @(selectedResult == "BROKEN" ? "active" : "")"
+                        @onclick='@(() => SetResultFilter("BROKEN"))'>
+                    <span class="text-danger">Broken</span>
+                    <span class="erp-filter-badge bg-danger-subtle text-danger">@allList.Count(x => IsBrokenStatus(x))</span>
+                </button>
+            </div>
+        </FilterToolbarContent>
+        <HeaderContent>
+            <th class="text-center" style="width: 60px;">NO</th>
+            <DataGridColumnHeader Title="TRIAL NO" PropertyName="TrialNo" Style="width: 150px;" />
+            <DataGridColumnHeader Title="DIE" PropertyName="DieCode" Style="width: 150px;" />
+            <DataGridColumnHeader Title="PREPARATION NO" PropertyName="PreparationNo" Style="width: 150px;" />
+            <DataGridColumnHeader Title="TECH REVIEW" PropertyName="ReviewNo" Style="width: 140px;" />
+            @if (ShouldDisplayPlantField)
+            {
+                <DataGridColumnHeader Title="PLANT" PropertyName="PlantName" Style="width: 140px;" />
+            }
+            <DataGridColumnHeader Title="CONDUCTED BY" PropertyName="PerformedByUserName" Style="width: 150px;" />
+            <DataGridColumnHeader Title="TRIAL DATE" PropertyName="TrialDate" Style="width: 130px;" />
+            <DataGridColumnHeader Title="RESULT" PropertyName="StatusName" Style="width: 150px;" />
+            @if (CanViewPage || CanEditPage || CanDeletePage)
+            {
+                <th class="text-center" style="width: 140px;">ACTIONS</th>
+            }
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+            <td>
+                <code class="code-badge">@row.Item.TrialNo</code>
+                @if (row.Item.HasPass || row.Item.StatusCode == "PASS")
+                {
+                    <span class="badge bg-success-subtle text-success border border-success-subtle ms-1" title="Trial Passed & Tooling Qualified">
+                        <i class="bi bi-check-circle-fill"></i> Passed
+                    </span>
+                }
+                else if (row.Item.HasBrock || row.Item.IsDieBroken || row.Item.StatusCode == "BROKEN")
+                {
+                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle ms-1" title="Die Broke in Press">
+                        <i class="bi bi-exclamation-octagon-fill"></i> Broken
+                    </span>
+                }
+                else if (row.Item.CorrectionRequired || row.Item.StatusCode == "CONDITIONAL" || row.Item.StatusCode == "RETEST_REQUIRED")
+                {
+                    <span class="badge bg-warning-subtle text-warning border border-warning-subtle ms-1" title="Correction Required">
+                        <i class="bi bi-wrench"></i> Correction
+                    </span>
+                }
+                @if (!string.IsNullOrEmpty(row.Item.RetestOfTrialNo))
+                {
+                    <div class="text-muted small" style="font-size: 11px;">
+                        <i class="bi bi-arrow-repeat text-info me-1"></i>Retest of @row.Item.RetestOfTrialNo
+                    </div>
+                }
+            </td>
+            <td>
+                <div>
+                    <span class="cell-name-bold"><i class="bi bi-disc text-primary me-1"></i>@row.Item.DieCode</span>
+                    <div class="text-muted small">@row.Item.DieName</div>
+                </div>
+            </td>
+            <td>
+                <span class="badge bg-light text-dark border">@row.Item.PreparationNo</span>
+            </td>
+            <td>
+                <span class="badge bg-light text-secondary border">@row.Item.ReviewNo</span>
+            </td>
+            @if (ShouldDisplayPlantField)
+            {
+                <td>
+                    <span class="badge bg-light text-dark border">@row.Item.PlantName</span>
+                </td>
+            }
+            <td>
+                <span class="small">@row.Item.PerformedByUserName</span>
+            </td>
+            <td>
+                <span>@row.Item.TrialDate.ToString("dd-MMM-yyyy")</span>
+            </td>
+            <td>
+                <span class="@GetResultBadgeClass(row.Item.StatusCode)">
+                    @(string.IsNullOrWhiteSpace(row.Item.StatusName) ? "Pending" : row.Item.StatusName)
+                </span>
+                @if (row.Item.IsDieBroken)
+                {
+                    <span class="badge bg-danger text-white ms-1" title="Die Broke During Trial"><i class="bi bi-exclamation-triangle-fill me-1"></i>BROKEN</span>
+                }
+                else if (row.Item.RemakeRequired)
+                {
+                    <span class="badge bg-danger-subtle text-danger ms-1" title="Remake Required">Remake</span>
+                }
+                else if (row.Item.CorrectionRequired)
+                {
+                    <span class="badge bg-warning-subtle text-warning-emphasis ms-1" title="Correction Required">Correction</span>
+                }
+            </td>
+            @if (CanViewPage || CanEditPage || CanDeletePage)
+            {
+                <td class="text-center">
+                    <div class="action-buttons-group justify-content-center">
+                        @if (CanViewPage)
+                        {
+                            <button type="button" class="action-btn action-btn-view" title="View Trial" @onclick="() => NavigateToView(row.Item.Id)">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                        }
+                        @if (CanEditPage && row.Item.CanEdit)
+                        {
+                            <button type="button" class="action-btn action-btn-edit" title="Edit Trial" @onclick="() => NavigateToEdit(row.Item.Id)">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                        }
+                        @if (CanDeletePage && row.Item.CanDelete)
+                        {
+                            <button type="button" class="action-btn action-btn-delete" title="Delete Trial" @onclick="() => ConfirmDelete(row.Item)">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        }
+                    </div>
+                </td>
+            }
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    private List<DieTrialViewModel> allList = new();
+    private List<DieTrialViewModel> FilteredList = new();
+    private bool isLoading = true;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback = true;
+    private string selectedResult = "ALL";
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            var branchId = UserSessionState.BranchId;
+            var plantId = UserSessionState.PlantId ?? 0;
+            var dtos = await TrialService.GetAllAsync(branchId, plantId);
+
+            allList = dtos?.Select(d => new DieTrialViewModel
+            {
+                Id = d.Id,
+                TrialNo = d.TrialNo,
+                BranchId = d.BranchId,
+                BranchName = d.BranchName,
+                PlantId = d.PlantId,
+                PlantName = d.PlantName,
+                DieId = d.DieId,
+                DieCode = d.DieCode,
+                DieName = d.DieName,
+                DiePreparationId = d.DiePreparationId,
+                PreparationNo = d.PreparationNo,
+                TechnicalFeasibilityReviewId = d.TechnicalFeasibilityReviewId,
+                ReviewNo = d.ReviewNo,
+                TrialDate = d.TrialDate,
+                PerformedByUserId = d.PerformedByUserId,
+                PerformedByUserName = d.PerformedByUserName,
+                ResultStatusId = d.ResultStatusId,
+                StatusCode = d.StatusCode,
+                StatusName = d.StatusName,
+                RetestOfDieTrialId = d.RetestOfDieTrialId,
+                RetestOfTrialNo = d.RetestOfTrialNo,
+                CorrectionRequired = d.CorrectionRequired,
+                DirectPreparationRequired = d.DirectPreparationRequired,
+                RemakeRequired = d.RemakeRequired,
+                IsDieBroken = d.IsDieBroken,
+                HasPass = d.HasPass,
+                HasBrock = d.HasBrock,
+                Remarks = d.Remarks,
+                IsActive = d.IsActive,
+                CanEdit = d.CanEdit,
+                CanDelete = d.CanDelete,
+                CanToggleActive = d.CanToggleActive,
+                ActionLockReason = d.ActionLockReason
+            }).ToList() ?? new List<DieTrialViewModel>();
+
+            ApplyFilters();
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error loading die trials: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void SetResultFilter(string result)
+    {
+        selectedResult = result;
+        ApplyFilters();
+    }
+
+    private void ApplyFilters()
+    {
+        var query = allList.AsEnumerable();
+
+        if (selectedResult == "PENDING")
+        {
+            query = query.Where(x => IsPendingStatus(x));
+        }
+        else if (selectedResult == "PASS")
+        {
+            query = query.Where(x => IsPassStatus(x));
+        }
+        else if (selectedResult == "CORRECTION")
+        {
+            query = query.Where(x => IsCorrectionStatus(x));
+        }
+        else if (selectedResult == "BROKEN")
+        {
+            query = query.Where(x => IsBrokenStatus(x));
+        }
+
+        FilteredList = query.ToList();
+    }
+
+    private static bool MatchesSearch(DieTrialViewModel item, string term)
+    {
+        if (string.IsNullOrWhiteSpace(term)) return true;
+        var t = term.Trim();
+        return (item.TrialNo != null && item.TrialNo.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.DieCode != null && item.DieCode.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.DieName != null && item.DieName.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.PreparationNo != null && item.PreparationNo.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.ReviewNo != null && item.ReviewNo.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.PerformedByUserName != null && item.PerformedByUserName.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.PlantName != null && item.PlantName.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.LocationName != null && item.LocationName.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.LocationCode != null && item.LocationCode.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.StatusName != null && item.StatusName.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.StatusCode != null && item.StatusCode.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.ReasonName != null && item.ReasonName.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.RetestOfTrialNo != null && item.RetestOfTrialNo.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.Remarks != null && item.Remarks.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.TrialDate != DateTime.MinValue && (item.TrialDate.ToString("dd-MMM-yyyy").Contains(t, StringComparison.OrdinalIgnoreCase) || item.TrialDate.ToString("dd MMM yyyy").Contains(t, StringComparison.OrdinalIgnoreCase))) ||
+               ((item.HasPass || item.StatusCode == "PASS") && ("passed".Contains(t, StringComparison.OrdinalIgnoreCase) || "pass".Contains(t, StringComparison.OrdinalIgnoreCase))) ||
+               ((item.HasBrock || item.IsDieBroken || item.StatusCode == "BROKEN") && ("broken".Contains(t, StringComparison.OrdinalIgnoreCase) || "broke".Contains(t, StringComparison.OrdinalIgnoreCase))) ||
+               ((item.CorrectionRequired || item.StatusCode == "CONDITIONAL" || item.StatusCode == "RETEST_REQUIRED") && "correction".Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (item.RemakeRequired && "remake".Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (IsPendingStatus(item) && "pending".Contains(t, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsPassStatus(DieTrialViewModel x) =>
+        x.StatusCode == "PASS" || x.HasPass;
+
+    private static bool IsBrokenStatus(DieTrialViewModel x) =>
+        !IsPassStatus(x) && (x.HasBrock || x.IsDieBroken || x.StatusCode == "BROKEN");
+
+    private static bool IsCorrectionStatus(DieTrialViewModel x) =>
+        !IsPassStatus(x) && !IsBrokenStatus(x) && (x.CorrectionRequired || x.StatusCode == "CONDITIONAL" || x.StatusCode == "RETEST_REQUIRED");
+
+    private static bool IsPendingStatus(DieTrialViewModel x) =>
+        !IsPassStatus(x) && !IsBrokenStatus(x) && !IsCorrectionStatus(x) && x.StatusCode != "CANCELLED";
+
+    private string GetResultBadgeClass(string? code) => code switch
+    {
+        "PASS" => "badge bg-success-subtle text-success border border-success-subtle",
+        "PENDING" => "badge bg-primary-subtle text-primary border border-primary-subtle",
+        "CONDITIONAL" => "badge bg-warning-subtle text-warning border border-warning-subtle",
+        "FAIL" => "badge bg-danger-subtle text-danger border border-danger-subtle",
+        _ => "badge bg-secondary-subtle text-secondary border border-secondary-subtle"
+    };
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/dietrial/add");
+    private void NavigateToEdit(int id) => Navigation.NavigateTo($"/dietrial/edit/{id}");
+    private void NavigateToView(int id) => Navigation.NavigateTo($"/dietrial/view/{id}");
+
+    private async Task ConfirmDelete(DieTrialViewModel item)
+    {
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", $"Are you sure you want to delete Trial '{item.TrialNo}'?");
+        if (confirmed)
+        {
+            var success = await TrialService.DeleteAsync(item.Id);
+            if (success)
+            {
+                feedbackMessage = $"Trial '{item.TrialNo}' deleted successfully.";
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+            else
+            {
+                feedbackMessage = "Failed to delete Trial record. A subsequent retest trial may depend on it.";
+                isSuccessFeedback = false;
+            }
+        }
+    }
+}

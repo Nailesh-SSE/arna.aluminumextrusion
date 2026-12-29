@@ -1,0 +1,638 @@
+@page "/customer/add"
+@page "/customer/edit/{Id:int}"
+@page "/customer/view/{Id:int}"
+@page "/customers/add"
+@page "/customers/edit/{Id:int}"
+@page "/customers/view/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject ICustomerService CustomerService
+@inject IBranchService BranchService
+@inject IStateService StateService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>@(IsViewMode ? "View Customer" : (IsEdit ? "Edit Customer" : "Add Customer")) - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (IsCreate && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/customer" ButtonText="Back to Customers" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-people"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">
+                        @(IsViewMode ? $"View Customer: {model.BusinessName}" : (IsEdit ? $"Edit Customer: {model.BusinessName}" : "Register New Customer"))
+                    </h3>
+                    <p class="erp-header-subtitle">
+                        @(IsViewMode ? "Read-only customer account data and delivery destinations." : (IsEdit ? "Update client profile, contact person, tax registrations, and shipping destinations." : "Register a customer account with corporate tax identifiers and delivery addresses."))
+                    </p>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                @if (IsViewMode && CanEditPage)
+                {
+                    <button type="button" class="btn-modern-primary" @onclick="@(() => Navigation.NavigateTo($"/customer/edit/{Id}"))">
+                        <i class="bi bi-pencil"></i> Edit Customer
+                    </button>
+                }
+                <button type="button" class="btn-erp-back" @onclick="Back">
+                    <i class="bi bi-arrow-left"></i> Back to List
+                </button>
+            </div>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading customer details...</span>
+                </div>
+            </div>
+        }
+        else if (notFound)
+        {
+            <div class="p-4 text-center flex-grow-1">
+                <div class="alert alert-warning d-inline-block shadow-sm">
+                    <h5 class="fw-bold">Customer Not Found</h5>
+                    <p class="mb-3">The requested customer record could not be found.</p>
+                    <button type="button" class="btn-modern-primary" @onclick="Back">Back to Customers</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                    <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+                </div>
+            }
+
+            <EditForm Model="@model" OnValidSubmit="SaveAsync" autocomplete="off" class="erp-form-flex-container">
+                <DataAnnotationsValidator />
+
+                <div class="erp-form-scrollable-body">
+                    <!-- General Details Section -->
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-info-circle text-primary"></i>
+                                <span>Customer Profile & Identification</span>
+                            </div>
+                            @if (IsViewMode)
+                            {
+                                <span class="badge bg-secondary-subtle text-secondary border">Read-Only Mode</span>
+                            }
+                        </div>
+
+                        <div class="row g-3">
+                            @if (ShouldDisplayBranchField)
+                            {
+                                <div class="col-md-4">
+                                    <label class="form-label erp-field-label">Branch <span class="text-danger">*</span></label>
+                                    <SearchableSelect TValue="int"
+                                                      @bind-Value="model.BranchId"
+                                                      Options="@branchOptions"
+                                                      Placeholder="-- Select Branch --"
+                                                      Disabled="@IsViewMode"
+                                                      For="@(() => model.BranchId)" />
+                                    <ValidationMessage For="@(() => model.BranchId)" class="text-danger small" />
+                                </div>
+                            }
+
+                            <div class="col-md-4">
+                                <FormInput Label="Customer Code" Required="true" FilterMode="InputFilterMode.Code" AutoUpperCase="true" MaxLength="50" Placeholder="e.g. CUST-001" @bind-Value="model.CustomerCode" For="@(() => model.CustomerCode)" Disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-md-4">
+                                <FormInput Label="Business Name" Required="true" FilterMode="InputFilterMode.None" MaxLength="200" Placeholder="e.g. Apex Industrial Systems Pvt Ltd" @bind-Value="model.BusinessName" For="@(() => model.BusinessName)" Disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-md-4">
+                                <FormInput Label="Contact Person Name" Required="true" FilterMode="InputFilterMode.AlphaOnly" MaxLength="200" Placeholder="Primary contact person" @bind-Value="model.ContactPersonName" For="@(() => model.ContactPersonName)" Disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-md-4">
+                                <FormInput Label="Email Address" Required="true" Type="email" FilterMode="InputFilterMode.Email" MaxLength="100" Placeholder="client@branch.com" @bind-Value="model.Email" For="@(() => model.Email)" Disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-md-4">
+                                <FormInput Label="Phone Number" Required="true" Type="tel" FilterMode="InputFilterMode.PhoneNumber" MaxLength="50" Placeholder="+91 98765 43210" @bind-Value="model.PhoneNo" For="@(() => model.PhoneNo)" Disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-md-4">
+                                <FormInput Label="GST Number" Required="true" FilterMode="InputFilterMode.AlphaNumericOnly" AutoUpperCase="true" MaxLength="15" Placeholder="24AAAAA0000A1Z5" @bind-Value="model.GSTNo" For="@(() => model.GSTNo)" Disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-md-4 d-flex align-items-center mt-4">
+                                <div class="form-check form-switch mt-2">
+                                    <InputCheckbox class="form-check-input" @bind-Value="model.IsActive" id="custActive" disabled="@IsViewMode" />
+                                    <label class="form-check-label fw-medium ms-2" for="custActive">Account Active</label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Delivery Addresses Section -->
+                    <div class="erp-section-card mt-3">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-geo-alt text-primary"></i>
+                                <span>Delivery & Shipping Destinations</span>
+                                <span class="badge bg-primary-subtle text-primary border ms-2">@model.Addresses.Count</span>
+                            </div>
+                            @if (!IsViewMode)
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="AddNewAddressLine">
+                                    <i class="bi bi-plus-lg me-1"></i> Add Destination
+                                </button>
+                            }
+                        </div>
+
+                        @if (!model.Addresses.Any())
+                        {
+                            <div class="alert alert-light border text-center py-4 text-muted">
+                                <i class="bi bi-pin-map text-secondary fs-3 d-block mb-2"></i>
+                                No delivery addresses defined for this customer yet.
+                                @if (!IsViewMode)
+                                {
+                                    <div class="mt-2">
+                                        <button type="button" class="btn btn-sm btn-primary" @onclick="AddNewAddressLine">
+                                            <i class="bi bi-plus-lg me-1"></i> Add Primary Shipping Address
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="table-responsive">
+                                <table class="table table-bordered table-sm align-middle m-0 modern-grid-table">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th style="width: 130px;">Type</th>
+                                            <th>Street Address / Facility</th>
+                                            <th style="width: 160px;">State</th>
+                                            <th style="width: 140px;">City</th>
+                                            <th style="width: 130px;">Country</th>
+                                            <th style="width: 100px;">Pincode</th>
+                                            <th style="width: 80px;" class="text-center">Default</th>
+                                            @if (!IsViewMode)
+                                            {
+                                                <th style="width: 70px;" class="text-center">Action</th>
+                                            }
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var addr in model.Addresses)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span class="badge bg-light text-dark border">@addr.AddressType</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <SearchableSelect TValue="string"
+                                                                          Class="searchable-select-sm"
+                                                                          @bind-Value="addr.AddressType"
+                                                                          Options="@addressTypeOptions"
+                                                                          Placeholder="-- Type --" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@addr.Address</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="text" class="form-control form-control-sm" @bind="addr.Address" placeholder="Address lines" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@addr.StateName</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <SearchableSelect TValue="int?"
+                                                                          Class="searchable-select-sm"
+                                                                          @bind-Value="addr.StateId"
+                                                                          Options="@stateOptions"
+                                                                          Placeholder="-- State --"
+                                                                          AllowClear="true" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@addr.City</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <FormInput WrapperClass="mb-0" Class="form-control-sm" FilterMode="InputFilterMode.AlphaOnly" MaxLength="100" @bind-Value="addr.City" Placeholder="City" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@addr.Country</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <FormInput WrapperClass="mb-0" Class="form-control-sm" FilterMode="InputFilterMode.AlphaOnly" MaxLength="100" @bind-Value="addr.Country" Placeholder="Country" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (IsViewMode)
+                                                    {
+                                                        <span>@addr.Pincode</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <FormInput WrapperClass="mb-0" Class="form-control-sm font-monospace" FilterMode="InputFilterMode.DigitsOnly" MaxLength="6" @bind-Value="addr.Pincode" Placeholder="PIN" />
+                                                    }
+                                                </td>
+                                                <td class="text-center">
+                                                    @if (IsViewMode)
+                                                    {
+                                                        @if (addr.IsDefault)
+                                                        {
+                                                            <span class="badge bg-success-subtle text-success border"><i class="bi bi-check-lg"></i> Yes</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="text-muted small">No</span>
+                                                        }
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="checkbox" class="form-check-input" checked="@addr.IsDefault" @onchange="@((ChangeEventArgs e) => OnDefaultAddressChanged(addr, e))" />
+                                                    }
+                                                </td>
+                                                @if (!IsViewMode)
+                                                {
+                                                    <td class="text-center">
+                                                        <button type="button" class="btn btn-sm btn-link text-danger p-0" @onclick="() => RemoveAddressLine(addr)" title="Remove Address">
+                                                            <i class="bi bi-trash"></i>
+                                                        </button>
+                                                    </td>
+                                                }
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <!-- Footer Bar -->
+                <div class="erp-form-footer">
+                    @if (IsViewMode)
+                    {
+                        @if (CanEditPage)
+                        {
+                            <FormButton Variant="save" OnClick="@(() => Navigation.NavigateTo($"/customer/edit/{Id}"))" IconClass="bi bi-pencil">
+                                Edit Customer
+                            </FormButton>
+                        }
+                        <FormButton Variant="clear" OnClick="Back" IconClass="bi bi-x-circle">
+                            Close
+                        </FormButton>
+                    }
+                    else
+                    {
+                        <FormButton Variant="clear" OnClick="Back" IconClass="bi bi-x-circle" Disabled="@isSaving">
+                            Cancel
+                        </FormButton>
+                        <FormButton Variant="save" Type="submit" Loading="@isSaving" IconClass="bi bi-check2">
+                            @(IsEdit ? "Update Customer" : "Save Customer")
+                        </FormButton>
+                    }
+                </div>
+            </EditForm>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    protected override string PagePermissionKey => "/customer";
+
+    private bool IsEdit => Id > 0 && Navigation.Uri.Contains("/edit", StringComparison.OrdinalIgnoreCase);
+    private bool IsViewMode => Id > 0 && (Navigation.Uri.Contains("/view", StringComparison.OrdinalIgnoreCase) || Navigation.Uri.Contains("/details", StringComparison.OrdinalIgnoreCase));
+    private bool IsCreate => Id == 0;
+
+    private bool isLoading = true;
+    private bool isSaving = false;
+    private bool notFound = false;
+    private string? errorMessage;
+
+    private CustomerViewModel model = new();
+    private List<BranchDto> branchList = new();
+    private List<StateDto> stateList = new();
+    private List<int> deletedAddressIds = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+        await LoadDropdownsAsync();
+
+        if (Id > 0)
+        {
+            await LoadCustomerAsync();
+        }
+        else
+        {
+            model = new CustomerViewModel
+            {
+                BranchId = CurrentBranchId > 0 ? CurrentBranchId : 1,
+                IsActive = true
+            };
+            // Default 1 blank shipping address
+            AddNewAddressLine();
+            isLoading = false;
+        }
+    }
+
+    private List<SelectOption<int>> branchOptions = new();
+    private List<SelectOption<string>> addressTypeOptions = new();
+    private List<SelectOption<int?>> stateOptions = new();
+
+    private void BuildSelectOptions()
+    {
+        branchOptions = branchList.Select(c => new SelectOption<int>(c.Id, c.Name)).ToList();
+        addressTypeOptions = Enum.GetValues<AddressType>()
+            .Select(t => new SelectOption<string>(t.ToString(), t.GetDisplayName()))
+            .ToList();
+        stateOptions = stateList.Select(s => new SelectOption<int?>(s.Id, s.StateName)).ToList();
+    }
+
+    private async Task LoadDropdownsAsync()
+    {
+        try
+        {
+            var branchTask = BranchService.GetAllBranchesAsync();
+            var stateTask = StateService.GetAllStatesAsync();
+            await Task.WhenAll(branchTask, stateTask);
+
+            branchList = (await branchTask) ?? new List<BranchDto>();
+            stateList = (await stateTask) ?? new List<StateDto>();
+            BuildSelectOptions();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading master data: {ex.Message}";
+        }
+    }
+
+    private async Task LoadCustomerAsync()
+    {
+        isLoading = true;
+        notFound = false;
+        errorMessage = null;
+
+        try
+        {
+            var dto = await CustomerService.GetByIdAsync(Id);
+            if (dto == null)
+            {
+                notFound = true;
+                return;
+            }
+
+            model = new CustomerViewModel
+            {
+                Id = dto.Id,
+                BranchId = dto.BranchId,
+                BranchName = dto.BranchName,
+                CustomerCode = dto.CustomerCode,
+                BusinessName = dto.BusinessName,
+                ContactPersonName = dto.ContactPersonName,
+                Email = dto.Email ?? string.Empty,
+                PhoneNo = dto.PhoneNo ?? string.Empty,
+                GSTNo = dto.GSTNo ?? string.Empty,
+                IsActive = dto.IsActive,
+                Addresses = dto.Addresses.Select(a => new CustomerDeliveryAddressViewModel
+                {
+                    Id = a.Id,
+                    BranchId = a.BranchId,
+                    CustomerId = a.CustomerId,
+                    AddressType = a.AddressType,
+                    Address = a.Address,
+                    City = a.City,
+                    StateId = a.StateId,
+                    StateName = a.StateName,
+                    Country = a.Country,
+                    Pincode = a.Pincode,
+                    IsDefault = a.IsDefault,
+                    IsActive = a.IsActive
+                }).ToList()
+            };
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading customer details: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void AddNewAddressLine()
+    {
+        var defaultState = stateList.FirstOrDefault(s => s.StateCode == "24") ?? stateList.FirstOrDefault();
+        model.Addresses.Add(new CustomerDeliveryAddressViewModel
+        {
+            BranchId = model.BranchId,
+            CustomerId = model.Id,
+            AddressType = "Shipping",
+            StateId = defaultState?.Id,
+            Country = "India",
+            IsDefault = !model.Addresses.Any(a => a.IsDefault),
+            IsActive = true
+        });
+    }
+
+    private void RemoveAddressLine(CustomerDeliveryAddressViewModel addr)
+    {
+        if (addr.Id > 0)
+        {
+            deletedAddressIds.Add(addr.Id);
+        }
+        model.Addresses.Remove(addr);
+    }
+
+    private void OnDefaultAddressChanged(CustomerDeliveryAddressViewModel addr, ChangeEventArgs e)
+    {
+        bool isDefault = (bool)(e.Value ?? false);
+        if (isDefault)
+        {
+            // Only one default per address type
+            foreach (var other in model.Addresses.Where(a => a.AddressType == addr.AddressType))
+            {
+                other.IsDefault = false;
+            }
+        }
+        addr.IsDefault = isDefault;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (IsViewMode) return;
+
+        isSaving = true;
+        errorMessage = null;
+
+        try
+        {
+            // Validate address lines
+            foreach (var a in model.Addresses)
+            {
+                if (string.IsNullOrWhiteSpace(a.Address))
+                {
+                    errorMessage = "Address details cannot be empty for added destinations.";
+                    isSaving = false;
+                    return;
+                }
+            }
+
+            if (IsEdit)
+            {
+                var updateDto = new UpdateCustomerDto
+                {
+                    Id = model.Id,
+                    BranchId = model.BranchId,
+                    CustomerCode = model.CustomerCode,
+                    BusinessName = model.BusinessName,
+                    ContactPersonName = model.ContactPersonName,
+                    Email = model.Email,
+                    PhoneNo = model.PhoneNo,
+                    GSTNo = model.GSTNo,
+                    IsActive = model.IsActive
+                };
+
+                var success = await CustomerService.UpdateAsync(updateDto);
+                if (!success)
+                {
+                    errorMessage = "Failed to update customer. A customer with this code may already exist.";
+                    isSaving = false;
+                    return;
+                }
+
+                // Sync addresses
+                foreach (var a in model.Addresses)
+                {
+                    if (a.Id > 0)
+                    {
+                        await CustomerService.UpdateAddressAsync(new UpdateCustomerDeliveryAddressDto
+                        {
+                            Id = a.Id,
+                            BranchId = model.BranchId,
+                            CustomerId = model.Id,
+                            AddressType = a.AddressType,
+                            Address = a.Address,
+                            City = a.City,
+                            StateId = a.StateId,
+                            Country = a.Country,
+                            Pincode = a.Pincode,
+                            IsDefault = a.IsDefault,
+                            IsActive = a.IsActive,
+                            IsDelete = false
+                        });
+                    }
+                    else
+                    {
+                        await CustomerService.CreateAddressAsync(new CreateCustomerDeliveryAddressDto
+                        {
+                            BranchId = model.BranchId,
+                            CustomerId = model.Id,
+                            AddressType = a.AddressType,
+                            Address = a.Address,
+                            City = a.City,
+                            StateId = a.StateId,
+                            Country = a.Country,
+                            Pincode = a.Pincode,
+                            IsDefault = a.IsDefault,
+                            IsActive = a.IsActive
+                        });
+                    }
+                }
+
+                // Delete removed addresses
+                foreach (var delId in deletedAddressIds)
+                {
+                    await CustomerService.DeleteAddressAsync(delId);
+                }
+                deletedAddressIds.Clear();
+
+                Navigation.NavigateTo("/customer");
+            }
+            else
+            {
+                var createDto = new CreateCustomerDto
+                {
+                    BranchId = model.BranchId,
+                    CustomerCode = model.CustomerCode,
+                    BusinessName = model.BusinessName,
+                    ContactPersonName = model.ContactPersonName,
+                    Email = model.Email,
+                    PhoneNo = model.PhoneNo,
+                    GSTNo = model.GSTNo,
+                    IsActive = model.IsActive,
+                    Addresses = model.Addresses.Select(a => new CreateCustomerDeliveryAddressDto
+                    {
+                        BranchId = model.BranchId,
+                        AddressType = a.AddressType,
+                        Address = a.Address,
+                        City = a.City,
+                        StateId = a.StateId,
+                        Country = a.Country,
+                        Pincode = a.Pincode,
+                        IsDefault = a.IsDefault,
+                        IsActive = a.IsActive
+                    }).ToList()
+                };
+
+                var newId = await CustomerService.CreateAsync(createDto);
+                if (newId <= 0)
+                {
+                    errorMessage = "Failed to register customer. Check if customer code already exists.";
+                    isSaving = false;
+                    return;
+                }
+
+                Navigation.NavigateTo("/customer");
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"An unexpected error occurred: {ex.Message}";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void Back() => Navigation.NavigateTo("/customer");
+}

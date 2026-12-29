@@ -1,0 +1,125 @@
+@page "/melting-observation"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IMeltingObservationService EntityService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core.MeltingAndCasting
+
+<PageTitle>Melting Observations - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Melting Observations" Description="Furnace bath observations recorded during melting." IconClass="bi bi-eye">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadDataAsync" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+        @if (CanCreatePage)
+        {
+            <button type="button" class="btn-modern-primary" @onclick="NavigateToAdd">
+                <i class="bi bi-plus-lg"></i> Add Melting Observation
+            </button>
+        }
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <DataGrid TItem="MeltingObservationRecordDto"
+              Items="@items"
+              IsLoading="@isLoading"
+              SearchPlaceholder="Search Melting Observations..."
+              SearchPredicate="@((x, term) => (!string.IsNullOrEmpty(x.ObservationCode) && x.ObservationCode.Contains(term, StringComparison.OrdinalIgnoreCase)) || x.Id.ToString().Contains(term))"
+              DefaultPageSize="10"
+              ColSpan="7">
+        <HeaderContent>
+            <th class="text-center" style="width: 60px;">NO</th>
+                <DataGridColumnHeader Title="MELTING BATCH ID" PropertyName="MeltingBatchId" />
+                <DataGridColumnHeader Title="OBSERVATION CODE" PropertyName="ObservationCode" />
+                <DataGridColumnHeader Title="OBSERVATION VALUE" PropertyName="ObservationValue" />
+                <DataGridColumnHeader Title="UOM ID" PropertyName="UomId" />
+            <th class="text-center" style="width: 110px;">STATUS</th>
+            <th class="text-center" style="width: 140px;">ACTIONS</th>
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+                <td>@row.Item.MeltingBatchId</td>
+                <td><span class="fw-semibold">@(string.IsNullOrWhiteSpace(row.Item.ObservationCode) ? "—" : row.Item.ObservationCode)</span></td>
+                <td>@row.Item.ObservationValue</td>
+                <td>@row.Item.UomId</td>
+            <td class="text-center">
+                <FormBadge Variant="@(row.Item.IsActive ? "active" : "inactive")" />
+            </td>
+            <td class="text-center">
+                <div class="action-buttons-group justify-content-center">
+                    @if (CanViewPage)
+                    {
+                        <button type="button" class="action-btn action-btn-view" title="View" @onclick="() => NavigateToView(row.Item.Id)">
+                            <i class="bi bi-eye"></i>
+                        </button>
+                    }
+                        @if (CanEditPage)
+                        {
+                            <button type="button" class="action-btn action-btn-edit" title="Edit" @onclick="() => NavigateToEdit(row.Item.Id)">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                        }
+                        @if (CanDeletePage)
+                        {
+                            <button type="button" class="action-btn action-btn-delete" title="Delete" @onclick="() => DeleteItemAsync(row.Item.Id)">
+                                <i class="bi bi-trash3"></i>
+                            </button>
+                        }
+                </div>
+            </td>
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    private List<MeltingObservationRecordDto> items = new();
+    private bool isLoading = true;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback;
+
+    protected override async Task OnInitializedAsync() => await LoadDataAsync();
+
+    private async Task LoadDataAsync()
+    {
+        isLoading = true;
+        try
+        {
+            items = await EntityService.GetAllAsync();
+        }
+        catch (Exception ex)
+        {
+            isSuccessFeedback = false;
+            feedbackMessage = $"Failed to load records: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/melting-observation/add");
+    private void NavigateToView(int id) => Navigation.NavigateTo($"/melting-observation/view/{id}");
+    private void NavigateToEdit(int id) => Navigation.NavigateTo($"/melting-observation/edit/{id}");
+
+    private async Task DeleteItemAsync(int id)
+    {
+        var result = await EntityService.DeleteAsync(id);
+        isSuccessFeedback = result.IsSuccess;
+        feedbackMessage = result.Message;
+        if (result.IsSuccess) await LoadDataAsync();
+    }
+}

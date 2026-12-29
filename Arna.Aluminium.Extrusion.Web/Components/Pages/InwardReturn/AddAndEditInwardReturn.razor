@@ -1,0 +1,223 @@
+@page "/inwardreturn/view/{Id:int}"
+@page "/inwardreturn/edit/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IInwardReturnService InwardReturnService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Inward Return Detail - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else if (isLoading)
+{
+    <div class="p-5 text-center"><div class="spinner-border text-primary"></div></div>
+}
+else if (ret == null)
+{
+    <div class="alert alert-danger">Inward Return not found or outside your plant scope.</div>
+}
+else
+{
+    <PageHeader Title="@($"Inward Return: {ret.ReturnNo}")" Description="@($"Supplier: {ret.SupplierName} | QA Check: {ret.CheckNo ?? "Manual"} | Plant: {ret.PlantName}")" IconClass="bi bi-arrow-return-left">
+        <button type="button" class="btn-modern-secondary" @onclick="@(() => Navigation.NavigateTo("/inwardreturn"))">
+            <i class="bi bi-arrow-left"></i> Back to Returns
+        </button>
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3">
+            @feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <div class="card border-0 shadow-sm mb-3">
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-3"><strong>Status:</strong> <span class="badge bg-primary ms-1">@ret.StatusName</span></div>
+                <div class="col-md-3"><strong>Type:</strong> @ret.ReturnType</div>
+                <div class="col-md-3"><strong>Return Date:</strong> @ret.ReturnDate.ToString("dd-MMM-yyyy")</div>
+                <div class="col-md-3"><strong>Approved By:</strong> @(ret.ApprovedByUserName ?? "Pending")</div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold">Outbound Vehicle Number</label>
+                    <input type="text" class="form-control form-control-sm" @bind="vehicleNumber" disabled="@(ret.StatusCode != "APPROVED")" placeholder="GJ-01-XX-0000" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold">Gate Pass Number</label>
+                    <input type="text" class="form-control form-control-sm" @bind="gatePassNo" disabled="@(ret.StatusCode != "APPROVED")" placeholder="GP-2026-001" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold">Action Remarks</label>
+                    <input type="text" class="form-control form-control-sm" @bind="actionRemarks" placeholder="Dispatch / replacement / credit note ref" />
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card border-0 shadow-sm mb-3">
+        <div class="card-header bg-white fw-bold">Returned Items & Defect Reasons</div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Line</th>
+                        <th>Item / Die</th>
+                        <th>Heat / Lot</th>
+                        <th class="text-end">Return Qty</th>
+                        <th class="text-end">Weight (Kg)</th>
+                        <th>Defect Reason</th>
+                        <th>Remarks</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in ret.Items)
+                    {
+                        <tr>
+                            <td>#@item.LineNo</td>
+                            <td>
+                                @if (!string.IsNullOrWhiteSpace(item.DieCode))
+                                {
+                                    <span class="badge bg-primary-subtle text-primary border me-1">Die: @item.DieCode</span>
+                                }
+                                <span>@item.ItemCode — @item.ItemName</span>
+                            </td>
+                            <td>@(item.HeatNumber ?? item.LotNumber ?? "—")</td>
+                            <td class="text-end fw-semibold">@item.ReturnQuantity.ToString("0.##")</td>
+                            <td class="text-end">@(item.ReturnWeightKg?.ToString("0.##") ?? "—")</td>
+                            <td>@(item.ReasonName ?? item.ReasonCode ?? "—")</td>
+                            <td>@(item.Remarks ?? "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="d-flex justify-content-end gap-2 mb-4">
+        @if (ret.StatusCode == "DRAFT")
+        {
+            <FormButton Variant="save" OnClick="ApproveAsync" Loading="@isSubmitting" IconClass="bi bi-check-circle">
+                Approve Return
+            </FormButton>
+            <FormButton Variant="clear" OnClick="CancelAsync" Disabled="@isSubmitting" IconClass="bi bi-x-circle">
+                Cancel Return
+            </FormButton>
+        }
+        else if (ret.StatusCode == "APPROVED")
+        {
+            <FormButton Variant="save" OnClick="DispatchAsync" Loading="@isSubmitting" IconClass="bi bi-truck">
+                Dispatch to Supplier (Gate-Out)
+            </FormButton>
+            <FormButton Variant="clear" OnClick="CancelAsync" Disabled="@isSubmitting" IconClass="bi bi-x-circle">
+                Cancel Return
+            </FormButton>
+        }
+        else if (ret.StatusCode == "DISPATCHED")
+        {
+            <FormButton Variant="save" OnClick="MarkReplacedAsync" Loading="@isSubmitting" IconClass="bi bi-check2-all">
+                Mark Replaced / Credit Settled
+            </FormButton>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    protected override string PagePermissionKey => "/inwardreturn";
+
+    private InwardReturnDto? ret;
+    private string? vehicleNumber;
+    private string? gatePassNo;
+    private string? actionRemarks;
+    private bool isLoading = true;
+    private bool isSubmitting;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            ret = await InwardReturnService.GetByIdAsync(Id);
+            if (ret != null)
+            {
+                vehicleNumber = ret.VehicleNumber;
+                gatePassNo = ret.GatePassNo;
+            }
+        }
+        finally { isLoading = false; }
+    }
+
+    private async Task ApproveAsync()
+    {
+        if (ret == null) return;
+        isSubmitting = true;
+        try
+        {
+            var res = await InwardReturnService.ApproveAsync(new ApproveInwardReturnDto { Id = ret.Id, BranchId = ret.BranchId, ApprovedByUserId = CurrentUserId, Remarks = actionRemarks });
+            isSuccessFeedback = res.IsSuccess; feedbackMessage = res.Message;
+            if (res.IsSuccess) await LoadData();
+        }
+        catch (Exception ex) { isSuccessFeedback = false; feedbackMessage = ex.Message; }
+        finally { isSubmitting = false; }
+    }
+
+    private async Task DispatchAsync()
+    {
+        if (ret == null) return;
+        isSubmitting = true;
+        try
+        {
+            var res = await InwardReturnService.DispatchAsync(new DispatchInwardReturnDto
+            {
+                Id = ret.Id, BranchId = ret.BranchId, DispatchedDate = DateTime.UtcNow,
+                VehicleNumber = vehicleNumber, GatePassNo = gatePassNo, Remarks = actionRemarks, UpdatedBy = CurrentUserId
+            });
+            isSuccessFeedback = res.IsSuccess; feedbackMessage = res.Message;
+            if (res.IsSuccess) await LoadData();
+        }
+        catch (Exception ex) { isSuccessFeedback = false; feedbackMessage = ex.Message; }
+        finally { isSubmitting = false; }
+    }
+
+    private async Task MarkReplacedAsync()
+    {
+        if (ret == null) return;
+        isSubmitting = true;
+        try
+        {
+            var res = await InwardReturnService.MarkReplacedAsync(new MarkInwardReturnReplacedDto { Id = ret.Id, BranchId = ret.BranchId, Remarks = actionRemarks, UpdatedBy = CurrentUserId });
+            isSuccessFeedback = res.IsSuccess; feedbackMessage = res.Message;
+            if (res.IsSuccess) await LoadData();
+        }
+        catch (Exception ex) { isSuccessFeedback = false; feedbackMessage = ex.Message; }
+        finally { isSubmitting = false; }
+    }
+
+    private async Task CancelAsync()
+    {
+        if (ret == null) return;
+        isSubmitting = true;
+        try
+        {
+            var res = await InwardReturnService.CancelAsync(new CancelInwardReturnDto { Id = ret.Id, BranchId = ret.BranchId, Remarks = actionRemarks, UpdatedBy = CurrentUserId });
+            isSuccessFeedback = res.IsSuccess; feedbackMessage = res.Message;
+            if (res.IsSuccess) await LoadData();
+        }
+        catch (Exception ex) { isSuccessFeedback = false; feedbackMessage = ex.Message; }
+        finally { isSubmitting = false; }
+    }
+}

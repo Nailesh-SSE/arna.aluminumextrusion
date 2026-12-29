@@ -1,0 +1,132 @@
+@page "/production-quality-check"
+@page "/finish-quality-check"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IProductionQualityCheckService EntityService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core.QualityManagement
+
+<PageTitle>Production Quality Checks - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Production Quality Checks" Description="Post-production &amp; prepared product quality checks (FinishQualityCheck table — separate from InwardQualityCheck)." IconClass="bi bi-patch-check">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadDataAsync" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+        @if (CanCreatePage)
+        {
+            <button type="button" class="btn-modern-primary" @onclick="NavigateToAdd">
+                <i class="bi bi-plus-lg"></i> Add Production Quality Check
+            </button>
+        }
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <DataGrid TItem="ProductionQualityCheckRecordDto"
+              Items="@items"
+              IsLoading="@isLoading"
+              SearchPlaceholder="Search Production QC..."
+              SearchPredicate="@((x, term) => (!string.IsNullOrEmpty(x.CheckNo) && x.CheckNo.Contains(term, StringComparison.OrdinalIgnoreCase)) || x.Id.ToString().Contains(term))"
+              DefaultPageSize="10"
+              ColSpan="7">
+        <HeaderContent>
+            <th class="text-center" style="width: 60px;">NO</th>
+                <DataGridColumnHeader Title="CHECK NO" PropertyName="CheckNo" />
+                <DataGridColumnHeader Title="SUBJECT TYPE" PropertyName="SubjectType" />
+                <DataGridColumnHeader Title="QUALITY PLAN CHECKPOINT ID" PropertyName="QualityPlanCheckpointId" />
+                <DataGridColumnHeader Title="PRODUCTION BATCH ID" PropertyName="ProductionBatchId" />
+            <th class="text-center" style="width: 110px;">STATUS</th>
+            @if (CanViewPage || CanEditPage || CanDeletePage)
+            {
+                <th class="text-center" style="width: 140px;">ACTIONS</th>
+            }
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+                <td><span class="fw-semibold">@(string.IsNullOrWhiteSpace(row.Item.CheckNo) ? "—" : row.Item.CheckNo)</span></td>
+                <td><span class="fw-semibold">@(string.IsNullOrWhiteSpace(row.Item.SubjectType) ? "—" : row.Item.SubjectType)</span></td>
+                <td>@row.Item.QualityPlanCheckpointId</td>
+                <td>@row.Item.ProductionBatchId</td>
+            <td class="text-center">
+                <FormBadge Variant="@(row.Item.IsActive ? "active" : "inactive")" />
+            </td>
+            @if (CanViewPage || CanEditPage || CanDeletePage)
+            {
+                <td class="text-center">
+                    <div class="action-buttons-group justify-content-center">
+                        @if (CanViewPage)
+                        {
+                            <button type="button" class="action-btn action-btn-view" title="View" @onclick="() => NavigateToView(row.Item.Id)">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                        }
+                        @if (CanEditPage)
+                        {
+                            <button type="button" class="action-btn action-btn-edit" title="Edit" @onclick="() => NavigateToEdit(row.Item.Id)">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                        }
+                        @if (CanDeletePage)
+                        {
+                            <button type="button" class="action-btn action-btn-delete" title="Delete" @onclick="() => DeleteItemAsync(row.Item.Id)">
+                                <i class="bi bi-trash3"></i>
+                            </button>
+                        }
+                    </div>
+                </td>
+            }
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    private List<ProductionQualityCheckRecordDto> items = new();
+    private bool isLoading = true;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback;
+
+    protected override async Task OnInitializedAsync() => await LoadDataAsync();
+
+    private async Task LoadDataAsync()
+    {
+        isLoading = true;
+        try
+        {
+            items = await EntityService.GetAllAsync();
+        }
+        catch (Exception ex)
+        {
+            isSuccessFeedback = false;
+            feedbackMessage = $"Failed to load records: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/production-quality-check/add");
+    private void NavigateToView(int id) => Navigation.NavigateTo($"/production-quality-check/view/{id}");
+    private void NavigateToEdit(int id) => Navigation.NavigateTo($"/production-quality-check/edit/{id}");
+
+    private async Task DeleteItemAsync(int id)
+    {
+        var result = await EntityService.DeleteAsync(id);
+        isSuccessFeedback = result.IsSuccess;
+        feedbackMessage = result.Message;
+        if (result.IsSuccess) await LoadDataAsync();
+    }
+}

@@ -1,0 +1,119 @@
+@page "/heat-treatment"
+
+<PageTitle>Heat Treatment Overview - Arna Aluminium ERP</PageTitle>
+@inherits SecuredPageBase
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@inject IHeatTreatmentAndAgeingService HeatService
+
+<div class="container-fluid py-3">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h4 class="mb-0">Heat Treatment Overview</h4>
+            <small class="text-muted">Plan ageing furnaces, load batches, and complete artificial or natural ageing.</small>
+        </div>
+        <button class="btn btn-outline-primary btn-sm" @onclick="LoadDataAsync">
+            <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+        </button>
+    </div>
+
+    <ul class="nav nav-tabs mb-3">
+        <li class="nav-item">
+            <button class="nav-link @(_tab == "plans" ? "active" : "")" @onclick='() => _tab = "plans"'>Ageing Plans (@_plans.Count)</button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link @(_tab == "batches" ? "active" : "")" @onclick='() => _tab = "batches"'>Ageing Batches (@_batches.Count)</button>
+        </li>
+    </ul>
+
+    @if (_loading)
+    {
+        <div class="text-center py-4"><div class="spinner-border text-primary"></div></div>
+    }
+    else if (_tab == "plans")
+    {
+        <div class="card shadow-sm">
+            <div class="table-responsive">
+                <table class="table table-hover table-sm align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Plan No</th>
+                            <th>Plan Date</th>
+                            <th>Furnace Process Id</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (_plans.Count == 0)
+                        {
+                            <tr><td colspan="4" class="text-center text-muted py-4">No ageing plans found in the active scope.</td></tr>
+                        }
+                        @foreach (var p in _plans)
+                        {
+                            <tr>
+                                <td class="fw-semibold">@p.PlanNo</td>
+                                <td>@p.PlanDate.ToString("dd-MMM-yyyy")</td>
+                                <td>@(p.MachineProcessMappingId?.ToString() ?? "-")</td>
+                                <td><span class="badge bg-secondary">@p.StatusCode</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="card shadow-sm">
+            <div class="table-responsive">
+                <table class="table table-hover table-sm align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Batch No</th>
+                            <th>Type</th>
+                            <th class="text-end">Target Temp (°C)</th>
+                            <th class="text-end">Soak (min)</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (_batches.Count == 0)
+                        {
+                            <tr><td colspan="5" class="text-center text-muted py-4">No ageing batches found in the active scope.</td></tr>
+                        }
+                        @foreach (var b in _batches)
+                        {
+                            <tr>
+                                <td class="fw-semibold">@b.Code</td>
+                                <td>@(b.FurnaceId?.ToString() ?? "-")</td>
+                                <td class="text-end">@(b.TargetTemperature?.ToString("N1") ?? "-")</td>
+                                <td class="text-end">@(b.ActualSoakTimeMinutes?.ToString() ?? "-")</td>
+                                <td><span class="badge bg-info text-dark">@b.StatusCode</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private string _tab = "plans";
+    private bool _loading;
+    private List<AgeingPlanDto> _plans = new();
+    private List<AgeingBatchDto> _batches = new();
+
+    protected override async Task OnInitializedAsync() => await LoadDataAsync();
+
+    private async Task LoadDataAsync()
+    {
+        _loading = true;
+        try
+        {
+            _plans = await HeatService.GetPlansAsync();
+            _batches = await HeatService.GetBatchesAsync();
+        }
+        finally { _loading = false; }
+    }
+}

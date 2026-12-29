@@ -1,0 +1,62 @@
+@namespace Arna.Aluminium.Extrusion.Web.Components.UI
+
+@if (IsOpen)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(15, 23, 42, 0.5); z-index: 1055;" role="dialog" aria-modal="true">
+        <div class="modal-dialog modal-dialog-centered @GetMaxWidthClass()">
+            <div class="modal-content rounded-3 border-0 shadow">
+                <div class="modal-header border-bottom py-3">
+                    <h5 class="modal-title fw-bold d-flex align-items-center gap-2 @HeaderClass">
+                        @if (!string.IsNullOrEmpty(IconClass))
+                        {
+                            <i class="@IconClass"></i>
+                        }
+                        <span>@Title</span>
+                    </h5>
+                    <button type="button" class="btn-close" aria-label="Close" @onclick="Close"></button>
+                </div>
+                <div class="modal-body py-3">
+                    @if (!string.IsNullOrEmpty(Description))
+                    {
+                        <p class="text-muted small mb-3">@Description</p>
+                    }
+                    @ChildContent
+                </div>
+                @if (Footer != null)
+                {
+                    <div class="modal-footer border-top py-2 bg-light">
+                        @Footer
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public EventCallback<bool> IsOpenChanged { get; set; }
+    [Parameter] public string Title { get; set; } = string.Empty;
+    [Parameter] public string? Description { get; set; }
+    [Parameter] public string? IconClass { get; set; }
+    [Parameter] public string HeaderClass { get; set; } = "text-danger";
+    [Parameter] public string MaxWidth { get; set; } = "md"; // sm, md, lg, xl
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? Footer { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private string GetMaxWidthClass() => MaxWidth.ToLowerInvariant() switch
+    {
+        "sm" => "modal-sm",
+        "lg" => "modal-lg",
+        "xl" => "modal-xl",
+        _ => ""
+    };
+
+    private async Task Close()
+    {
+        IsOpen = false;
+        await IsOpenChanged.InvokeAsync(false);
+        await OnClose.InvokeAsync();
+    }
+}

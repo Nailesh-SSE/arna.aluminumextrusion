@@ -1,0 +1,181 @@
+@page "/treatmentmaster"
+@page "/treatment"
+@page "/treatments"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject ITreatmentMasterService TreatmentService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Treatments - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Treatments" Description="Reusable surface treatment methods such as Caustic Etching, Anodizing, Electro-colouring, Chromating, and Powder Spray." IconClass="bi bi-droplet-half">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadData" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+        @if (CanCreatePage)
+        {
+            <button type="button" class="btn-modern-primary" @onclick="NavigateToAdd">
+                <i class="bi bi-plus-lg"></i> Add Treatment
+            </button>
+        }
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <DataGrid TItem="TreatmentMasterViewModel"
+              Items="@treatmentList"
+              IsLoading="@isLoading"
+              SearchPlaceholder="Search by treatment code, name, description, branch..."
+              SearchPredicate="@((t, term) =>
+                  (!string.IsNullOrEmpty(t.TreatmentCode) && t.TreatmentCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(t.TreatmentName) && t.TreatmentName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(t.Description) && t.Description.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(t.BranchName) && t.BranchName.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+              DefaultPageSize="10"
+              ColSpan="7">
+        <HeaderContent>
+            <th class="text-center" style="width: 60px;">NO</th>
+            <DataGridColumnHeader Title="CODE" PropertyName="TreatmentCode" Style="width: 140px;" />
+            <DataGridColumnHeader Title="TREATMENT NAME" PropertyName="TreatmentName" />
+            <DataGridColumnHeader Title="DESCRIPTION" PropertyName="Description" />
+            <DataGridColumnHeader Title="BRANCH" PropertyName="BranchName" Style="width: 180px;" />
+            <th class="text-center" style="width: 100px;">STATUS</th>
+            @if (CanViewPage || CanEditPage || CanDeletePage)
+            {
+                <th class="text-center" style="width: 140px;">ACTIONS</th>
+            }
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+            <td><code class="code-badge">@row.Item.TreatmentCode</code></td>
+            <td>
+                <div class="d-flex align-items-center gap-2">
+                    <div class="header-icon-badge" style="width: 28px; height: 28px; font-size: 13px;">
+                        <i class="bi bi-droplet-half text-primary" style="font-size: 14px !important;"></i>
+                    </div>
+                    <span class="cell-name-bold">@row.Item.TreatmentName</span>
+                </div>
+            </td>
+            <td><span>@(string.IsNullOrWhiteSpace(row.Item.Description) ? "—" : row.Item.Description)</span></td>
+            <td><span class="badge bg-light text-dark border">@row.Item.BranchName</span></td>
+            <td class="text-center">
+                <FormBadge Variant="@(row.Item.IsActive ? "active" : "inactive")" />
+            </td>
+            @if (CanViewPage || CanEditPage || CanDeletePage)
+            {
+                <td class="text-center">
+                    <div class="action-buttons-group justify-content-center">
+                        @if (CanViewPage)
+                        {
+                            <button type="button" class="action-btn action-btn-view" title="View Treatment" @onclick="() => NavigateToView(row.Item.Id)">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                        }
+                        @if (CanEditPage)
+                        {
+                            <button type="button" class="action-btn action-btn-edit" title="Edit Treatment" @onclick="() => NavigateToEdit(row.Item.Id)">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                        }
+                        @if (CanDeletePage)
+                        {
+                            <button type="button" class="action-btn action-btn-delete" title="Delete Treatment" @onclick="() => DeleteItem(row.Item.Id)">
+                                <i class="bi bi-trash3"></i>
+                            </button>
+                        }
+                    </div>
+                </td>
+            }
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    private bool isLoading = true;
+    private List<TreatmentMasterViewModel> treatmentList = new();
+    private string? feedbackMessage;
+    private bool isSuccessFeedback = true;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        try
+        {
+            isLoading = true;
+            feedbackMessage = null;
+            var dtos = await TreatmentService.GetAllAsync();
+            treatmentList = dtos?.Select(t => new TreatmentMasterViewModel
+            {
+                Id = t.Id,
+                BranchId = t.BranchId,
+                BranchName = t.BranchName,
+                TreatmentCode = t.TreatmentCode,
+                TreatmentName = t.TreatmentName,
+                Description = t.Description,
+                IsActive = t.IsActive
+            }).ToList() ?? new List<TreatmentMasterViewModel>();
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error loading treatments: {ex.Message}";
+            isSuccessFeedback = false;
+            treatmentList = new List<TreatmentMasterViewModel>();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task DeleteItem(int id)
+    {
+        bool confirm = await JS.InvokeAsync<bool>("confirm", "Are you sure you want to delete this surface treatment?");
+        if (!confirm) return;
+
+        try
+        {
+            var success = await TreatmentService.DeleteAsync(id);
+            if (success)
+            {
+                feedbackMessage = "Treatment deleted successfully.";
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+            else
+            {
+                feedbackMessage = "Failed to delete treatment. It may be referenced by surface finishes.";
+                isSuccessFeedback = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error deleting treatment: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+    }
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/treatmentmaster/add");
+    private void NavigateToEdit(int id) => Navigation.NavigateTo($"/treatmentmaster/edit/{id}");
+    private void NavigateToView(int id) => Navigation.NavigateTo($"/treatmentmaster/view/{id}");
+}

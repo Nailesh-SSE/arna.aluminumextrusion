@@ -1,0 +1,41 @@
+@namespace Arna.Aluminium.Extrusion.Web.Components.Common
+
+<div class="custom-page-header-card">
+    <div class="d-flex justify-content-between align-items-center flex-wrap flex-lg-nowrap gap-2 gap-md-3">
+        <div class="d-flex align-items-center gap-2 gap-md-3 me-auto">
+            <div class="header-icon-badge flex-shrink-0">
+                <i class="@(string.IsNullOrWhiteSpace(IconClass) ? "bi bi-building" : FormatIconClass(IconClass))"></i>
+            </div>
+            <div>
+                <h2 class="header-title">@Title</h2>
+                @if (!string.IsNullOrWhiteSpace(Description))
+                {
+                    <p class="header-desc">@Description</p>
+                }
+            </div>
+        </div>
+        @if (ChildContent != null)
+        {
+            <div class="d-flex gap-2 align-items-center flex-shrink-0 ms-auto">
+                @ChildContent
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Title { get; set; } = string.Empty;
+    [Parameter] public string? Description { get; set; }
+    [Parameter] public string? Subtitle { get => Description; set => Description = value; }
+    [Parameter] public string? IconClass { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private string FormatIconClass(string iconClass)
+    {
+        var raw = iconClass.Trim();
+        if (raw.StartsWith("bi ")) return raw;
+        if (raw.StartsWith("bi-")) return $"bi {raw}";
+        return $"bi bi-{raw.ToLower().Replace("_", "-")}";
+    }
+}

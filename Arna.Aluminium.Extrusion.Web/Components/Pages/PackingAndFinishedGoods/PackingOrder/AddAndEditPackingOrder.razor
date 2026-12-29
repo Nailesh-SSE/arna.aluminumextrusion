@@ -1,0 +1,210 @@
+@page "/packing-order/add"
+@page "/packing-order/edit/{Id:int}"
+@page "/packing-order/view/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IPackingOrderService EntityService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core.PackingAndFinishedGoods
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>@(IsViewMode ? "View Packing Order" : (IsEdit ? "Edit Packing Order" : "Add Packing Order")) - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (IsCreate && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/packing-order" ButtonText="Back to Packing Orders" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-box-seam"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">
+                        @(IsViewMode ? "View Packing Order" : (IsEdit ? "Edit Packing Order" : "Add Packing Order"))
+                    </h3>
+                    <p class="erp-header-subtitle">Instructions to pack quality-released finished profiles.</p>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                @if (IsViewMode && CanEditPage)
+                {
+                    <button type="button" class="btn-modern-primary" @onclick="@(() => Navigation.NavigateTo($"/packing-order/edit/{Id}"))">
+                        <i class="bi bi-pencil"></i> Edit
+                    </button>
+                }
+                <button type="button" class="btn-erp-back" @onclick="Back">
+                    <i class="bi bi-arrow-left"></i> Back to List
+                </button>
+            </div>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading...</span>
+                </div>
+            </div>
+        }
+        else if (notFound)
+        {
+            <div class="p-4 text-center flex-grow-1">
+                <div class="alert alert-warning d-inline-block shadow-sm">
+                    <h5 class="fw-bold">Record Not Found</h5>
+                    <p class="mb-3">The requested PackingOrder record could not be found in your authorized scope.</p>
+                    <button type="button" class="btn-modern-primary" @onclick="Back">Back to List</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                    <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+                </div>
+            }
+
+            <EditForm Model="@model" OnValidSubmit="SaveAsync" autocomplete="off" class="erp-form-flex-container">
+                <DataAnnotationsValidator />
+
+                <div class="erp-form-scrollable-body">
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-info-circle text-dark"></i>
+                                <span>PackingOrder Details</span>
+                            </div>
+                            @if (IsViewMode)
+                            {
+                                <span class="badge bg-secondary-subtle text-secondary border">Read-Only Mode</span>
+                            }
+                        </div>
+
+                        <div class="row g-3">
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Packing Order No</label>
+                                <input type="text" class="form-control" @bind="model.PackingOrderNo" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Sales Order Id</label>
+                                <input type="number" step="1" class="form-control" @bind="model.SalesOrderId" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Production Order Id</label>
+                                <input type="number" step="1" class="form-control" @bind="model.ProductionOrderId" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Status Id</label>
+                                <input type="number" step="1" class="form-control" @bind="model.StatusId" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Planned Date</label>
+                                <input type="date" class="form-control" @bind="model.PlannedDate" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4 d-flex align-items-center pt-3">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="fld_IsActive" @bind="model.IsActive" disabled="@IsViewMode" />
+                                    <label class="form-check-label" for="fld_IsActive">Active</label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                @if (!IsViewMode)
+                {
+                    <div class="erp-form-footer-card">
+                        <button type="button" class="btn-modern-secondary" @onclick="Back">Cancel</button>
+                        <button type="submit" class="btn-modern-primary" disabled="@isSaving">
+                            @if (isSaving)
+                            {
+                                <span class="spinner-border spinner-border-sm me-1"></span>
+                            }
+                            <i class="bi bi-check-lg"></i> @(IsEdit ? "Update" : "Save")
+                        </button>
+                    </div>
+                }
+            </EditForm>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private PackingOrderRecordDto model = new() { IsActive = true };
+    private bool isLoading;
+    private bool isSaving;
+    private bool notFound;
+    private string? errorMessage;
+
+    private bool IsViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
+    private bool IsEdit => Id > 0 && !IsViewMode;
+    private bool IsCreate => Id <= 0 && !IsViewMode;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Id > 0)
+        {
+            isLoading = true;
+            try
+            {
+                var res = await EntityService.GetByIdAsync(Id);
+                if (res.IsSuccess && res.Data != null)
+                {
+                    model = res.Data;
+                }
+                else
+                {
+                    notFound = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+            }
+            finally
+            {
+                isLoading = false;
+            }
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (isSaving) return;
+        isSaving = true;
+        errorMessage = null;
+        try
+        {
+            var res = IsEdit
+                ? await EntityService.UpdateAsync(Id, model)
+                : await EntityService.CreateAsync(model);
+            if (res.IsSuccess)
+            {
+                Back();
+            }
+            else
+            {
+                errorMessage = res.Message;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void Back() => Navigation.NavigateTo("/packing-order");
+}

@@ -1,0 +1,282 @@
+@page "/machinetype/add"
+@page "/machinetype/edit/{Id:int}"
+@page "/machine-type/add"
+@page "/machine-type/edit/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IMachineTypeService MachineTypeService
+@inject IBranchService BranchService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>@(Id > 0 ? "Edit Machine Type" : "Add Machine Type") - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess || (IsEdit && !CanEditPage) || (!IsEdit && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/machinetype" ButtonText="Back to Machine Types" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-cpu"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">@(Id > 0 ? "Edit Machine Type" : "Add New Machine Type")</h3>
+                    <p class="erp-header-subtitle">@(Id > 0 ? "Update machine type code, naming, and technical specification." : "Register a factory machine category used in equipment and route definition.")</p>
+                </div>
+            </div>
+            <button type="button" class="btn-erp-back" @onclick="Back">
+                <i class="bi bi-arrow-left"></i> Back to List
+            </button>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading machine type...</span>
+                </div>
+            </div>
+        }
+        else if (notFound)
+        {
+            <div class="p-4 text-center flex-grow-1">
+                <div class="alert alert-warning d-inline-block shadow-sm">
+                    <h5 class="fw-bold">Machine Type Not Found</h5>
+                    <p class="mb-3">The requested record could not be loaded.</p>
+                    <button type="button" class="btn-modern-primary" @onclick="Back">Back to Machine Types</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                    <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+                </div>
+            }
+
+            <EditForm Model="@model" OnValidSubmit="SaveAsync" autocomplete="off" class="erp-form-flex-container">
+                <DataAnnotationsValidator />
+
+                <div class="erp-form-scrollable-body">
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center gap-2 mb-3 fw-bold text-dark" style="font-size: 0.9375rem;">
+                            <i class="bi bi-buildings text-dark"></i>
+                            <span>Enterprise Scope</span>
+                        </div>
+
+                        <div class="row g-3">
+                            @if (ShouldDisplayBranchField)
+                            {
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label">Branch <span class="text-danger">*</span></label>
+                                    <SearchableSelect TValue="int"
+                                                      Value="model.BranchId"
+                                                      ValueChanged="OnBranchChanged"
+                                                      For="@(() => model.BranchId)"
+                                                      Options="@(branchList.Select(c => new SelectOption<int>(c.Id, c.BranchName)))"
+                                                      Placeholder="-- Select Branch --" />
+                                    <div class="text-danger small mt-1">
+                                        <ValidationMessage For="@(() => model.BranchId)" />
+                                    </div>
+                                </div>
+                            }
+
+                            <div class="col-12 col-md-6">
+                                <FormInput Label="Machine Type Code"
+                                           Required="true"
+                                           IconClass="bi bi-cpu"
+                                           Placeholder="e.g. EXTRUSION_PRESS, SAW, OVEN"
+                                           @bind-Value="model.MachineTypeCode"
+                                           For="@(() => model.MachineTypeCode)" FilterMode="InputFilterMode.Code" AutoUpperCase="true" MaxLength="30" />
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <FormInput Label="Machine Type Name"
+                                           Required="true"
+                                           IconClass="bi bi-tag"
+                                           Placeholder="e.g. Extrusion Press 1800MT"
+                                           @bind-Value="model.MachineTypeName"
+                                           For="@(() => model.MachineTypeName)" FilterMode="InputFilterMode.AlphaNumericWithSpaces" MaxLength="100" />
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Active Status</label>
+                                <div class="pt-2">
+                                    <FormSwitch @bind-Value="model.IsActive" Label="Enable Machine Type for equipment setup" />
+                                </div>
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label">Description / Technical Notes</label>
+                                <textarea class="form-control" rows="3" @bind="model.Description" placeholder="Optional specification or capability details..."></textarea>
+                                <div class="text-danger small mt-1">
+                                    <ValidationMessage For="@(() => model.Description)" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="erp-form-footer">
+                    <FormButton Variant="clear" OnClick="Back" IconClass="bi bi-x-circle" Disabled="@isSubmitting">
+                        Cancel
+                    </FormButton>
+                    <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check-circle">
+                        @(Id > 0 ? "Update Machine Type" : "Save Machine Type")
+                    </FormButton>
+                </div>
+            </EditForm>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    private bool IsEdit => Id > 0;
+
+    private MachineTypeViewModel model = new();
+    private List<BranchDto> branchList = new();
+    private bool isLoading = true;
+    private bool notFound = false;
+    private bool isSubmitting = false;
+    private string? errorMessage;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadDropdownsAsync();
+
+        if (IsEdit)
+        {
+            await LoadItemAsync();
+        }
+        else
+        {
+            model = new MachineTypeViewModel
+            {
+                BranchId = UserSessionState.BranchId > 0 ? UserSessionState.BranchId : (branchList.FirstOrDefault()?.Id ?? 1),
+                IsActive = true
+            };
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadDropdownsAsync()
+    {
+        try
+        {
+            branchList = await BranchService.GetAllBranchesAsync() ?? new List<BranchDto>();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading branches: {ex.Message}";
+        }
+    }
+
+    private async Task LoadItemAsync()
+    {
+        try
+        {
+            isLoading = true;
+            var dto = await MachineTypeService.GetByIdAsync(Id);
+            if (dto == null)
+            {
+                notFound = true;
+                return;
+            }
+
+            model = new MachineTypeViewModel
+            {
+                Id = dto.Id,
+                BranchId = dto.BranchId,
+                BranchName = dto.BranchName,
+                MachineTypeCode = dto.MachineTypeCode,
+                MachineTypeName = dto.MachineTypeName,
+                Description = dto.Description,
+                IsActive = dto.IsActive
+            };
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading machine type: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void OnBranchChanged(int compId)
+    {
+        model.BranchId = compId;
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            isSubmitting = true;
+            errorMessage = null;
+
+            if (!ShouldDisplayBranchField && UserSessionState.BranchId > 0)
+            {
+                model.BranchId = UserSessionState.BranchId;
+            }
+
+            if (IsEdit)
+            {
+                var updateDto = new UpdateMachineTypeDto
+                {
+                    Id = model.Id,
+                    BranchId = model.BranchId,
+                    MachineTypeCode = model.MachineTypeCode,
+                    MachineTypeName = model.MachineTypeName,
+                    Description = model.Description,
+                    IsActive = model.IsActive,
+                    UpdatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1
+                };
+
+                var success = await MachineTypeService.UpdateAsync(updateDto);
+                if (success) Navigation.NavigateTo("/machinetype");
+                else errorMessage = "Failed to update machine type. A record with this code may already exist.";
+            }
+            else
+            {
+                var createDto = new CreateMachineTypeDto
+                {
+                    BranchId = model.BranchId,
+                    MachineTypeCode = model.MachineTypeCode,
+                    MachineTypeName = model.MachineTypeName,
+                    Description = model.Description,
+                    IsActive = model.IsActive,
+                    CreatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1
+                };
+
+                var newId = await MachineTypeService.CreateAsync(createDto);
+                if (newId > 0) Navigation.NavigateTo("/machinetype");
+                else errorMessage = "Failed to create machine type. Verify code uniqueness.";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error saving machine type: {ex.Message}";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private void Back() => Navigation.NavigateTo("/machinetype");
+}

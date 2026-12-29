@@ -1,0 +1,121 @@
+@page "/company"
+@page "/head-office"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject ICompanyService CompanyService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Companies - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess || !UserSessionState.IsGlobal)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Companies" Description="Manage central companies overseeing multiple associated branches and plants." IconClass="bi bi-building-gear">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadData" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+        <button type="button" class="btn-modern-primary" @onclick="@(() => Navigation.NavigateTo("/company/add"))">
+            <i class="bi bi-plus-lg"></i> Add Company
+        </button>
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccess ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            @feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <DataGrid TItem="CompanyDto"
+              Items="@items"
+              IsLoading="@isLoading"
+              SearchPlaceholder="Search by code, name, contact, city, country, email..."
+              SearchPredicate="@((h, term) =>
+                  (!string.IsNullOrEmpty(h.CompanyCode) && h.CompanyCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(h.CompanyName) && h.CompanyName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(h.ContactPerson) && h.ContactPerson.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(h.City) && h.City.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(h.Country) && h.Country.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(h.Email) && h.Email.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+              DefaultPageSize="10"
+              ColSpan="8">
+        <HeaderContent>
+            <th class="text-center" style="width: 55px;">NO</th>
+            <DataGridColumnHeader Title="CODE" PropertyName="CompanyCode" Style="width: 120px;" />
+            <DataGridColumnHeader Title="HEAD OFFICE NAME" PropertyName="CompanyName" />
+            <DataGridColumnHeader Title="CONTACT" PropertyName="ContactPerson" Style="width: 180px;" />
+            <DataGridColumnHeader Title="LOCATION" PropertyName="City" Style="width: 190px;" />
+            <DataGridColumnHeader Title="BRANCHES" PropertyName="BranchCount" HeaderClass="text-center" Style="width: 100px;" />
+            <th class="text-center" style="width: 100px;">STATUS</th>
+            <th class="text-center" style="width: 100px;">ACTIONS</th>
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted small fw-semibold">@row.Index</td>
+            <td><code class="code-badge">@row.Item.CompanyCode</code></td>
+            <td>
+                <div class="cell-name-bold">@row.Item.CompanyName</div>
+                @if (!string.IsNullOrWhiteSpace(row.Item.Description))
+                {
+                    <div class="text-muted small text-truncate" style="max-width: 240px;">@row.Item.Description</div>
+                }
+            </td>
+            <td class="small">
+                <div class="fw-semibold">@row.Item.ContactPerson</div>
+                <div class="text-muted">@row.Item.PhoneNo</div>
+            </td>
+            <td class="small">@(string.Join(", ", new[] { row.Item.City, row.Item.StateName, row.Item.Country }.Where(s => !string.IsNullOrWhiteSpace(s))))</td>
+            <td class="text-center"><span class="badge bg-primary-subtle text-primary">@row.Item.BranchCount</span></td>
+            <td class="text-center"><FormBadge Variant="@(row.Item.IsActive ? "active" : "inactive")" /></td>
+            <td class="text-center">
+                <div class="action-buttons-group justify-content-center">
+                    <button type="button" class="action-btn action-btn-edit" title="Edit Company" @onclick="@(() => Navigation.NavigateTo($"/company/edit/{row.Item.Id}"))">
+                        <i class="bi bi-pencil"></i>
+                    </button>
+                    <button type="button" class="action-btn action-btn-delete" title="Delete Company" @onclick="@(() => DeleteAsync(row.Item))">
+                        <i class="bi bi-trash3"></i>
+                    </button>
+                </div>
+            </td>
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    private bool isLoading = true;
+    private List<CompanyDto> items = new();
+    private string? feedbackMessage;
+    private bool isSuccess;
+
+    protected override async Task OnPageInitializedAsync() => await LoadData();
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        feedbackMessage = null;
+        try
+        {
+            items = await CompanyService.GetAllAsync();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task DeleteAsync(CompanyDto item)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Delete Company '{item.CompanyName}'?")) return;
+        var res = await CompanyService.DeleteAsync(item.Id);
+        feedbackMessage = res.Message;
+        isSuccess = res.IsSuccess;
+        if (res.IsSuccess) await LoadData();
+    }
+}

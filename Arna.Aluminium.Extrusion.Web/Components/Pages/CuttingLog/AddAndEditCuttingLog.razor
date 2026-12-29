@@ -1,0 +1,438 @@
+@page "/cuttinglog/add"
+@page "/cuttinglog/edit/{Id:int}"
+@page "/cuttinglog/view/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject ICuttingLogService CuttingService
+@inject IProductionOperationService OperationService
+@inject IProductionBatchService BatchService
+@inject IMachineService MachineService
+@inject IUserService UserService
+@inject IPlantService PlantService
+@inject IProductionOutputService OutputService
+@inject IProductionRejectionService RejectionService
+@inject IUomService UomService
+@inject IStatusMasterService StatusService
+@inject IReasonCodeService ReasonCodeService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>@(IsViewMode ? "View Cutting Log" : (IsEdit ? "Edit Cutting Log" : "New Cutting Log")) - Arna Aluminium ERP</PageTitle>
+
+@if (IsCheckingAuth) { <div class="d-flex justify-content-center py-5"><div class="spinner-border text-primary"></div></div> }
+else if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (!IsEdit && !IsViewMode && !CanCreatePage)) { <AccessDenied ReturnUrl="/cuttinglog" ButtonText="Back" /> }
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-box"><i class="bi bi-scissors"></i></div>
+                <div>
+                    <h4 class="erp-header-title">@(IsViewMode ? "View Cutting Log" : (IsEdit ? "Edit Cutting Log" : "Record Cutting Log"))</h4>
+                    <p class="erp-header-subtitle">Record saw cutting execution and produced cut-length pieces per batch.</p>
+                </div>
+            </div>
+            <FormButton Variant="clear" OnClick="@(() => Navigation.NavigateTo("/cuttinglog"))" IconClass="bi bi-arrow-left">Back</FormButton>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage)) { <div class="alert alert-danger mb-3">@errorMessage</div> }
+
+        <EditForm Model="model" OnValidSubmit="SaveAsync" class="erp-form-flex-container">
+            <div class="erp-form-scrollable-body">
+                <div class="erp-section-card">
+                    <div class="row g-3">
+                        @if (ShouldDisplayPlantField)
+                        {
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Plant <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int" @bind-Value="model.PlantId" Options="@(plantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))" Placeholder="-- Plant --" Disabled="@IsViewMode" />
+                            </div>
+                        }
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Production Operation <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" Value="model.ProductionOperationId" ValueChanged="OnOperationChanged" Options="@(opList.Select(o => new SelectOption<int>(o.Id, $"{o.ProductionOrderNo} | Seq #{o.SequenceNo} - {o.ProcessName}")))" Placeholder="-- Select Operation --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Cutting Machine <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" @bind-Value="model.MachineId" Options="@(machineList.Select(m => new SelectOption<int>(m.Id, $"{m.MachineCode} - {m.MachineName}")))" Placeholder="-- Select Machine --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Operator User</label>
+                            <SearchableSelect TValue="int?" @bind-Value="model.OperatorUserId" Options="@(userList.Select(u => new SelectOption<int?>(u.Id, $"{u.FirstName} {u.LastName}".Trim())))" Placeholder="-- Select Operator --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4"><label class="form-label fw-semibold">Target Cut Length (mm)</label><InputNumber class="form-control" @bind-Value="model.RequiredLengthMm" disabled="@IsViewMode" /></div>
+                        <div class="col-md-4"><label class="form-label fw-semibold">Start Time</label><InputDate Type="InputDateType.DateTimeLocal" class="form-control" @bind-Value="model.StartTime" disabled="@IsViewMode" /></div>
+                        <div class="col-md-4"><label class="form-label fw-semibold">End Time</label><InputDate Type="InputDateType.DateTimeLocal" class="form-control" @bind-Value="model.EndTime" disabled="@IsViewMode" /></div>
+                        <div class="col-md-8"><label class="form-label fw-semibold">Remarks</label><InputText class="form-control" @bind-Value="model.Remarks" disabled="@IsViewMode" /></div>
+                        <div class="col-md-4 d-flex align-items-end"><FormSwitch @bind-Value="model.IsActive" Label="Active" Disabled="@IsViewMode" /></div>
+                        @if (cuttingContext != null)
+                        {
+                            <div class="col-12">
+                                <div class="alert alert-info py-2 px-3 small mb-0 d-flex flex-wrap gap-3">
+                                    <span><strong>Stage:</strong> @cuttingContext.StretchingLogSummary</span>
+                                    @if (!string.IsNullOrWhiteSpace(cuttingContext.JobCardNo)) { <span><strong>Job Card:</strong> @cuttingContext.JobCardNo</span> }
+                                    @if (!string.IsNullOrWhiteSpace(cuttingContext.ProfileName)) { <span><strong>Profile:</strong> @cuttingContext.ProfileName</span> }
+                                    @if (!string.IsNullOrWhiteSpace(cuttingContext.AlloyCode)) { <span><strong>Alloy:</strong> @cuttingContext.AlloyCode</span> }
+                                    <span><strong>Eligible Batches:</strong> @cuttingContext.Batches.Count</span>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <div class="erp-section-card mt-3">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <h6 class="fw-bold mb-0"><i class="bi bi-boxes text-primary me-1"></i> Cut Batch Lines</h6>
+                        @if (!IsViewMode)
+                        {
+                            <FormButton Variant="save" OnClick="@(() => model.Items.Add(new CuttingLogItemCommandDto { NoOfPieces = 1, OutputLengthMm = model.RequiredLengthMm }))" IconClass="bi bi-plus-lg">Add Batch Line</FormButton>
+                        }
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered align-middle">
+                            <thead class="table-light">
+                                <tr>
+                                    <th style="min-width: 220px;">Production Batch *</th>
+                                    <th style="width: 110px;">Input Wt</th>
+                                    <th style="width: 120px;">Cut Len (mm)</th>
+                                    <th style="width: 110px;">Output Wt</th>
+                                    <th style="width: 100px;">Pieces *</th>
+                                    <th>Remarks</th>
+                                    @if (!IsViewMode) { <th style="width: 55px;"></th> }
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var it in model.Items)
+                                {
+                                    <tr>
+                                        <td><SearchableSelect TValue="int" Value="it.ProductionBatchId" ValueChanged="@((int val) => OnBatchSelected(it, val))" Options="@(DisplayBatchOptions)" Placeholder="-- Select Batch --" Disabled="@IsViewMode" /></td>
+                                        <td><InputNumber class="form-control form-control-sm" @bind-Value="it.InputWeight" disabled="@IsViewMode" /></td>
+                                        <td><InputNumber class="form-control form-control-sm" @bind-Value="it.OutputLengthMm" disabled="@IsViewMode" /></td>
+                                        <td><InputNumber class="form-control form-control-sm" @bind-Value="it.OutputWeight" disabled="@IsViewMode" /></td>
+                                        <td><InputNumber class="form-control form-control-sm" @bind-Value="it.NoOfPieces" min="1" disabled="@IsViewMode" /></td>
+                                        <td><InputText class="form-control form-control-sm" @bind-Value="it.Remarks" disabled="@IsViewMode" /></td>
+                                        @if (!IsViewMode)
+                                        {
+                                            <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger" @onclick="@(() => model.Items.Remove(it))"><i class="bi bi-trash"></i></button></td>
+                                        }
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            @if (!IsViewMode)
+            {
+                <div class="erp-form-footer">
+                    <FormButton Variant="clear" OnClick="@(() => Navigation.NavigateTo("/cuttinglog"))" IconClass="bi bi-x-circle" Disabled="@isSubmitting">Cancel</FormButton>
+                    <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check2">@(IsEdit ? "Update Cutting Log" : "Save Cutting Log")</FormButton>
+                </div>
+            }
+        </EditForm>
+    </div>
+
+    @if (showOutputModal)
+    {
+        <div class="modal fade show d-block" tabindex="-1" style="background: rgba(15, 23, 42, 0.55);">
+            <div class="modal-dialog modal-lg modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title"><i class="bi bi-box-seam text-primary me-2"></i>Production Output / Rejection</h5>
+                        <button type="button" class="btn-close" @onclick="CloseOutputModal"></button>
+                    </div>
+                    <div class="modal-body">
+                        @if (!string.IsNullOrWhiteSpace(popupError))
+                        {
+                            <div class="alert alert-danger py-2 small">@popupError</div>
+                        }
+                        @if (popupContext != null)
+                        {
+                            <div class="alert alert-info py-2 px-3 small mb-3 d-flex flex-wrap gap-3">
+                                <span><strong>Cutting Log:</strong> #@savedCuttingId</span>
+                                @if (!string.IsNullOrWhiteSpace(popupContext.JobCardNo)) { <span><strong>Job Card:</strong> @popupContext.JobCardNo</span> }
+                                @if (!string.IsNullOrWhiteSpace(popupContext.ProfileName)) { <span><strong>Profile:</strong> @popupContext.ProfileName</span> }
+                                @if (!string.IsNullOrWhiteSpace(popupContext.AlloyCode)) { <span><strong>Alloy:</strong> @popupContext.AlloyCode</span> }
+                                <span><strong>Total Cut:</strong> @popupContext.TotalCutPieces.ToString("0.###") pcs / @popupContext.TotalCutWeight.ToString("0.###") wt</span>
+                                <span><strong>Remaining:</strong> @popupContext.RemainingPieces.ToString("0.###") pcs / @popupContext.RemainingWeight.ToString("0.###") wt</span>
+                            </div>
+                        }
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">Record Type</label>
+                                <select class="form-select" @bind="popupRecordType">
+                                    <option value="OUTPUT">Good Production Output</option>
+                                    <option value="REJECTION">Production Rejection</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">UOM <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int" @bind-Value="popupUomId" Options="@(uomList.Select(u => new SelectOption<int>(u.Id, u.UomCode)))" Placeholder="-- UOM --" />
+                            </div>
+                            @if (popupRecordType == "OUTPUT")
+                            {
+                                <div class="col-md-4"><label class="form-label fw-semibold">Good Quantity <span class="text-danger">*</span></label><InputNumber class="form-control" @bind-Value="popupOutput.Quantity" /></div>
+                                <div class="col-md-4"><label class="form-label fw-semibold">Good Weight <span class="text-danger">*</span></label><InputNumber class="form-control" @bind-Value="popupOutput.Weight" /></div>
+                                <div class="col-md-4">
+                                    <label class="form-label fw-semibold">Output Status <span class="text-danger">*</span></label>
+                                    <SearchableSelect TValue="int" @bind-Value="popupOutput.StatusId" Options="@(outputStatusList.Select(s => new SelectOption<int>(s.Id, s.StatusName)))" Placeholder="-- Status --" />
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="col-md-4"><label class="form-label fw-semibold">Rejected Quantity <span class="text-danger">*</span></label><InputNumber class="form-control" @bind-Value="popupRejection.RejectedQuantity" /></div>
+                                <div class="col-md-4"><label class="form-label fw-semibold">Rejected Weight <span class="text-danger">*</span></label><InputNumber class="form-control" @bind-Value="popupRejection.RejectedWeight" /></div>
+                                <div class="col-md-4">
+                                    <label class="form-label fw-semibold">Reason Code <span class="text-danger">*</span></label>
+                                    <SearchableSelect TValue="int" @bind-Value="popupRejection.ReasonCodeId" Options="@(reasonList.Select(r => new SelectOption<int>(r.Id, $"{r.ReasonCode} - {r.ReasonName}")))" Placeholder="-- Reason --" />
+                                </div>
+                                <div class="col-12"><label class="form-label fw-semibold">Remarks</label><InputText class="form-control" @bind-Value="popupRejection.Remarks" /></div>
+                            }
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <FormButton Variant="clear" OnClick="CloseOutputModal" Disabled="@isPopupSaving">Close</FormButton>
+                        <FormButton Variant="save" OnClick="SavePopupAsync" Loading="@isPopupSaving" IconClass="bi bi-check2">Confirm & Save</FormButton>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    [SupplyParameterFromQuery(Name = "openOutput")] public bool OpenOutputFromQuery { get; set; }
+    private bool IsEdit => Id.HasValue && Id.Value > 0 && !IsViewMode;
+    private bool IsViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
+
+    private CreateCuttingLogDto model = new() { IsActive = true };
+    private List<UomDto> uomList = new();
+    private List<StatusMasterDto> outputStatusList = new();
+    private List<ReasonCodeDto> reasonList = new();
+    private bool showOutputModal;
+    private bool isPopupSaving;
+    private string? popupError;
+    private string popupRecordType = "OUTPUT";
+    private int popupUomId;
+    private int savedCuttingId;
+    private OutputRejectionContextDto? popupContext;
+    private CreateProductionOutputDto popupOutput = new() { IsActive = true, IsFinalConfirmation = false };
+    private CreateProductionRejectionDto popupRejection = new() { IsActive = true };
+    private List<PlantDto> plantList = new();
+    private List<ProductionOperationDto> opList = new();
+    private List<ProductionBatchDto> batchList = new();
+    private List<MachineDto> machineList = new();
+    private List<UserDto> userList = new();
+    private CuttingContextDto? cuttingContext;
+    private IEnumerable<SelectOption<int>> DisplayBatchOptions =>
+        cuttingContext != null && cuttingContext.Batches.Count > 0
+            ? cuttingContext.Batches.Select(b => new SelectOption<int>(b.ProductionBatchId, $"{b.BatchNo} (Rem: {b.RemainingWeight:0.###}/{b.TotalBatchWeight:0.###})"))
+            : batchList.Select(b => new SelectOption<int>(b.Id, $"{b.BatchNo} ({b.ItemCode})"));
+    private bool isSubmitting;
+    private string? errorMessage;
+    private byte[]? rowVersion;
+
+    private async Task OnOperationChanged(int opId)
+    {
+        model.ProductionOperationId = opId;
+        cuttingContext = null;
+        if (opId <= 0) return;
+
+        cuttingContext = await OperationService.GetCuttingContextAsync(opId, IsEdit ? Id : null);
+        if (cuttingContext == null) return;
+
+        if (!model.RequiredLengthMm.HasValue && cuttingContext.RequiredLengthMm.HasValue)
+            model.RequiredLengthMm = cuttingContext.RequiredLengthMm;
+
+        if (!IsEdit && model.Items.Count == 0 && cuttingContext.Batches.Count > 0)
+        {
+            var firstAvail = cuttingContext.Batches.FirstOrDefault(b => b.RemainingWeight > 0) ?? cuttingContext.Batches[0];
+            model.Items.Add(new CuttingLogItemCommandDto
+            {
+                ProductionBatchId = firstAvail.ProductionBatchId,
+                InputWeight = firstAvail.RemainingWeight,
+                OutputLengthMm = model.RequiredLengthMm,
+                NoOfPieces = 1
+            });
+        }
+    }
+
+    private void OnBatchSelected(CuttingLogItemCommandDto row, int batchId)
+    {
+        row.ProductionBatchId = batchId;
+        var ctxBatch = cuttingContext?.Batches.FirstOrDefault(b => b.ProductionBatchId == batchId);
+        if (ctxBatch != null && (!row.InputWeight.HasValue || row.InputWeight.Value <= 0))
+            row.InputWeight = ctxBatch.RemainingWeight;
+        if (!row.OutputLengthMm.HasValue && model.RequiredLengthMm.HasValue)
+            row.OutputLengthMm = model.RequiredLengthMm;
+    }
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        int cid = CurrentBranchId > 0 ? CurrentBranchId : 1;
+        int pid = CurrentPlantId ?? 0;
+        model.BranchId = cid; model.PlantId = pid;
+
+        var tPlant = PlantService.GetPlantsByBranchAsync(cid);
+        var tOp = OperationService.GetAllAsync(cid, pid);
+        var tBatch = BatchService.GetAllAsync(cid, pid);
+        var tMach = MachineService.GetAllAsync(cid, pid);
+        var tUser = UserService.GetUsersAsync(cid);
+        var tUom = UomService.GetAllAsync(cid);
+        var tOutStatus = StatusService.GetByGroupAsync("PRODUCTION_OUTPUT", cid);
+        var tReason = ReasonCodeService.GetAllAsync(cid);
+        await Task.WhenAll(tPlant, tOp, tBatch, tMach, tUser, tUom, tOutStatus, tReason);
+
+        plantList = await tPlant ?? new();
+        opList = await tOp ?? new();
+        batchList = await tBatch ?? new();
+        machineList = await tMach ?? new();
+        userList = await tUser ?? new();
+        uomList = await tUom ?? new();
+        outputStatusList = await tOutStatus ?? new();
+        reasonList = await tReason ?? new();
+
+        if (model.PlantId <= 0 && plantList.Any()) model.PlantId = plantList.First().Id;
+        if (UserSessionState.UserId > 0) model.OperatorUserId = UserSessionState.UserId;
+        else if (userList.Any()) model.OperatorUserId = userList.First().Id;
+
+        if (Id.HasValue && Id.Value > 0)
+        {
+            var dto = await CuttingService.GetByIdAsync(Id.Value);
+            if (dto != null)
+            {
+                rowVersion = dto.RowVersion;
+                model = new CreateCuttingLogDto
+                {
+                    BranchId = dto.BranchId, PlantId = dto.PlantId, ProductionOperationId = dto.ProductionOperationId,
+                    MachineId = dto.MachineId, OperatorUserId = dto.OperatorUserId, StartTime = dto.StartTime,
+                    EndTime = dto.EndTime, RequiredLengthMm = dto.RequiredLengthMm, IsFinalConfirmation = dto.IsFinalConfirmation, Remarks = dto.Remarks, IsActive = dto.IsActive,
+                    Items = dto.Items.Select(i => new CuttingLogItemCommandDto
+                    {
+                        Id = i.Id, ProductionBatchId = i.ProductionBatchId, InputWeight = i.InputWeight,
+                        OutputLengthMm = i.OutputLengthMm, OutputWeight = i.OutputWeight, NoOfPieces = i.NoOfPieces,
+                        Remarks = i.Remarks, IsActive = i.IsActive
+                    }).ToList()
+                };
+                if (OpenOutputFromQuery && model.EndTime.HasValue)
+                    await OpenOutputPopupAsync(dto.Id);
+            }
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        errorMessage = null; isSubmitting = true;
+        try
+        {
+            if (IsEdit)
+            {
+                var res = await CuttingService.UpdateAsync(new UpdateCuttingLogDto
+                {
+                    Id = Id!.Value, BranchId = model.BranchId, PlantId = model.PlantId, ProductionOperationId = model.ProductionOperationId,
+                    MachineId = model.MachineId, OperatorUserId = model.OperatorUserId, StartTime = model.StartTime,
+                    EndTime = model.EndTime, RequiredLengthMm = model.RequiredLengthMm, IsFinalConfirmation = model.IsFinalConfirmation, Remarks = model.Remarks,
+                    IsActive = model.IsActive, UpdatedBy = UserSessionState.UserId, RowVersion = rowVersion, Items = model.Items
+                });
+                if (!res.IsSuccess) { errorMessage = res.Message; return; }
+                if (model.EndTime.HasValue || model.IsFinalConfirmation) await OpenOutputPopupAsync(Id!.Value);
+                else Navigation.NavigateTo("/cuttinglog");
+            }
+            else
+            {
+                model.CreatedBy = UserSessionState.UserId;
+                var res = await CuttingService.CreateAsync(model);
+                if (!res.IsSuccess) { errorMessage = res.Message; return; }
+                if (model.EndTime.HasValue || model.IsFinalConfirmation) await OpenOutputPopupAsync(res.Data);
+                else Navigation.NavigateTo("/cuttinglog");
+            }
+        }
+        finally { isSubmitting = false; }
+    }
+
+    private async Task OpenOutputPopupAsync(int cuttingLogId)
+    {
+        savedCuttingId = cuttingLogId;
+        popupError = null;
+        int batchId = model.Items.FirstOrDefault(i => i.ProductionBatchId > 0)?.ProductionBatchId ?? 0;
+        if (batchId <= 0)
+        {
+            Navigation.NavigateTo("/cuttinglog");
+            return;
+        }
+
+        popupContext = await OperationService.GetOutputRejectionContextAsync(model.ProductionOperationId, batchId);
+        if (popupContext == null)
+        {
+            Navigation.NavigateTo("/cuttinglog");
+            return;
+        }
+
+        popupUomId = popupContext.UomId ?? uomList.FirstOrDefault()?.Id ?? 1;
+        popupOutput = new CreateProductionOutputDto
+        {
+            BranchId = model.BranchId,
+            PlantId = model.PlantId,
+            ProductionOperationId = model.ProductionOperationId,
+            ProductionBatchId = batchId,
+            OperatorUserId = UserSessionState.UserId > 0 ? UserSessionState.UserId : null,
+            UomId = popupUomId,
+            StatusId = outputStatusList.FirstOrDefault(s => s.StatusCode == "DRAFT")?.Id ?? outputStatusList.FirstOrDefault()?.Id ?? 1,
+            OutputDateTime = DateTime.UtcNow,
+            IsFinalConfirmation = false,
+            IsActive = true
+        };
+        popupRejection = new CreateProductionRejectionDto
+        {
+            BranchId = model.BranchId,
+            PlantId = model.PlantId,
+            ProductionOperationId = model.ProductionOperationId,
+            ProductionBatchId = batchId,
+            OperatorUserId = UserSessionState.UserId > 0 ? UserSessionState.UserId : null,
+            UomId = popupUomId,
+            RejectionDateTime = DateTime.UtcNow,
+            IsActive = true
+        };
+        showOutputModal = true;
+    }
+
+    private void CloseOutputModal()
+    {
+        showOutputModal = false;
+        Navigation.NavigateTo("/cuttinglog");
+    }
+
+    private async Task SavePopupAsync()
+    {
+        popupError = null;
+        isPopupSaving = true;
+        try
+        {
+            if (popupRecordType == "OUTPUT")
+            {
+                popupOutput.UomId = popupUomId;
+                popupOutput.OperatorUserId = UserSessionState.UserId > 0 ? UserSessionState.UserId : popupOutput.OperatorUserId;
+                popupOutput.CreatedBy = UserSessionState.UserId;
+                var res = await OutputService.CreateAsync(popupOutput);
+                if (res.IsSuccess) { showOutputModal = false; Navigation.NavigateTo("/productionoutput"); }
+                else popupError = res.Message;
+            }
+            else
+            {
+                popupRejection.UomId = popupUomId;
+                popupRejection.OperatorUserId = UserSessionState.UserId > 0 ? UserSessionState.UserId : popupRejection.OperatorUserId;
+                popupRejection.CreatedBy = UserSessionState.UserId;
+                var res = await RejectionService.CreateAsync(popupRejection);
+                if (res.IsSuccess) { showOutputModal = false; Navigation.NavigateTo("/productionoutput"); }
+                else popupError = res.Message;
+            }
+        }
+        finally { isPopupSaving = false; }
+    }
+}

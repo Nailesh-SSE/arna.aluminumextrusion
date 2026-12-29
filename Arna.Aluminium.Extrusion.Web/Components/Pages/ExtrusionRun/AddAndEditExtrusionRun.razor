@@ -1,0 +1,402 @@
+@page "/extrusionrun/add"
+@page "/extrusionrun/edit/{Id:int}"
+@page "/extrusionrun/view/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IExtrusionRunService RunService
+@inject IProductionOperationService OperationService
+@inject IBilletHeatingChargeService HeatingService
+@inject IMachineService MachineService
+@inject IDieMasterService DieService
+@inject IUomService UomService
+@inject IStatusMasterService StatusService
+@inject IPlantService PlantService
+@inject IUserService UserService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+@using Arna.Aluminium.Extrusion.Web.Components.Common
+
+<PageTitle>@(IsViewMode ? "View Extrusion Run" : (IsEdit ? "Edit Extrusion Run" : "New Extrusion Run")) - Arna Aluminium ERP</PageTitle>
+
+@if (IsCheckingAuth)
+{
+    <div class="d-flex justify-content-center py-5"><div class="spinner-border text-primary"></div></div>
+}
+else if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (!IsEdit && !IsViewMode && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/extrusionrun" ButtonText="Back to Extrusion Runs" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-box"><i class="bi bi-speedometer"></i></div>
+                <div>
+                    <h4 class="erp-header-title">@(IsViewMode ? "View Extrusion Run" : (IsEdit ? "Edit Extrusion Run" : "Create Extrusion Run"))</h4>
+                    <p class="erp-header-subtitle">Record press run, die tooling, heated billet sequence, and process parameters.</p>
+                </div>
+            </div>
+            <FormButton Variant="clear" OnClick="@(() => Navigation.NavigateTo("/extrusionrun"))" IconClass="bi bi-arrow-left">Back</FormButton>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="alert alert-danger alert-dismissible fade show mb-3">@errorMessage<button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button></div>
+        }
+
+        <EditForm Model="model" OnValidSubmit="SaveAsync" class="erp-form-flex-container">
+            <div class="erp-form-scrollable-body">
+                <div class="erp-section-card">
+                    <div class="row g-3">
+                        <div class="col-md-3">
+                            <FormInput Label="Run No" Required="true" AutoUpperCase="true" MaxLength="40" @bind-Value="model.RunNo" Disabled="@IsViewMode" />
+                        </div>
+                        @if (ShouldDisplayPlantField)
+                        {
+                            <div class="col-md-3">
+                                <label class="form-label fw-semibold">Plant <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int" @bind-Value="model.PlantId" Options="@(plantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))" Placeholder="-- Select Plant --" Disabled="@IsViewMode" />
+                            </div>
+                        }
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Production Operation <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" Value="model.ProductionOperationId" ValueChanged="OnOperationChanged" Options="@(operationList.Select(o => new SelectOption<int>(o.Id, $"{o.ProductionOrderNo} | Seq #{o.SequenceNo} - {o.ProcessName}")))" Placeholder="-- Select Operation --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Press Machine <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" @bind-Value="model.PressMachineId" Options="@(machineList.Select(m => new SelectOption<int>(m.Id, $"{m.MachineCode} - {m.MachineName}")))" Placeholder="-- Select Press --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Extrusion Die <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" @bind-Value="model.DieId" Options="@(dieList.Where(d => d.IsActive || d.Id == model.DieId).Select(d => new SelectOption<int>(d.Id, $"{d.DieCode} - {d.DieName}")))" Placeholder="-- Select Die --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Operator</label>
+                            <SearchableSelect TValue="int?" @bind-Value="model.OperatorUserId" Options="@(userList.Select(u => new SelectOption<int?>(u.Id, $"{u.FirstName} {u.LastName}")))" Placeholder="-- Operator --" AllowClear="true" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Supervisor</label>
+                            <SearchableSelect TValue="int?" @bind-Value="model.SupervisorUserId" Options="@(userList.Select(u => new SelectOption<int?>(u.Id, $"{u.FirstName} {u.LastName}")))" Placeholder="-- Supervisor --" AllowClear="true" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Status <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" @bind-Value="model.StatusId" Options="@(statusList.Select(s => new SelectOption<int>(s.Id, s.StatusName)))" Placeholder="-- Status --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Press Billet Dia (mm)</label>
+                            <InputNumber class="form-control" @bind-Value="model.PressBilletDiameter" disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Billet Length (mm)</label>
+                            <InputNumber class="form-control" @bind-Value="model.BilletLengthMm" disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Press Exit Temp (°C)</label>
+                            <InputNumber class="form-control" @bind-Value="model.PressExitTemperature" disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4 d-flex align-items-end">
+                            <FormSwitch @bind-Value="model.IsActive" Label="Active" Disabled="@IsViewMode" />
+                        </div>
+                        @if (extrusionContext != null)
+                        {
+                            <div class="col-12">
+                                <div class="alert alert-info py-2 px-3 small mb-0 d-flex flex-wrap gap-3">
+                                    <span><strong>PO:</strong> @extrusionContext.ProductionOrderNo</span>
+                                    @if (!string.IsNullOrWhiteSpace(extrusionContext.JobCardNo)) { <span><strong>Job Card:</strong> @extrusionContext.JobCardNo</span> }
+                                    @if (!string.IsNullOrWhiteSpace(extrusionContext.ProfileName)) { <span><strong>Profile:</strong> @extrusionContext.ProfileName</span> }
+                                    @if (!string.IsNullOrWhiteSpace(extrusionContext.AlloyCode)) { <span><strong>Alloy:</strong> @extrusionContext.AlloyCode</span> }
+                                    <span><strong>Eligible Heated Lots:</strong> @extrusionContext.HeatingItems.Count</span>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <!-- Child 1: Extrusion Run Items -->
+                <div class="erp-section-card mt-3">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <h6 class="fw-bold mb-0"><i class="bi bi-list-ol text-primary me-1"></i> Extrusion Run Billets</h6>
+                        @if (!IsViewMode)
+                        {
+                            <FormButton Variant="save" OnClick="@(() => model.Items.Add(new ExtrusionRunItemCommandDto { SequenceNo = model.Items.Count + 1, StatusId = model.StatusId }))" IconClass="bi bi-plus-lg">Add Billet</FormButton>
+                        }
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered align-middle">
+                            <thead class="table-light">
+                                <tr>
+                                    <th style="width: 75px;">Seq *</th>
+                                    <th style="min-width: 220px;">Heated Billet Charge Item *</th>
+                                    <th style="width: 105px;">Input Wt</th>
+                                    <th style="width: 105px;">Output Wt</th>
+                                    <th style="width: 105px;">Butt Scrap</th>
+                                    <th style="width: 150px;">Status *</th>
+                                    @if (!IsViewMode) { <th style="width: 55px;"></th> }
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var it in model.Items)
+                                {
+                                    <tr>
+                                        <td><InputNumber class="form-control form-control-sm" @bind-Value="it.SequenceNo" min="1" disabled="@IsViewMode" /></td>
+                                        <td>
+                                            <SearchableSelect TValue="int" Value="it.BilletHeatingChargeItemId" ValueChanged="@((int val) => OnHeatingItemSelected(it, val))" Options="@(DisplayHeatingItems.Select(h => new SelectOption<int>(h.Id, h.Label)))" Placeholder="-- Select Heated Lot --" Disabled="@IsViewMode" />
+                                        </td>
+                                        <td><InputNumber class="form-control form-control-sm" @bind-Value="it.InputWeight" disabled="@IsViewMode" /></td>
+                                        <td><InputNumber class="form-control form-control-sm" @bind-Value="it.OutputWeight" disabled="@IsViewMode" /></td>
+                                        <td><InputNumber class="form-control form-control-sm" @bind-Value="it.ButtScrapWeight" disabled="@IsViewMode" /></td>
+                                        <td>
+                                            <SearchableSelect TValue="int" @bind-Value="it.StatusId" Options="@(statusList.Select(s => new SelectOption<int>(s.Id, s.StatusName)))" Placeholder="-- Status --" Disabled="@IsViewMode" />
+                                        </td>
+                                        @if (!IsViewMode)
+                                        {
+                                            <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger" @onclick="@(() => model.Items.Remove(it))"><i class="bi bi-trash"></i></button></td>
+                                        }
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Child 2: Extrusion Run Parameters -->
+                <div class="erp-section-card mt-3">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <h6 class="fw-bold mb-0"><i class="bi bi-sliders text-primary me-1"></i> Extrusion Parameters</h6>
+                        @if (!IsViewMode)
+                        {
+                            <FormButton Variant="save" OnClick="@(() => model.Parameters.Add(new ExtrusionRunParameterCommandDto { ParameterCode = "PRESS_SPEED", UomId = uomList.FirstOrDefault()?.Id ?? 0 }))" IconClass="bi bi-plus-lg">Add Parameter</FormButton>
+                        }
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered align-middle">
+                            <thead class="table-light">
+                                <tr>
+                                    <th style="width: 220px;">Parameter Code *</th>
+                                    <th style="width: 150px;">UOM *</th>
+                                    <th style="width: 140px;">Target Value</th>
+                                    <th style="width: 140px;">Actual Value</th>
+                                    @if (!IsViewMode) { <th style="width: 55px;"></th> }
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var prm in model.Parameters)
+                                {
+                                    <tr>
+                                        <td>
+                                            <SearchableSelect TValue="string" @bind-Value="prm.ParameterCode" Options="@paramCodeOptions" Placeholder="-- Parameter --" Disabled="@IsViewMode" />
+                                        </td>
+                                        <td>
+                                            <SearchableSelect TValue="int" @bind-Value="prm.UomId" Options="@(uomList.Select(u => new SelectOption<int>(u.Id, u.UomCode)))" Placeholder="-- UOM --" Disabled="@IsViewMode" />
+                                        </td>
+                                        <td><InputNumber class="form-control form-control-sm" @bind-Value="prm.TargetValue" disabled="@IsViewMode" /></td>
+                                        <td><InputNumber class="form-control form-control-sm" @bind-Value="prm.ActualValue" disabled="@IsViewMode" /></td>
+                                        @if (!IsViewMode)
+                                        {
+                                            <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger" @onclick="@(() => model.Parameters.Remove(prm))"><i class="bi bi-trash"></i></button></td>
+                                        }
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            @if (!IsViewMode)
+            {
+                <div class="erp-form-footer">
+                    <FormButton Variant="clear" OnClick="@(() => Navigation.NavigateTo("/extrusionrun"))" IconClass="bi bi-x-circle" Disabled="@isSubmitting">Cancel</FormButton>
+                    <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check2">@(IsEdit ? "Update Run" : "Create Run")</FormButton>
+                </div>
+            }
+        </EditForm>
+    </div>
+
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    private bool IsEdit => Id.HasValue && Id.Value > 0 && !IsViewMode;
+    private bool IsViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
+
+    private record HeatingItemOption(int Id, string ChargeNo, string LotNumber, int NoOfBillets, decimal? RemainingQty = null)
+    {
+        public string Label => RemainingQty.HasValue
+            ? $"{ChargeNo} | Lot {LotNumber} (Rem: {RemainingQty.Value:0.###})"
+            : $"{ChargeNo} | Lot {LotNumber} ({NoOfBillets} billets)";
+    }
+    private CreateExtrusionRunDto model = new() { IsActive = true };
+    private ExtrusionContextDto? extrusionContext;
+    private IEnumerable<HeatingItemOption> DisplayHeatingItems =>
+        extrusionContext != null && extrusionContext.HeatingItems.Count > 0
+            ? extrusionContext.HeatingItems.Select(h => new HeatingItemOption(h.BilletHeatingChargeItemId, h.ChargeNo, h.LotNumber, 0, h.RemainingQuantity))
+            : heatingItems;
+    private List<PlantDto> plantList = new();
+    private List<ProductionOperationDto> operationList = new();
+    private List<HeatingItemOption> heatingItems = new();
+    private List<MachineDto> machineList = new();
+    private List<DieMasterDto> dieList = new();
+    private List<UomDto> uomList = new();
+    private List<StatusMasterDto> statusList = new();
+    private List<UserDto> userList = new();
+    private bool isSubmitting;
+    private string? errorMessage;
+    private byte[]? rowVersion;
+
+    private static readonly List<SelectOption<string>> paramCodeOptions = new()
+    {
+        new("PRESS_SPEED", "PRESS_SPEED (Press Speed)"),
+        new("RAM_SPEED", "RAM_SPEED (Ram Speed)"),
+        new("EXIT_TEMP", "EXIT_TEMP (Profile Exit Temp)"),
+        new("CONTAINER_TEMP", "CONTAINER_TEMP (Container Temp)"),
+        new("BILLET_TEMP", "BILLET_TEMP (Billet Temp)"),
+        new("BREAKOUT_PRESSURE", "BREAKOUT_PRESSURE (Breakout Pressure)")
+    };
+
+    private async Task OnOperationChanged(int opId)
+    {
+        model.ProductionOperationId = opId;
+        extrusionContext = null;
+        if (opId <= 0) return;
+
+        extrusionContext = await OperationService.GetExtrusionContextAsync(opId, IsEdit ? Id : null);
+        if (extrusionContext == null) return;
+
+        if (extrusionContext.PressMachineId > 0)
+            model.PressMachineId = extrusionContext.PressMachineId.Value;
+        if (extrusionContext.DieId > 0)
+            model.DieId = extrusionContext.DieId.Value;
+        if (!model.PressBilletDiameter.HasValue && extrusionContext.PressBilletDiameter.HasValue)
+            model.PressBilletDiameter = extrusionContext.PressBilletDiameter;
+        if (!model.BilletLengthMm.HasValue && extrusionContext.BilletLengthMm.HasValue)
+            model.BilletLengthMm = extrusionContext.BilletLengthMm;
+
+        if (!IsEdit && model.Items.Count == 0 && extrusionContext.HeatingItems.Count > 0)
+        {
+            var firstAvail = extrusionContext.HeatingItems.FirstOrDefault(h => h.RemainingQuantity > 0) ?? extrusionContext.HeatingItems[0];
+            var row = new ExtrusionRunItemCommandDto
+            {
+                SequenceNo = 1,
+                BilletHeatingChargeItemId = firstAvail.BilletHeatingChargeItemId,
+                InputWeight = firstAvail.RemainingQuantity,
+                StatusId = model.StatusId
+            };
+            model.Items.Add(row);
+        }
+    }
+
+    private void OnHeatingItemSelected(ExtrusionRunItemCommandDto row, int heatingItemId)
+    {
+        row.BilletHeatingChargeItemId = heatingItemId;
+        var ctxItem = extrusionContext?.HeatingItems.FirstOrDefault(h => h.BilletHeatingChargeItemId == heatingItemId);
+        if (ctxItem != null && (!row.InputWeight.HasValue || row.InputWeight.Value <= 0))
+            row.InputWeight = ctxItem.RemainingQuantity;
+    }
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        int cid = CurrentBranchId > 0 ? CurrentBranchId : 1;
+        int pid = CurrentPlantId ?? 0;
+        model.BranchId = cid;
+        model.PlantId = pid;
+
+        var tPlant = PlantService.GetPlantsByBranchAsync(cid);
+        var tOp = OperationService.GetAllAsync(cid, pid);
+        var tHeat = HeatingService.GetAllAsync(cid, pid);
+        var tMach = MachineService.GetAllAsync(cid, pid);
+        var tDie = DieService.GetAllAsync(cid, pid);
+        var tUom = UomService.GetAllAsync(cid);
+        var tStatus = StatusService.GetByGroupAsync("EXTRUSION_RUN", cid);
+        var tUser = UserService.GetUsersAsync(cid);
+        await Task.WhenAll(tPlant, tOp, tHeat, tMach, tDie, tUom, tStatus, tUser);
+
+        plantList = await tPlant ?? new();
+        operationList = await tOp ?? new();
+        var charges = await tHeat ?? new();
+        foreach (var ch in charges)
+        {
+            var detail = await HeatingService.GetByIdAsync(ch.Id);
+            if (detail != null)
+            {
+                foreach (var it in detail.Items)
+                    heatingItems.Add(new HeatingItemOption(it.Id, detail.ChargeNo, it.LotNumber, it.NoOfBillets));
+            }
+        }
+        machineList = await tMach ?? new();
+        dieList = await tDie ?? new();
+        uomList = await tUom ?? new();
+        statusList = await tStatus ?? new();
+        userList = await tUser ?? new();
+
+        if (model.PlantId <= 0 && plantList.Any()) model.PlantId = plantList.First().Id;
+        if (statusList.Any()) model.StatusId = statusList.First().Id;
+
+        if (Id.HasValue && Id.Value > 0)
+        {
+            var dto = await RunService.GetByIdAsync(Id.Value);
+            if (dto != null)
+            {
+                rowVersion = dto.RowVersion;
+                model = new CreateExtrusionRunDto
+                {
+                    BranchId = dto.BranchId, PlantId = dto.PlantId, RunNo = dto.RunNo, PressMachineId = dto.PressMachineId,
+                    DieId = dto.DieId, OperatorUserId = dto.OperatorUserId, SupervisorUserId = dto.SupervisorUserId,
+                    StatusId = dto.StatusId, ProductionOperationId = dto.ProductionOperationId, PressBilletDiameter = dto.PressBilletDiameter,
+                    BilletLengthMm = dto.BilletLengthMm, PressExitTemperature = dto.PressExitTemperature, IsFinalConfirmation = dto.IsFinalConfirmation, IsActive = dto.IsActive,
+                    Items = dto.Items.Select(i => new ExtrusionRunItemCommandDto
+                    {
+                        Id = i.Id, BilletHeatingChargeItemId = i.BilletHeatingChargeItemId, SequenceNo = i.SequenceNo,
+                        InputWeight = i.InputWeight, OutputWeight = i.OutputWeight, ButtScrapWeight = i.ButtScrapWeight,
+                        StatusId = i.StatusId, StartTime = i.StartTime, EndTime = i.EndTime, Remarks = i.Remarks, IsActive = i.IsActive
+                    }).ToList(),
+                    Parameters = dto.Parameters.Select(p => new ExtrusionRunParameterCommandDto
+                    {
+                        Id = p.Id, UomId = p.UomId, ParameterCode = p.ParameterCode, TargetValue = p.TargetValue,
+                        ActualValue = p.ActualValue, RecordedOn = p.RecordedOn, RecordedByUserId = p.RecordedByUserId, IsActive = p.IsActive
+                    }).ToList()
+                };
+            }
+        }
+        else
+        {
+            model.RunNo = $"RUN-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(100, 999)}";
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        errorMessage = null;
+        isSubmitting = true;
+        try
+        {
+            if (IsEdit)
+            {
+                var res = await RunService.UpdateAsync(new UpdateExtrusionRunDto
+                {
+                    Id = Id!.Value, BranchId = model.BranchId, PlantId = model.PlantId, RunNo = model.RunNo,
+                    PressMachineId = model.PressMachineId, DieId = model.DieId, OperatorUserId = model.OperatorUserId,
+                    SupervisorUserId = model.SupervisorUserId, StatusId = model.StatusId, ProductionOperationId = model.ProductionOperationId,
+                    PressBilletDiameter = model.PressBilletDiameter, BilletLengthMm = model.BilletLengthMm,
+                    PressExitTemperature = model.PressExitTemperature, IsFinalConfirmation = model.IsFinalConfirmation, IsActive = model.IsActive,
+                    UpdatedBy = UserSessionState.UserId, RowVersion = rowVersion, Items = model.Items, Parameters = model.Parameters
+                });
+                if (res.IsSuccess) Navigation.NavigateTo("/extrusionrun");
+                else errorMessage = res.Message ?? "Failed to update extrusion run.";
+            }
+            else
+            {
+                model.CreatedBy = UserSessionState.UserId;
+                var res = await RunService.CreateAsync(model);
+                if (res.IsSuccess) Navigation.NavigateTo("/extrusionrun");
+                else errorMessage = res.Message ?? "Failed to create extrusion run.";
+            }
+        }
+        finally { isSubmitting = false; }
+    }
+}

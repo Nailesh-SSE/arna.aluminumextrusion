@@ -1,0 +1,110 @@
+@page "/productionbatch"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IProductionBatchService BatchService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Production Batches - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess) { <AccessDenied /> }
+else
+{
+    <PageHeader Title="Production Batches" Description="Traceable WIP and finished profile batches produced against manufacturing lines." IconClass="bi bi-boxes">
+        <FormButton Variant="clear" OnClick="LoadData" Disabled="@isLoading" IconClass="@($"bi bi-arrow-clockwise {(isLoading ? "spin" : "")}")">Refresh</FormButton>
+        @if (CanCreatePage)
+        {
+            <FormButton Variant="save" OnClick="@(() => Navigation.NavigateTo("/productionbatch/add"))" IconClass="bi bi-plus-lg">New Batch</FormButton>
+        }
+    </PageHeader>
+
+    <DataGrid TItem="ProductionBatchDto"
+              Items="@filteredList"
+              IsLoading="@isLoading"
+              SearchPlaceholder="Search Batch #, PO #, Item, Profile, Alloy, Status..."
+              SearchPredicate="@((x, term) =>
+                  (!string.IsNullOrEmpty(x.BatchNo) && x.BatchNo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(x.ProductionOrderNo) && x.ProductionOrderNo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(x.ItemCode) && x.ItemCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(x.ProfileCode) && x.ProfileCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(x.StatusName) && x.StatusName.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+              DefaultPageSize="10"
+              ColSpan="8">
+        <FilterToolbarContent>
+            <div class="erp-filter-segmented d-flex" role="tablist">
+                <button type="button" class="erp-filter-tab @(selectedStatus == "ALL" ? "active" : "")" @onclick='@(() => SetStatusFilter("ALL"))'>
+                    <span>All</span><span class="erp-filter-badge">@list.Count</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedStatus == "WIP" ? "active" : "")" @onclick='@(() => SetStatusFilter("WIP"))'>
+                    <span class="text-primary">WIP</span><span class="erp-filter-badge">@list.Count(x => x.StatusCode == "WIP")</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedStatus == "QUALITY_HOLD" ? "active" : "")" @onclick='@(() => SetStatusFilter("QUALITY_HOLD"))'>
+                    <span class="text-warning">Quality Hold</span><span class="erp-filter-badge">@list.Count(x => x.StatusCode == "QUALITY_HOLD")</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedStatus == "RELEASED" ? "active" : "")" @onclick='@(() => SetStatusFilter("RELEASED"))'>
+                    <span class="text-info">Released</span><span class="erp-filter-badge">@list.Count(x => x.StatusCode == "RELEASED")</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedStatus == "COMPLETED" ? "active" : "")" @onclick='@(() => SetStatusFilter("COMPLETED"))'>
+                    <span class="text-success">Completed</span><span class="erp-filter-badge">@list.Count(x => x.StatusCode == "COMPLETED")</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedStatus == "SCRAPPED" ? "active" : "")" @onclick='@(() => SetStatusFilter("SCRAPPED"))'>
+                    <span class="text-danger">Scrapped</span><span class="erp-filter-badge">@list.Count(x => x.StatusCode == "SCRAPPED")</span>
+                </button>
+            </div>
+        </FilterToolbarContent>
+        <HeaderContent>
+            <th class="text-center" style="width: 55px;">NO</th>
+            <DataGridColumnHeader Title="BATCH #" PropertyName="BatchNo" Style="width: 160px;" />
+            <DataGridColumnHeader Title="PO / LINE" PropertyName="ProductionOrderNo" Style="width: 150px;" />
+            <DataGridColumnHeader Title="ITEM / PROFILE" PropertyName="ItemCode" />
+            <DataGridColumnHeader Title="QTY" PropertyName="Quantity" HeaderClass="text-end" Style="width: 120px;" />
+            <DataGridColumnHeader Title="WEIGHT" PropertyName="Weight" HeaderClass="text-end" Style="width: 110px;" />
+            <DataGridColumnHeader Title="STATUS" PropertyName="StatusName" HeaderClass="text-center" Style="width: 130px;" />
+            <th class="text-center" style="width: 130px;">ACTIONS</th>
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted small fw-semibold">@row.Index</td>
+            <td><code class="code-badge">@row.Item.BatchNo</code></td>
+            <td>@row.Item.ProductionOrderNo <span class="text-muted small">#@row.Item.LineNo</span></td>
+            <td><span class="fw-semibold">@row.Item.ItemCode</span> <span class="text-muted small">(@(row.Item.ProfileCode ?? "-"))</span></td>
+            <td class="text-end">@row.Item.Quantity.ToString("N2") @row.Item.UomCode</td>
+            <td class="text-end">@row.Item.Weight.ToString("N2") kg</td>
+            <td class="text-center"><span class="badge bg-info-subtle text-info-emphasis border">@row.Item.StatusName</span></td>
+            <td class="text-center">
+                <div class="d-flex justify-content-center gap-1">
+                    <button type="button" class="action-btn action-btn-view" title="View" @onclick="@(() => Navigation.NavigateTo($"/productionbatch/view/{row.Item.Id}"))"><i class="bi bi-eye"></i></button>
+                    @if (CanEditPage)
+                    {
+                        <button type="button" class="action-btn action-btn-edit" disabled="@(!CanEditRow(row.Item))" title="@GetEditTooltip(row.Item)" @onclick="@(() => Navigation.NavigateTo($"/productionbatch/edit/{row.Item.Id}"))"><i class="bi bi-pencil"></i></button>
+                    }
+                    @if (CanDeletePage)
+                    {
+                        <button type="button" class="action-btn action-btn-delete" disabled="@(!CanDeleteRow(row.Item))" title="@GetDeleteTooltip(row.Item)" @onclick="@(() => ConfirmDelete(row.Item))"><i class="bi bi-trash"></i></button>
+                    }
+                </div>
+            </td>
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    private List<ProductionBatchDto> list = new();
+    private string selectedStatus = "ALL";
+    private IEnumerable<ProductionBatchDto> filteredList => selectedStatus == "ALL" ? list : list.Where(x => string.Equals(x.StatusCode, selectedStatus, StringComparison.OrdinalIgnoreCase));
+    private void SetStatusFilter(string status) => selectedStatus = status;
+    private static bool CanEditRow(ProductionBatchDto item) => item.StatusCode is not ("RELEASED" or "COMPLETED" or "SCRAPPED");
+    private static bool CanDeleteRow(ProductionBatchDto item) => string.Equals(item.StatusCode, "WIP", StringComparison.OrdinalIgnoreCase);
+    private static string GetEditTooltip(ProductionBatchDto item) => CanEditRow(item) ? "Edit" : $"Locked: {item.StatusName} batches cannot be edited";
+    private static string GetDeleteTooltip(ProductionBatchDto item) => CanDeleteRow(item) ? "Delete" : "Locked: Only WIP batches without cutting/output logs can be deleted";
+    private bool isLoading = true;
+    protected override async Task OnPageInitializedAsync() => await LoadData();
+    private async Task LoadData() { isLoading = true; try { list = await BatchService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0); } finally { isLoading = false; } }
+    private async Task ConfirmDelete(ProductionBatchDto item)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Delete Production Batch '{item.BatchNo}'?")) return;
+        if (await BatchService.DeleteAsync(item.Id)) await LoadData();
+    }
+}

@@ -1,0 +1,304 @@
+@page "/productionoperation/add"
+@page "/productionoperation/edit/{Id:int}"
+@page "/productionoperation/view/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IProductionOperationService OperationService
+@inject IProductionOrderService ProductionOrderService
+@inject IProcessRouteStepService ProcessRouteStepService
+@inject IProcessMasterService ProcessService
+@inject IMachineService MachineService
+@inject IStatusMasterService StatusService
+@inject IPlantService PlantService
+@inject IUserService UserService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>@(IsViewMode ? "View Operation" : (IsEdit ? "Edit Operation" : "New Production Operation")) - Arna Aluminium ERP</PageTitle>
+
+@if (IsCheckingAuth)
+{
+    <div class="d-flex justify-content-center py-5"><div class="spinner-border text-primary"></div></div>
+}
+else if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (!IsEdit && !IsViewMode && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/productionoperation" ButtonText="Back to Operations" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-box"><i class="bi bi-list-task"></i></div>
+                <div>
+                    <h4 class="erp-header-title">@(IsViewMode ? "View Production Operation" : (IsEdit ? "Edit Production Operation" : "Create Production Operation"))</h4>
+                    <p class="erp-header-subtitle">Configure executable route step, machine assignment, and shop-floor operators.</p>
+                </div>
+            </div>
+            <FormButton Variant="clear" OnClick="@(() => Navigation.NavigateTo("/productionoperation"))" IconClass="bi bi-arrow-left">Back</FormButton>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="alert alert-danger alert-dismissible fade show mb-3"><i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage<button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button></div>
+        }
+
+        <EditForm Model="model" OnValidSubmit="SaveAsync" class="erp-form-flex-container">
+            <div class="erp-form-scrollable-body">
+                <div class="erp-section-card">
+                    <div class="row g-3">
+                        @if (ShouldDisplayPlantField)
+                        {
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Plant <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int" @bind-Value="model.PlantId" Options="@(plantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))" Placeholder="-- Select Plant --" Disabled="@IsViewMode" />
+                            </div>
+                        }
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Production Order <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" Value="selectedPoId" ValueChanged="OnProductionOrderChanged" Options="@(poList.Select(p => new SelectOption<int>(p.Id, p.ProductionOrderNo)))" Placeholder="-- Select Production Order --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Production Order Item <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" Value="model.ProductionOrderItemId" ValueChanged="OnPoItemChanged" Options="@(poItemList.Select(i => new SelectOption<int>(i.Id, $"Line #{i.LineNo} - {i.ItemCode}")))" Placeholder="-- Select Order Line --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Route Step <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" Value="model.ProcessRouteStepId" ValueChanged="OnRouteStepChanged" Options="@(routeStepList.Select(s => new SelectOption<int>(s.Id, $"Seq #{s.SequenceNo} - {s.ProcessName}")))" Placeholder="-- Select Route Step --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Process <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" @bind-Value="model.ProcessId" Options="@(processList.Select(p => new SelectOption<int>(p.Id, $"{p.ProcessCode} - {p.ProcessName}")))" Placeholder="-- Select Process --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Sequence No <span class="text-danger">*</span></label>
+                            <InputNumber class="form-control" @bind-Value="model.SequenceNo" min="1" disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Machine</label>
+                            <SearchableSelect TValue="int?" @bind-Value="model.MachineId" Options="@(machineList.Select(m => new SelectOption<int?>(m.Id, $"{m.MachineCode} - {m.MachineName}")))" Placeholder="-- Select Machine --" AllowClear="true" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Status <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" @bind-Value="model.StatusId" Options="@(statusList.Select(s => new SelectOption<int>(s.Id, s.StatusName, s.StatusCode)))" Placeholder="-- Select Status --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Planned Start</label>
+                            <InputDate Type="InputDateType.DateTimeLocal" class="form-control" @bind-Value="model.PlannedStart" disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Planned End</label>
+                            <InputDate Type="InputDateType.DateTimeLocal" class="form-control" @bind-Value="model.PlannedEnd" disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4 d-flex align-items-end">
+                            <FormSwitch @bind-Value="model.IsActive" Label="Active" Disabled="@IsViewMode" />
+                        </div>
+                    </div>
+                </div>
+
+                <div class="erp-section-card mt-3">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <h6 class="fw-bold mb-0"><i class="bi bi-people text-primary me-1"></i> Assigned Operators</h6>
+                        @if (!IsViewMode)
+                        {
+                            <FormButton Variant="save" OnClick="@(() => model.Operators.Add(new ProductionOperationOperatorItemDto()))" IconClass="bi bi-plus-lg">Add Operator</FormButton>
+                        }
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered align-middle">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Operator / User *</th>
+                                    <th style="width: 200px;">Role Type *</th>
+                                    <th style="width: 190px;">Start Time</th>
+                                    <th style="width: 190px;">End Time</th>
+                                    @if (!IsViewMode) { <th style="width: 60px;"></th> }
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var op in model.Operators)
+                                {
+                                    <tr>
+                                        <td>
+                                            <SearchableSelect TValue="int" @bind-Value="op.UserId" Options="@(userList.Select(u => new SelectOption<int>(u.Id, $"{u.FirstName} {u.LastName} ({u.UserName})")))" Placeholder="-- Select User --" Disabled="@IsViewMode" />
+                                        </td>
+                                        <td>
+                                            <SearchableSelect TValue="string" @bind-Value="op.RoleType" Options="@roleTypeOptions" Placeholder="-- Role --" Disabled="@IsViewMode" />
+                                        </td>
+                                        <td><InputDate Type="InputDateType.DateTimeLocal" class="form-control form-control-sm" @bind-Value="op.StartTime" disabled="@IsViewMode" /></td>
+                                        <td><InputDate Type="InputDateType.DateTimeLocal" class="form-control form-control-sm" @bind-Value="op.EndTime" disabled="@IsViewMode" /></td>
+                                        @if (!IsViewMode)
+                                        {
+                                            <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger" @onclick="@(() => model.Operators.Remove(op))"><i class="bi bi-trash"></i></button></td>
+                                        }
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            @if (!IsViewMode)
+            {
+                <div class="erp-form-footer">
+                    <FormButton Variant="clear" OnClick="@(() => Navigation.NavigateTo("/productionoperation"))" IconClass="bi bi-x-circle" Disabled="@isSubmitting">Cancel</FormButton>
+                    <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check2">@(IsEdit ? "Update Operation" : "Create Operation")</FormButton>
+                </div>
+            }
+        </EditForm>
+    </div>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    private bool IsEdit => Id.HasValue && Id.Value > 0 && !IsViewMode;
+    private bool IsViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
+
+    private CreateProductionOperationDto model = new() { SequenceNo = 1, IsActive = true };
+    private int selectedPoId;
+    private List<PlantDto> plantList = new();
+    private List<ProductionOrderDto> poList = new();
+    private List<ProductionOrderItemDto> poItemList = new();
+    private List<ProcessRouteStepDto> routeStepList = new();
+    private List<ProcessMasterDto> processList = new();
+    private List<MachineDto> machineList = new();
+    private List<StatusMasterDto> statusList = new();
+    private List<UserDto> userList = new();
+    private bool isSubmitting;
+    private string? errorMessage;
+
+    private static readonly List<SelectOption<string>> roleTypeOptions = new()
+    {
+        new("PRIMARY_OPERATOR", "Primary Operator"),
+        new("ASSISTANT", "Assistant"),
+        new("INSPECTOR", "Inspector"),
+        new("SUPERVISOR", "Supervisor")
+    };
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        int cid = CurrentBranchId > 0 ? CurrentBranchId : 1;
+        int pid = CurrentPlantId ?? 0;
+        model.BranchId = cid;
+        model.PlantId = pid;
+
+        var tPlant = PlantService.GetPlantsByBranchAsync(cid);
+        var tPo = ProductionOrderService.GetAllAsync(cid, pid);
+        var tProc = ProcessService.GetAllAsync(cid);
+        var tMach = MachineService.GetAllAsync(cid, pid);
+        var tStatus = StatusService.GetByGroupAsync("PRODUCTION_OPERATION", cid);
+        var tUser = UserService.GetUsersAsync(cid);
+        await Task.WhenAll(tPlant, tPo, tProc, tMach, tStatus, tUser);
+
+        plantList = await tPlant ?? new();
+        poList = await tPo ?? new();
+        processList = await tProc ?? new();
+        machineList = await tMach ?? new();
+        statusList = await tStatus ?? new();
+        userList = await tUser ?? new();
+
+        if (model.PlantId <= 0 && plantList.Any()) model.PlantId = plantList.First().Id;
+        if (statusList.Any()) model.StatusId = statusList.First().Id;
+
+        if (Id.HasValue && Id.Value > 0)
+        {
+            var dto = await OperationService.GetByIdAsync(Id.Value);
+            if (dto != null)
+            {
+                model = new CreateProductionOperationDto
+                {
+                    BranchId = dto.BranchId,
+                    PlantId = dto.PlantId,
+                    ProductionOrderItemId = dto.ProductionOrderItemId,
+                    ProcessRouteStepId = dto.ProcessRouteStepId,
+                    SequenceNo = dto.SequenceNo,
+                    ProcessId = dto.ProcessId,
+                    MachineId = dto.MachineId,
+                    StatusId = dto.StatusId,
+                    PlannedStart = dto.PlannedStart,
+                    PlannedEnd = dto.PlannedEnd,
+                    IsActive = dto.IsActive,
+                    Operators = dto.Operators.Select(o => new ProductionOperationOperatorItemDto
+                    {
+                        Id = o.Id, UserId = o.UserId, RoleType = o.RoleType, StartTime = o.StartTime, EndTime = o.EndTime, IsActive = o.IsActive
+                    }).ToList()
+                };
+                selectedPoId = dto.ProductionOrderId;
+                await LoadPoItems(selectedPoId);
+                await OnPoItemChanged(model.ProductionOrderItemId);
+            }
+        }
+    }
+
+    private async Task OnProductionOrderChanged(int poId)
+    {
+        selectedPoId = poId;
+        model.ProductionOrderItemId = 0;
+        routeStepList = new();
+        await LoadPoItems(poId);
+    }
+
+    private async Task LoadPoItems(int poId)
+    {
+        if (poId <= 0) { poItemList = new(); return; }
+        var po = await ProductionOrderService.GetByIdAsync(poId);
+        poItemList = po?.Items ?? new();
+    }
+
+    private async Task OnPoItemChanged(int poItemId)
+    {
+        model.ProductionOrderItemId = poItemId;
+        var item = poItemList.FirstOrDefault(i => i.Id == poItemId);
+        if (item != null && item.ProcessRouteId > 0)
+        {
+            routeStepList = await ProcessRouteStepService.GetByRouteAsync(item.ProcessRouteId) ?? new();
+        }
+        else routeStepList = new();
+    }
+
+    private void OnRouteStepChanged(int stepId)
+    {
+        model.ProcessRouteStepId = stepId;
+        var step = routeStepList.FirstOrDefault(s => s.Id == stepId);
+        if (step != null)
+        {
+            model.SequenceNo = step.SequenceNo;
+            model.ProcessId = step.ProcessId;
+            if (step.MachineId.HasValue) model.MachineId = step.MachineId;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        errorMessage = null;
+        isSubmitting = true;
+        try
+        {
+            if (IsEdit)
+            {
+                var res = await OperationService.UpdateAsync(new UpdateProductionOperationDto
+                {
+                    Id = Id!.Value, BranchId = model.BranchId, PlantId = model.PlantId, ProductionOrderItemId = model.ProductionOrderItemId,
+                    ProcessRouteStepId = model.ProcessRouteStepId, SequenceNo = model.SequenceNo, ProcessId = model.ProcessId, MachineId = model.MachineId,
+                    StatusId = model.StatusId, PlannedStart = model.PlannedStart, PlannedEnd = model.PlannedEnd, IsActive = model.IsActive,
+                    UpdatedBy = UserSessionState.UserId, Operators = model.Operators
+                });
+                if (res.IsSuccess) Navigation.NavigateTo("/productionoperation");
+                else errorMessage = res.Message ?? "Failed to update operation.";
+            }
+            else
+            {
+                model.CreatedBy = UserSessionState.UserId;
+                var res = await OperationService.CreateAsync(model);
+                if (res.IsSuccess) Navigation.NavigateTo("/productionoperation");
+                else errorMessage = res.Message ?? "Failed to create operation.";
+            }
+        }
+        finally { isSubmitting = false; }
+    }
+}

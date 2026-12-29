@@ -1,0 +1,285 @@
+@page "/roles"
+@page "/role"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IJSRuntime JS
+@inject IRoleService RoleService
+@inject IBranchService BranchService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.ViewModels.AccessControlViewModel
+@using BlazorBootstrap
+
+<PageTitle>Roles - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <!-- Page Header Card -->
+    <PageHeader Title="Roles"
+                Description="Define authorization tiers, hierarchical clearance levels, and security privileges."
+                IconClass="bi bi-shield-lock">
+        @if (UserSessionState.IsGlobal && availableBranches.Any())
+        {
+            <div class="d-flex align-items-center gap-1 me-2" style="min-width: 220px;">
+                <SearchableSelect TValue="int"
+                                  Value="@selectedBranchFilter"
+                                  ValueChanged="OnBranchFilterChanged"
+                                  Options="@branchFilterOptions"
+                                  Class="searchable-select-sm"
+                                  Placeholder="All Branches (Global)" />
+            </div>
+        }
+        @if (CanViewPage)
+        {
+            <button type="button" class="btn-modern-secondary" @onclick="LoadRoles" disabled="@isLoading" title="Refresh Roles">
+                <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+            </button>
+        }
+        @if (CanCreatePage)
+        {
+            <button type="button" class="btn-modern-primary" @onclick="NavigateToAdd">
+                <i class="bi bi-plus-lg"></i> Add Role
+            </button>
+        }
+    </PageHeader>
+
+    @if (CanViewPage)
+    {
+        @if (!string.IsNullOrEmpty(alertMessage))
+        {
+            <div class="alert @(isAlertError ? "alert-danger" : "alert-success") alert-dismissible fade show shadow-xs mb-3" role="alert">
+                <div class="d-flex align-items-center gap-2">
+                    <i class="bi @(isAlertError ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill") fs-6"></i>
+                    <span class="small fw-semibold">@alertMessage</span>
+                </div>
+                <button type="button" class="btn-close" @onclick="() => alertMessage = string.Empty" aria-label="Close"></button>
+            </div>
+        }
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center min-vh-50 py-5">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading roles...</span>
+                </div>
+            </div>
+        }
+        else
+        {
+        <DataGrid TItem="RoleViewModel"
+                  Items="@roleList"
+                  IsLoading="@isLoading"
+                  SearchPlaceholder="Search by role name, level, branch..."
+                  SearchPredicate="@((r, term) =>
+                      (!string.IsNullOrEmpty(r.RoleName) && r.RoleName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                      (!string.IsNullOrEmpty(r.BranchName) && r.BranchName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                      r.RoleLevel.ToString().Contains(term))"
+                  DefaultPageSize="10"
+                  ColSpan="6">
+            <HeaderContent>
+                <th class="text-center" style="width: 60px;">NO</th>
+                <DataGridColumnHeader Title="ROLE NAME" PropertyName="RoleName" />
+                <DataGridColumnHeader Title="ROLE LEVEL" PropertyName="RoleLevel" Style="width: 140px;" />
+                <DataGridColumnHeader Title="BRANCH / SCOPE" PropertyName="BranchName" Style="width: 200px;" />
+                <th class="text-center" style="width: 110px;">STATUS</th>
+                @if (CanEditPage || CanDeletePage)
+                {
+                    <th class="text-center" style="width: 140px;">ACTIONS</th>
+                }
+            </HeaderContent>
+            <RowTemplate Context="row">
+                <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+                <td>
+                    <div class="d-flex align-items-center gap-2">
+                        <div class="header-icon-badge" style="width: 28px; height: 28px; font-size: 13px;">
+                            <i class="bi bi-shield-lock text-primary" style="font-size: 14px !important;"></i>
+                        </div>
+                        <span class="cell-name-bold">@row.Item.RoleName</span>
+                    </div>
+                </td>
+                <td>
+                    <FormBadge Variant="code">Level @row.Item.RoleLevel</FormBadge>
+                </td>
+                <td>
+                    @if (row.Item.IsGlobalRole)
+                    {
+                        <span class="badge bg-danger-subtle text-danger border-0">
+                            <i class="bi bi-globe me-1"></i>Global System
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="cell-desc-text text-truncate d-inline-block" style="max-width: 190px;">
+                            <i class="bi bi-buildings text-primary me-1"></i>@(string.IsNullOrEmpty(row.Item.BranchName) ? $"Branch #{row.Item.BranchId}" : row.Item.BranchName)
+                        </span>
+                    }
+                </td>
+                <td class="text-center">
+                    <FormBadge Variant="@(row.Item.IsActive ? "active" : "inactive")" />
+                </td>
+                @if (CanEditPage || CanDeletePage)
+                {
+                    <td class="text-center">
+                        <div class="action-buttons-group justify-content-center">
+                            <button type="button" class="action-btn" style="color: #4f46e5;" @onclick="() => NavigateToPermissions(row.Item.Id)" title="Configure Permissions">
+                                <i class="bi bi-shield-check"></i>
+                            </button>
+                            @if (CanEditPage && (row.Item.Id > 1 || UserSessionState.IsGlobal))
+                            {
+                                <button type="button" class="action-btn action-btn-edit" @onclick="() => NavigateToEdit(row.Item.Id)" title="Edit Role">
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                            }
+                            @if (CanDeletePage && row.Item.Id > 1)
+                            {
+                                <button type="button" class="action-btn action-btn-delete" @onclick="() => ConfirmDelete(row.Item)" title="Delete Role">
+                                    <i class="bi bi-trash3"></i>
+                                </button>
+                            }
+                        </div>
+                    </td>
+                }
+            </RowTemplate>
+        </DataGrid>
+        }
+    }
+}
+
+<FormDialog IsOpen="@(roleToDelete != null)"
+              Title="Confirm Deletion"
+              IconClass="bi bi-exclamation-triangle-fill"
+              HeaderClass="text-danger"
+              OnClose="CancelDelete">
+    <ChildContent>
+        <p class="text-secondary mb-0">
+            Are you sure you want to delete role <strong class="text-dark">@roleToDelete?.RoleName</strong>?
+        </p>
+    </ChildContent>
+    <Footer>
+        <FormButton Variant="clear" OnClick="CancelDelete">Cancel</FormButton>
+        <FormButton Variant="danger" Size="sm" OnClick="ExecuteDelete">Delete</FormButton>
+    </Footer>
+</FormDialog>
+
+@code {
+    private bool isLoading = true;
+    private List<RoleViewModel> roleList = new();
+    private List<BranchDto> availableBranches = new();
+    private int selectedBranchFilter = 0;
+    private RoleViewModel? roleToDelete;
+    private string alertMessage = string.Empty;
+    private bool isAlertError = false;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        if (UserSessionState.IsGlobal)
+        {
+            availableBranches = await BranchService.GetBranchesAsync() ?? new();
+        }
+        await LoadRoles();
+    }
+
+    private IEnumerable<SelectOption<int>> branchFilterOptions =>
+        new[] { new SelectOption<int>(0, "All Branches (Global)") }
+        .Concat(availableBranches.Select(c => new SelectOption<int>(c.Id, c.BranchName)));
+
+    private async Task OnBranchFilterChanged(int compId)
+    {
+        selectedBranchFilter = compId;
+        await LoadRoles();
+    }
+
+    private async Task LoadRoles()
+    {
+        isLoading = true;
+        try
+        {
+            int branchFilter = UserSessionState.IsGlobal ? selectedBranchFilter : UserSessionState.BranchId;
+            var dtos = await RoleService.GetRolesAsync(branchId: branchFilter);
+            if (!UserSessionState.IsGlobal)
+            {
+                dtos = dtos?.Where(r => r.Id != 1 && r.BranchId.HasValue && r.BranchId.Value > 0).ToList();
+            }
+
+            roleList = dtos?.Select(r => new RoleViewModel
+            {
+                Id = r.Id,
+                RoleName = r.RoleName,
+                RoleLevel = r.RoleLevel,
+                BranchId = r.BranchId,
+                BranchName = r.BranchName,
+                IsActive = r.IsActive
+            }).ToList() ?? new List<RoleViewModel>();
+        }
+        catch (Exception ex)
+        {
+            alertMessage = ex.Message;
+            isAlertError = true;
+            roleList = new List<RoleViewModel>();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/roles/add");
+
+    private void NavigateToEdit(int id)
+    {
+        if (id == 1 && !UserSessionState.IsGlobal)
+        {
+            alertMessage = "Access denied: Only Global Administrators can modify the Super Administrator role.";
+            isAlertError = true;
+            return;
+        }
+        Navigation.NavigateTo($"/roles/edit/{id}");
+    }
+
+    private void NavigateToPermissions(int id) => Navigation.NavigateTo($"/formpermission/{id}");
+
+    private void ConfirmDelete(RoleViewModel role)
+    {
+        if (role.Id == 1)
+        {
+            alertMessage = "The Super Administrator role cannot be deleted.";
+            isAlertError = true;
+            return;
+        }
+        roleToDelete = role;
+    }
+
+    private void CancelDelete() => roleToDelete = null;
+
+    private async Task ExecuteDelete()
+    {
+        if (roleToDelete == null) return;
+        if (roleToDelete.Id == 1)
+        {
+            alertMessage = "The Super Administrator role cannot be deleted.";
+            isAlertError = true;
+            roleToDelete = null;
+            return;
+        }
+
+        try
+        {
+            await RoleService.DeleteAsync(roleToDelete.Id);
+            alertMessage = $"Role '{roleToDelete.RoleName}' was successfully deleted.";
+            isAlertError = false;
+            roleToDelete = null;
+            await LoadRoles();
+        }
+        catch (Exception ex)
+        {
+            alertMessage = $"Failed to delete role: {ex.Message}";
+            isAlertError = true;
+            roleToDelete = null;
+        }
+    }
+}

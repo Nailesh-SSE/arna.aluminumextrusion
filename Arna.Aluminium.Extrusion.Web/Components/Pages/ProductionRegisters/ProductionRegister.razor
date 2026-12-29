@@ -1,0 +1,99 @@
+@page "/production/registers/{Module:int}"
+@using Arna.Aluminium.Extrusion.Web.Services.Http
+@inject HttpService Http
+
+<PageTitle>@Title</PageTitle>
+<h1>@Title</h1>
+<nav aria-label="Production registers" class="d-flex flex-wrap gap-3 mb-3">
+    <a href="/production/registers/8">Work in progress</a>
+    <a href="/production/registers/9">Ageing plans</a>
+    <a href="/production/registers/10">Quality plans</a>
+    <a href="/production/registers/11">Surface treatment orders</a>
+    <a href="/production/registers/12">Packing orders</a>
+    <a href="/production/registers/13">Melting batches</a>
+@if (Module == 8)
+    {
+        <a href="/production/my-work/transfer-receipts">My transfer receipts</a>
+    }
+</nav>
+@if (error != null)
+{
+    <p role="alert">@error</p>
+}
+else if (records == null)
+{
+    <p>Loading records…</p>
+}
+else if (records.Count == 0)
+{
+    <p>No records in the selected plant.</p>
+}
+else
+{
+    <table class="table">
+        <thead><tr><th>Document</th><th>Status ID</th><th>Created</th><th>Active</th></tr></thead>
+        <tbody>
+        @foreach (var row in records)
+        {
+            <tr><td>@row.DocumentNumber</td><td>@row.StatusId</td><td>@row.CreatedOn.ToString("g")</td><td>@(row.IsActive ? "Yes" : "No")</td></tr>
+        }
+        </tbody>
+    </table>
+    @if (hasMore)
+    {
+        <button class="btn btn-secondary" disabled="@loading" @onclick="LoadMoreAsync">Load more</button>
+    }
+}
+
+@code {
+    [Parameter] public int Module { get; set; }
+    private List<ProductionRegisterDto>? records;
+    private bool hasMore;
+    private bool loading;
+    private string? error;
+    private string Title => Module switch
+    {
+        8 => "Work in progress",
+        9 => "Ageing plans",
+        10 => "Quality plans",
+        11 => "Surface treatment orders",
+        12 => "Packing orders",
+        13 => "Melting batches",
+        _ => "Production register"
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        records = null;
+        error = null;
+        await LoadMoreAsync();
+    }
+
+    private async Task LoadMoreAsync()
+    {
+        var module = Module;
+        var beforeId = records?.LastOrDefault()?.Id ?? int.MaxValue;
+        loading = true;
+        try
+        {
+            var result = await Http.GetAsync<Result<List<ProductionRegisterDto>>>($"api/production-registers/{module}?beforeId={beforeId}");
+            if (Module != module) return;
+            if (result?.IsSuccess != true || result.Data == null)
+            {
+                error = result?.Message ?? "Unable to load this register.";
+                return;
+            }
+            records ??= new();
+            records.AddRange(result.Data);
+            hasMore = result.Data.Count == 50;
+        }
+        catch (HttpApiException exception)
+        {
+            if (Module == module) error = exception.Message;
+        }
+        finally
+        {
+            if (Module == module) loading = false;
+        }
+    }
+}

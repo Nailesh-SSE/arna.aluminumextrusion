@@ -1,0 +1,231 @@
+@page "/productionbatch/add"
+@page "/productionbatch/edit/{Id:int}"
+@page "/productionbatch/view/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IProductionBatchService BatchService
+@inject IProductionOrderService ProductionOrderService
+@inject IItemMasterService ItemService
+@inject IProfileMasterService ProfileService
+@inject IAlloyService AlloyService
+@inject ITemperService TemperService
+@inject IUomService UomService
+@inject IStatusMasterService StatusService
+@inject IPlantService PlantService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>@(IsViewMode ? "View Batch" : (IsEdit ? "Edit Batch" : "New Production Batch")) - Arna Aluminium ERP</PageTitle>
+
+@if (IsCheckingAuth) { <div class="d-flex justify-content-center py-5"><div class="spinner-border text-primary"></div></div> }
+else if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (!IsEdit && !IsViewMode && !CanCreatePage)) { <AccessDenied ReturnUrl="/productionbatch" ButtonText="Back" /> }
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-box"><i class="bi bi-boxes"></i></div>
+                <div>
+                    <h4 class="erp-header-title">@(IsViewMode ? "View Production Batch" : (IsEdit ? "Edit Production Batch" : "Create Production Batch"))</h4>
+                    <p class="erp-header-subtitle">Create traceable WIP or finished extrusion batch linked to a Production Order line.</p>
+                </div>
+            </div>
+            <FormButton Variant="clear" OnClick="@(() => Navigation.NavigateTo("/productionbatch"))" IconClass="bi bi-arrow-left">Back</FormButton>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage)) { <div class="alert alert-danger mb-3">@errorMessage</div> }
+
+        <EditForm Model="model" OnValidSubmit="SaveAsync" class="erp-form-flex-container">
+            <div class="erp-form-scrollable-body">
+                <div class="erp-section-card">
+                    <div class="row g-3">
+                        <div class="col-md-4"><FormInput Label="Batch No" Required="true" AutoUpperCase="true" MaxLength="50" @bind-Value="model.BatchNo" Disabled="@IsViewMode" /></div>
+                        @if (ShouldDisplayPlantField)
+                        {
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Plant <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int" @bind-Value="model.PlantId" Options="@(plantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))" Placeholder="-- Select Plant --" Disabled="@IsViewMode" />
+                            </div>
+                        }
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Production Order <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" Value="selectedPoId" ValueChanged="OnPoChanged" Options="@(poList.Select(p => new SelectOption<int>(p.Id, p.ProductionOrderNo)))" Placeholder="-- Select PO --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Production Order Line <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" Value="model.ProductionOrderItemId" ValueChanged="OnPoItemChanged" Options="@(poItemList.Select(i => new SelectOption<int>(i.Id, $"Line #{i.LineNo} - {i.ItemCode}")))" Placeholder="-- Select Line --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Item <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" @bind-Value="model.ItemId" Options="@(itemList.Select(i => new SelectOption<int>(i.Id, $"{i.ItemCode} - {i.ItemName}")))" Placeholder="-- Select Item --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Profile</label>
+                            <SearchableSelect TValue="int?" @bind-Value="model.ProfileId" Options="@(profileList.Select(p => new SelectOption<int?>(p.Id, $"{p.ProfileCode} - {p.ProfileName}")))" Placeholder="-- Profile --" AllowClear="true" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Alloy</label>
+                            <SearchableSelect TValue="int?" @bind-Value="model.AlloyId" Options="@(alloyList.Select(a => new SelectOption<int?>(a.Id, a.AlloyCode)))" Placeholder="-- Alloy --" AllowClear="true" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Target Temper</label>
+                            <SearchableSelect TValue="int?" @bind-Value="model.TargetTemperId" Options="@(temperList.Select(t => new SelectOption<int?>(t.Id, t.TemperCode)))" Placeholder="-- Temper --" AllowClear="true" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-3"><label class="form-label fw-semibold">Quantity <span class="text-danger">*</span></label><InputNumber class="form-control" @bind-Value="model.Quantity" disabled="@IsViewMode" /></div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">UOM <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" @bind-Value="model.UomId" Options="@(uomList.Select(u => new SelectOption<int>(u.Id, u.UomCode)))" Placeholder="-- UOM --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4"><label class="form-label fw-semibold">Weight <span class="text-danger">*</span></label><InputNumber class="form-control" @bind-Value="model.Weight" disabled="@IsViewMode" /></div>
+                        <div class="col-md-4"><label class="form-label fw-semibold">Required Length (mm)</label><InputNumber class="form-control" @bind-Value="model.RequiredLengthMm" disabled="@IsViewMode" /></div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Status <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" @bind-Value="model.StatusId" Options="@(statusList.Select(s => new SelectOption<int>(s.Id, s.StatusName)))" Placeholder="-- Status --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4 d-flex align-items-end">
+                            <FormSwitch @bind-Value="model.IsActive" Label="Active" Disabled="@IsViewMode" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            @if (!IsViewMode)
+            {
+                <div class="erp-form-footer">
+                    <FormButton Variant="clear" OnClick="@(() => Navigation.NavigateTo("/productionbatch"))" IconClass="bi bi-x-circle" Disabled="@isSubmitting">Cancel</FormButton>
+                    <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check2">@(IsEdit ? "Update Batch" : "Create Batch")</FormButton>
+                </div>
+            }
+        </EditForm>
+    </div>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    private bool IsEdit => Id.HasValue && Id.Value > 0 && !IsViewMode;
+    private bool IsViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
+
+    private CreateProductionBatchDto model = new() { IsActive = true };
+    private int selectedPoId;
+    private List<PlantDto> plantList = new();
+    private List<ProductionOrderDto> poList = new();
+    private List<ProductionOrderItemDto> poItemList = new();
+    private List<ItemMasterDto> itemList = new();
+    private List<ProfileMasterDto> profileList = new();
+    private List<AlloyDto> alloyList = new();
+    private List<TemperDto> temperList = new();
+    private List<UomDto> uomList = new();
+    private List<StatusMasterDto> statusList = new();
+    private bool isSubmitting;
+    private string? errorMessage;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        int cid = CurrentBranchId > 0 ? CurrentBranchId : 1;
+        int pid = CurrentPlantId ?? 0;
+        model.BranchId = cid; model.PlantId = pid;
+
+        var tPlant = PlantService.GetPlantsByBranchAsync(cid);
+        var tPo = ProductionOrderService.GetAllAsync(cid, pid);
+        var tItem = ItemService.GetAllAsync(cid);
+        var tPrf = ProfileService.GetAllAsync(cid);
+        var tAlloy = AlloyService.GetAllAsync(cid);
+        var tTemper = TemperService.GetAllAsync(cid);
+        var tUom = UomService.GetAllAsync(cid);
+        var tStatus = StatusService.GetByGroupAsync("PRODUCTION_BATCH", cid);
+        await Task.WhenAll(tPlant, tPo, tItem, tPrf, tAlloy, tTemper, tUom, tStatus);
+
+        plantList = await tPlant ?? new();
+        poList = await tPo ?? new();
+        itemList = await tItem ?? new();
+        profileList = await tPrf ?? new();
+        alloyList = await tAlloy ?? new();
+        temperList = await tTemper ?? new();
+        uomList = await tUom ?? new();
+        statusList = await tStatus ?? new();
+
+        if (model.PlantId <= 0 && plantList.Any()) model.PlantId = plantList.First().Id;
+        if (uomList.Any()) model.UomId = uomList.First().Id;
+        if (statusList.Any()) model.StatusId = statusList.First().Id;
+
+        if (Id.HasValue && Id.Value > 0)
+        {
+            var dto = await BatchService.GetByIdAsync(Id.Value);
+            if (dto != null)
+            {
+                model = new CreateProductionBatchDto
+                {
+                    BranchId = dto.BranchId, PlantId = dto.PlantId, ProductionOrderItemId = dto.ProductionOrderItemId,
+                    BatchNo = dto.BatchNo, ProfileId = dto.ProfileId, AlloyId = dto.AlloyId, TargetTemperId = dto.TargetTemperId,
+                    Quantity = dto.Quantity, UomId = dto.UomId, Weight = dto.Weight, StatusId = dto.StatusId, ItemId = dto.ItemId,
+                    RequiredLengthMm = dto.RequiredLengthMm, IsActive = dto.IsActive
+                };
+                selectedPoId = dto.ProductionOrderId;
+                await LoadPoItems(selectedPoId);
+            }
+        }
+        else
+        {
+            model.BatchNo = $"BATCH-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(100, 999)}";
+        }
+    }
+
+    private async Task OnPoChanged(int poId)
+    {
+        selectedPoId = poId;
+        model.ProductionOrderItemId = 0;
+        await LoadPoItems(poId);
+    }
+
+    private async Task LoadPoItems(int poId)
+    {
+        if (poId <= 0) { poItemList = new(); return; }
+        var po = await ProductionOrderService.GetByIdAsync(poId);
+        poItemList = po?.Items ?? new();
+    }
+
+    private void OnPoItemChanged(int itemId)
+    {
+        model.ProductionOrderItemId = itemId;
+        var it = poItemList.FirstOrDefault(i => i.Id == itemId);
+        if (it != null)
+        {
+            model.ItemId = it.ItemId;
+            model.ProfileId = it.ProfileId;
+            model.AlloyId = it.AlloyId;
+            model.TargetTemperId = it.TemperId;
+            model.RequiredLengthMm = it.RequiredLengthMm;
+            if (it.UomId > 0) model.UomId = it.UomId;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        errorMessage = null; isSubmitting = true;
+        try
+        {
+            if (IsEdit)
+            {
+                var res = await BatchService.UpdateAsync(new UpdateProductionBatchDto
+                {
+                    Id = Id!.Value, BranchId = model.BranchId, PlantId = model.PlantId, ProductionOrderItemId = model.ProductionOrderItemId,
+                    BatchNo = model.BatchNo, ProfileId = model.ProfileId, AlloyId = model.AlloyId, TargetTemperId = model.TargetTemperId,
+                    Quantity = model.Quantity, UomId = model.UomId, Weight = model.Weight, StatusId = model.StatusId, ItemId = model.ItemId,
+                    RequiredLengthMm = model.RequiredLengthMm, IsActive = model.IsActive, UpdatedBy = UserSessionState.UserId
+                });
+                if (res.IsSuccess) Navigation.NavigateTo("/productionbatch"); else errorMessage = res.Message;
+            }
+            else
+            {
+                model.CreatedBy = UserSessionState.UserId;
+                var res = await BatchService.CreateAsync(model);
+                if (res.IsSuccess) Navigation.NavigateTo("/productionbatch"); else errorMessage = res.Message;
+            }
+        }
+        finally { isSubmitting = false; }
+    }
+}

@@ -1,0 +1,437 @@
+@page "/forms/add"
+@page "/forms/edit/{Id:int}"
+@page "/form/add"
+@page "/form/edit/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IFormService FormService
+@inject IPermissionService PermissionService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.ViewModels.AccessControlViewModel
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>@(Id > 0 ? "Edit Form" : "Add Form") - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess || (IsEdit && !CanEditPage) || (!IsEdit && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/forms" ButtonText="Back to Forms" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <!-- 1. Fixed Top Header Card -->
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-window-stack"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">@(Id > 0 ? "Edit Form Screen" : "Add New Form Screen")</h3>
+                    <p class="erp-header-subtitle">@(Id > 0 ? "Modify screen routing, icon styling, and menu hierarchy position." : "Register a new screen route, navigation menu title, and icon visual.")</p>
+                </div>
+            </div>
+            <button type="button" class="btn-erp-back" @onclick="Back">
+                <i class="bi bi-arrow-left"></i> Back to List
+            </button>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading form details...</span>
+                </div>
+            </div>
+        }
+        else if (notFound)
+        {
+            <div class="p-4 text-center flex-grow-1">
+                <div class="alert alert-warning d-inline-block shadow-sm">
+                    <h5 class="fw-bold">Form Not Found</h5>
+                    <p class="mb-3">The requested form screen record could not be loaded.</p>
+                    <button type="button" class="btn-modern-primary" @onclick="Back">Back to Forms</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                    <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+                </div>
+            }
+
+            <!-- 2. Form with Scrollable Body & Fixed Footer -->
+            <EditForm Model="@model" OnValidSubmit="HandleSubmit" autocomplete="off" class="erp-form-flex-container">
+                <DataAnnotationsValidator />
+
+                <div class="erp-form-scrollable-body">
+                    <!-- 1. Route & Identification Card -->
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center gap-2 mb-3 fw-bold text-dark" style="font-size: 0.9375rem;">
+                            <i class="bi bi-window-stack text-dark"></i>
+                            <span>Form Identification & Routing</span>
+                        </div>
+
+                        <div class="row g-3">
+                            <!-- Form Name -->
+                            <div class="col-12 col-md-6">
+                                <FormInput Label="Form Display Name"
+                                             Required="true"
+                                             IconClass="bi bi-fonts"
+                                             Placeholder="e.g. Sales Orders, Plant Master"
+                                             @bind-Value="model.FormName"
+                                             For="@(() => model.FormName)" FilterMode="InputFilterMode.AlphaNumericWithSpaces" MaxLength="100" />
+                            </div>
+
+                            <!-- Form Code -->
+                            <div class="col-12 col-md-6">
+                                <FormInput Label="Form Unique Code"
+                                             Required="true"
+                                             IconClass="bi bi-upc"
+                                             Placeholder="e.g. SALES_ORDER, USERS"
+                                             Class="font-monospace"
+                                             @bind-Value="model.FormCode"
+                                             For="@(() => model.FormCode)" FilterMode="InputFilterMode.Code" AutoUpperCase="true" MaxLength="50" />
+                            </div>
+
+                            <!-- Route URL -->
+                            <div class="col-12 col-md-6">
+                                <FormInput Label="Route URL"
+                                             Required="true"
+                                             IconClass="bi bi-link-45deg"
+                                             Placeholder="e.g. /salesorders, /users (or # for parent)"
+                                             Class="font-monospace"
+                                             @bind-Value="model.RouteUrl"
+                                             For="@(() => model.RouteUrl)" FilterMode="InputFilterMode.None" MaxLength="200" />
+                            </div>
+
+                            <!-- Bootstrap Icon Selection -->
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Icon (Bootstrap Icons) <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="string"
+                                                  @bind-Value="model.Icon"
+                                                  For="@(() => model.Icon)"
+                                                  Options="@IconOptions"
+                                                  Placeholder="-- Select Bootstrap Icon --"
+                                                  AllowClear="true" />
+                                <div class="text-danger small mt-1">
+                                    <ValidationMessage For="@(() => model.Icon)" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 2. Hierarchy & Order Card -->
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center gap-2 mb-3 fw-bold text-dark" style="font-size: 0.9375rem;">
+                            <i class="bi bi-diagram-3 text-dark"></i>
+                            <span>Navigation Hierarchy & Position</span>
+                        </div>
+
+                        <div class="row g-3">
+                            <!-- Parent Menu -->
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Parent Menu Category</label>
+                                <SearchableSelect TValue="int?"
+                                                  @bind-Value="model.ParentFormId"
+                                                  Options="@(parentFormList.Where(f => !IsEdit || f.Id != model.Id).Select(f => new SelectOption<int?>(f.Id, f.FormName, $"({f.FormCode})")))"
+                                                  Placeholder="-- Root Level Menu --"
+                                                  AllowClear="true" />
+                            </div>
+
+                            <!-- Display Order -->
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Display Order Index <span class="text-danger">*</span></label>
+                                <div class="input-group">
+                                    <span class="input-group-text">
+                                        <i class="bi bi-sort-numeric-down"></i>
+                                    </span>
+                                    <InputNumber class="form-control" @bind-Value="model.DisplayOrder" />
+                                </div>
+                                <div class="text-danger small mt-1">
+                                    <ValidationMessage For="@(() => model.DisplayOrder)" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 3. Visibility & Active Status Card -->
+                    <div class="erp-section-card">
+                        <div class="row g-3">
+                            <div class="col-12 col-md-6">
+                                <div class="d-flex align-items-center justify-content-between p-2 rounded-2 border">
+                                    <div>
+                                        <label class="form-label fw-bold mb-0" for="showInMenu">Show in Navigation Menu</label>
+                                        <p class="text-muted small mb-0">Display in sidebar navigation</p>
+                                    </div>
+                                    <FormSwitch @bind-Checked="model.ShowInMenu" Id="showInMenu" />
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <div class="d-flex align-items-center justify-content-between p-2 rounded-2 border">
+                                    <div>
+                                        <label class="form-label fw-bold mb-0" for="isAddEditForm">Supports Add / Edit Rights</label>
+                                        <p class="text-muted small mb-0">Enable create & edit role permission</p>
+                                    </div>
+                                    <FormSwitch @bind-Checked="model.IsAddEdit" Id="isAddEditForm" />
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <div class="d-flex align-items-center justify-content-between p-2 rounded-2 border">
+                                    <div>
+                                        <label class="form-label fw-bold mb-0" for="isViewForm">Supports View Rights</label>
+                                        <p class="text-muted small mb-0">Enable read-only view role permission</p>
+                                    </div>
+                                    <FormSwitch @bind-Checked="model.IsView" Id="isViewForm" />
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <div class="d-flex align-items-center justify-content-between p-2 rounded-2 border">
+                                    <div>
+                                        <label class="form-label fw-bold mb-0" for="isActiveForm">Active Form Screen</label>
+                                        <p class="text-muted small mb-0">Allow operational access to screen</p>
+                                    </div>
+                                    <FormSwitch @bind-Checked="model.IsActive" Id="isActiveForm" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. Fixed Footer Action Buttons -->
+                <div class="erp-form-footer">
+                    <FormButton Variant="clear" OnClick="ClearForm" IconClass="bi bi-arrow-clockwise">
+                        Clear
+                    </FormButton>
+                    <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check-circle">
+                        @(IsEdit ? "Update Form" : "Save Form")
+                    </FormButton>
+                </div>
+            </EditForm>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    private bool IsEdit => Id.HasValue && Id.Value > 0;
+
+    private FormViewModel model = new();
+    private List<FormDto> parentFormList = new();
+    private bool isLoading = true;
+    private bool notFound = false;
+    private bool isSubmitting = false;
+    private string? errorMessage;
+
+    private static readonly List<SelectOption<string>> IconOptions = new()
+    {
+        new("bi bi-speedometer2", "Dashboard (speedometer2)", null, "bi bi-speedometer2", "Navigation & Layout"),
+        new("bi bi-grid-fill", "Dashboard Grid (grid-fill)", null, "bi bi-grid-fill", "Navigation & Layout"),
+        new("bi bi-house-door", "Home (house-door)", null, "bi bi-house-door", "Navigation & Layout"),
+        new("bi bi-window-stack", "Form / Screen (window-stack)", null, "bi bi-window-stack", "Navigation & Layout"),
+        new("bi bi-list-ul", "Menu List (list-ul)", null, "bi bi-list-ul", "Navigation & Layout"),
+        new("bi bi-folder", "Folder (folder)", null, "bi bi-folder", "Navigation & Layout"),
+        new("bi bi-app", "App (app)", null, "bi bi-app", "Navigation & Layout"),
+
+        new("bi bi-buildings", "Branch (buildings)", null, "bi bi-buildings", "Organization & Locations"),
+        new("bi bi-building-gear", "Plant / Factory (building-gear)", null, "bi bi-building-gear", "Organization & Locations"),
+        new("bi bi-geo-alt", "City / Location (geo-alt)", null, "bi bi-geo-alt", "Organization & Locations"),
+        new("bi bi-map", "State / Region (map)", null, "bi bi-map", "Organization & Locations"),
+        new("bi bi-globe", "Globe / Country (globe)", null, "bi bi-globe", "Organization & Locations"),
+
+        new("bi bi-people", "Users (people)", null, "bi bi-people", "Access Control & Security"),
+        new("bi bi-person-badge", "User Role (person-badge)", null, "bi bi-person-badge", "Access Control & Security"),
+        new("bi bi-shield-lock", "Permissions (shield-lock)", null, "bi bi-shield-lock", "Access Control & Security"),
+        new("bi bi-shield-check", "Security / Audit (shield-check)", null, "bi bi-shield-check", "Access Control & Security"),
+        new("bi bi-key", "Authentication / Keys (key)", null, "bi bi-key", "Access Control & Security"),
+        new("bi bi-person-check", "User Approvals (person-check)", null, "bi bi-person-check", "Access Control & Security"),
+
+        new("bi bi-box-seam", "Inventory / Stock (box-seam)", null, "bi bi-box-seam", "Operations, Inventory & Manufacturing"),
+        new("bi bi-boxes", "Products / Materials (boxes)", null, "bi bi-boxes", "Operations, Inventory & Manufacturing"),
+        new("bi bi-truck", "Logistics / Dispatch (truck)", null, "bi bi-truck", "Operations, Inventory & Manufacturing"),
+        new("bi bi-tools", "Maintenance / Tools (tools)", null, "bi bi-tools", "Operations, Inventory & Manufacturing"),
+        new("bi bi-gear-wide-connected", "Engineering / Operations (gear-wide-connected)", null, "bi bi-gear-wide-connected", "Operations, Inventory & Manufacturing"),
+        new("bi bi-qr-code", "QR Code (qr-code)", null, "bi bi-qr-code", "Operations, Inventory & Manufacturing"),
+        new("bi bi-barcode", "Barcode (barcode)", null, "bi bi-barcode", "Operations, Inventory & Manufacturing"),
+
+        new("bi bi-cart", "Sales / Purchase (cart)", null, "bi bi-cart", "Sales, Invoicing & Finance"),
+        new("bi bi-receipt", "Invoices / Billing (receipt)", null, "bi bi-receipt", "Sales, Invoicing & Finance"),
+        new("bi bi-cash-stack", "Payments / Finance (cash-stack)", null, "bi bi-cash-stack", "Sales, Invoicing & Finance"),
+        new("bi bi-currency-dollar", "Currency / Pricing (currency-dollar)", null, "bi bi-currency-dollar", "Sales, Invoicing & Finance"),
+        new("bi bi-graph-up-arrow", "Sales Analytics (graph-up-arrow)", null, "bi bi-graph-up-arrow", "Sales, Invoicing & Finance"),
+
+        new("bi bi-file-earmark-text", "Documents / Reports (file-earmark-text)", null, "bi bi-file-earmark-text", "Reports & Data Masters"),
+        new("bi bi-file-earmark-spreadsheet", "Spreadsheet / Excel (file-earmark-spreadsheet)", null, "bi bi-file-earmark-spreadsheet", "Reports & Data Masters"),
+        new("bi bi-file-earmark-pdf", "PDF Document (file-earmark-pdf)", null, "bi bi-file-earmark-pdf", "Reports & Data Masters"),
+        new("bi bi-table", "Data Table / Master (table)", null, "bi bi-table", "Reports & Data Masters"),
+        new("bi bi-bar-chart", "Bar Chart (bar-chart)", null, "bi bi-bar-chart", "Reports & Data Masters"),
+        new("bi bi-journal-text", "Audit Log / Journal (journal-text)", null, "bi bi-journal-text", "Reports & Data Masters"),
+        new("bi bi-database", "Database / Storage (database)", null, "bi bi-database", "Reports & Data Masters"),
+
+        new("bi bi-gear", "Settings (gear)", null, "bi bi-gear", "Settings & Utilities"),
+        new("bi bi-sliders", "Preferences / Sliders (sliders)", null, "bi bi-sliders", "Settings & Utilities"),
+        new("bi bi-bell", "Notifications / Alerts (bell)", null, "bi bi-bell", "Settings & Utilities"),
+        new("bi bi-envelope", "Email / Messaging (envelope)", null, "bi bi-envelope", "Settings & Utilities"),
+        new("bi bi-calendar3", "Calendar / Schedules (calendar3)", null, "bi bi-calendar3", "Settings & Utilities"),
+        new("bi bi-clock-history", "History / Logs (clock-history)", null, "bi bi-clock-history", "Settings & Utilities"),
+        new("bi bi-tags", "Categories / Tags (tags)", null, "bi bi-tags", "Settings & Utilities")
+    };
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadParents();
+
+        if (IsEdit)
+        {
+            await LoadForm();
+        }
+        else
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadParents()
+    {
+        try
+        {
+            var res = await FormService.GetFormsAsync();
+            if (res != null)
+            {
+                parentFormList = res;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Error loading forms: " + ex.Message;
+        }
+    }
+
+    private async Task LoadForm()
+    {
+        try
+        {
+            isLoading = true;
+            var d = await FormService.GetFormByIdAsync(Id!.Value);
+            if (d != null)
+            {
+                model = new FormViewModel
+                {
+                    Id = d.Id,
+                    FormName = d.FormName,
+                    FormCode = d.FormCode,
+                    FormUrl = d.FormUrl,
+                    MenuIconClass = d.MenuIconClass ?? "bi bi-app",
+                    ParentId = d.ParentId,
+                    DisplayIndex = d.DisplayIndex,
+                    ShowInMenu = d.ShowInMenu,
+                    IsAddEdit = d.IsAddEdit,
+                    IsView = d.IsView,
+                    IsActive = d.IsActive
+                };
+            }
+            else
+            {
+                notFound = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Error: " + ex.Message;
+            notFound = true;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task HandleSubmit()
+    {
+        isSubmitting = true;
+        errorMessage = null;
+
+        try
+        {
+            if (IsEdit)
+            {
+                var updateDto = new UpdateFormsDto
+                {
+                    Id = model.Id,
+                    FormName = model.FormName,
+                    FormCode = model.FormCode,
+                    FormUrl = model.RouteUrl,
+                    MenuIconClass = model.Icon,
+                    ParentId = (model.ParentFormId.HasValue && model.ParentFormId.Value > 0) ? model.ParentFormId.Value : null,
+                    DisplayIndex = model.DisplayOrder,
+                    ShowInMenu = model.ShowInMenu,
+                    IsAddEdit = model.IsAddEdit,
+                    IsView = model.IsView,
+                    IsActive = model.IsActive,
+                    UpdatedBy = CurrentUserId
+                };
+
+                var success = await FormService.UpdateAsync(updateDto);
+                if (success)
+                {
+                    await UserSessionState.RefreshMenuFormsAsync(FormService, PermissionService, SessionPersistence);
+                    Navigation.NavigateTo("/forms");
+                }
+                else
+                {
+                    errorMessage = "Failed to update form.";
+                }
+            }
+            else
+            {
+                var createDto = new CreateFormsDto
+                {
+                    FormName = model.FormName,
+                    FormCode = model.FormCode,
+                    FormUrl = model.RouteUrl,
+                    MenuIconClass = model.Icon,
+                    ParentId = (model.ParentFormId.HasValue && model.ParentFormId.Value > 0) ? model.ParentFormId.Value : null,
+                    DisplayIndex = model.DisplayOrder,
+                    ShowInMenu = model.ShowInMenu,
+                    IsAddEdit = model.IsAddEdit,
+                    IsView = model.IsView,
+                    IsActive = model.IsActive,
+                    CreatedBy = CurrentUserId
+                };
+
+                var newId = await FormService.CreateAsync(createDto);
+                if (newId > 0)
+                {
+                    await UserSessionState.RefreshMenuFormsAsync(FormService, PermissionService, SessionPersistence);
+                    Navigation.NavigateTo("/forms");
+                }
+                else
+                {
+                    errorMessage = "Failed to create form.";
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Error saving form: " + ex.Message;
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private void ClearForm()
+    {
+        model = new FormViewModel();
+        errorMessage = null;
+    }
+
+    private void Back() => Navigation.NavigateTo("/forms");
+}

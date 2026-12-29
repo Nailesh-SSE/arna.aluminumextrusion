@@ -1,0 +1,292 @@
+@page "/users"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IJSRuntime JS
+@inject IUserService UserService
+@inject IRoleService RoleService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Share.Enums
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.ViewModels.AccessControlViewModel
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Users - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <!-- Page Header Card -->
+    <PageHeader Title="Users"
+                Description="Manage system operators, assign access privileges, and monitor account statuses."
+                IconClass="bi bi-people">
+        @if (CanViewPage)
+        {
+            <button type="button" class="btn-modern-secondary" @onclick="LoadUsers" disabled="@isLoading" title="Refresh User List">
+                <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+            </button>
+        }
+        @if (CanCreatePage)
+        {
+            <button type="button" class="btn-modern-primary" @onclick="NavigateToAdd">
+                <i class="bi bi-plus-lg"></i> Add User
+            </button>
+        }
+    </PageHeader>
+
+    @if (CanViewPage)
+    {
+        @if (!string.IsNullOrEmpty(alertMessage))
+        {
+            <div class="alert @(isAlertError ? "alert-danger" : "alert-success") alert-dismissible fade show shadow-xs mb-3" role="alert">
+                <div class="d-flex align-items-center gap-2">
+                    <i class="bi @(isAlertError ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill") fs-6"></i>
+                    <span class="small fw-semibold">@alertMessage</span>
+                </div>
+                <button type="button" class="btn-close" @onclick="() => alertMessage = string.Empty" aria-label="Close"></button>
+            </div>
+        }
+
+        <DataGrid TItem="UserViewModel"
+                  Items="@userList"
+                  IsLoading="@isLoading"
+                  SearchPlaceholder="Search by username, name, email, role, branch..."
+                  SearchPredicate="@((u, term) => 
+                      (!string.IsNullOrEmpty(u.UserName) && u.UserName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                      (!string.IsNullOrEmpty(u.FirstName) && u.FirstName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                      (!string.IsNullOrEmpty(u.LastName) && u.LastName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                      (!string.IsNullOrEmpty(u.EmailId) && u.EmailId.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                      (!string.IsNullOrEmpty(u.RoleName) && u.RoleName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                      (!string.IsNullOrEmpty(u.BranchName) && u.BranchName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                      (!string.IsNullOrEmpty(u.PlantNamesDisplay) && u.PlantNamesDisplay.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+                  DefaultPageSize="10"
+                  ColSpan="10">
+            <HeaderContent>
+                <th class="text-center" style="width: 60px;">NO</th>
+                <DataGridColumnHeader Title="USERNAME" PropertyName="UserName" Style="width: 150px;" />
+                <DataGridColumnHeader Title="FULL NAME" PropertyName="FirstName" />
+                <DataGridColumnHeader Title="EMAIL" PropertyName="EmailId" />
+                <th style="width: 140px;">CONTACT NO</th>
+                <DataGridColumnHeader Title="ASSIGNED ROLE" PropertyName="RoleName" Style="width: 160px;" />
+                @if (UserSessionState.IsGlobal)
+                {
+                    <DataGridColumnHeader Title="BRANCH / SCOPE" PropertyName="BranchName" Style="width: 170px;" />
+                }
+                <th style="width: 170px;">PLANT SCOPE</th>
+                <th class="text-center" style="width: 110px;">STATUS</th>
+                @if (CanEditPage || CanDeletePage)
+                {
+                    <th class="text-center" style="width: 110px;">ACTIONS</th>
+                }
+            </HeaderContent>
+            <RowTemplate Context="row">
+                <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+                <td>
+                    <span class="cell-desc-text font-monospace text-primary fw-semibold">@@@row.Item.UserName</span>
+                </td>
+                <td>
+                    <div class="d-flex align-items-center gap-2">
+                        <div class="header-icon-badge" style="width: 26px; height: 26px; font-size: 11px; border-radius: 50%;">
+                            @(string.IsNullOrEmpty(row.Item.FirstName) ? "U" : row.Item.FirstName.Substring(0, 1).ToUpper())@(string.IsNullOrEmpty(row.Item.LastName) ? "" : row.Item.LastName.Substring(0, 1).ToUpper())
+                        </div>
+                        <span class="cell-name-bold">@row.Item.FirstName @row.Item.LastName</span>
+                    </div>
+                </td>
+                <td><span class="cell-desc-text">@row.Item.EmailId</span></td>
+                <td><span class="cell-desc-text">@(string.IsNullOrWhiteSpace(row.Item.ContactNo) ? "–" : row.Item.ContactNo)</span></td>
+                <td><span class="code-badge">@row.Item.RoleName</span></td>
+                @if (UserSessionState.IsGlobal)
+                {
+                    <td>
+                        @if (row.Item.IsGlobal)
+                        {
+                            <span class="badge bg-danger-subtle text-danger border-0">
+                                <i class="bi bi-globe me-1"></i>Global
+                            </span>
+                        }
+                        else
+                        {
+                            <span class="cell-desc-text text-truncate d-inline-block" style="max-width: 160px;">
+                                <i class="bi bi-buildings text-muted me-1"></i>@(string.IsNullOrEmpty(row.Item.BranchName) ? "Default" : row.Item.BranchName)
+                            </span>
+                        }
+                    </td>
+                }
+                <td>
+                    @if (row.Item.IsGlobal)
+                    {
+                        <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 px-2 py-1">
+                            <i class="bi bi-globe2 me-1"></i>All Branches
+                        </span>
+                    }
+                    else if (row.Item.AccessScope == AccessScope.Branch)
+                    {
+                        <span class="badge bg-info bg-opacity-10 text-info border border-info border-opacity-25 px-2 py-1">
+                            <i class="bi bi-buildings me-1"></i>Branch Wide
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 px-2 py-1 text-wrap text-start" style="max-width:160px;">
+                            <i class="bi bi-geo-alt me-1"></i>@(string.IsNullOrEmpty(row.Item.PlantNamesDisplay) ? "Plant" : row.Item.PlantNamesDisplay)
+                        </span>
+                    }
+                </td>
+                <td class="text-center">
+                    <FormBadge Variant="@(row.Item.IsActive ? "active" : "inactive")" />
+                </td>
+                @if (CanEditPage || CanDeletePage)
+                {
+                    <td class="text-center">
+                        <div class="action-buttons-group justify-content-center">
+                            @if (CanEditPage && (!row.Item.IsGlobal || UserSessionState.IsGlobal))
+                            {
+                                <button type="button" class="action-btn action-btn-edit" @onclick="() => NavigateToEdit(row.Item.Id)" title="Edit User">
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                            }
+                            @if (CanDeletePage && (!row.Item.IsGlobal || UserSessionState.IsGlobal))
+                            {
+                                <button type="button" class="action-btn action-btn-delete" @onclick="() => ConfirmDelete(row.Item)" title="Delete User">
+                                    <i class="bi bi-trash3"></i>
+                                </button>
+                            }
+                        </div>
+                    </td>
+                }
+            </RowTemplate>
+        </DataGrid>
+    }
+}
+
+<FormDialog IsOpen="@(userToDelete != null)"
+              Title="Confirm Deletion"
+              IconClass="bi bi-exclamation-triangle-fill"
+              HeaderClass="text-danger"
+              OnClose="CancelDelete">
+    <ChildContent>
+        <p class="text-secondary mb-0">
+            Are you sure you want to delete user <strong class="text-dark">@userToDelete?.FirstName @userToDelete?.LastName</strong> (@@@userToDelete?.UserName)?
+        </p>
+    </ChildContent>
+    <Footer>
+        <FormButton Variant="clear" OnClick="CancelDelete">Cancel</FormButton>
+        <FormButton Variant="danger" Size="sm" OnClick="ExecuteDelete">Delete</FormButton>
+    </Footer>
+</FormDialog>
+
+@code {
+    private bool isLoading = true;
+    private List<UserViewModel> userList = new();
+    private UserViewModel? userToDelete;
+    private string alertMessage = string.Empty;
+    private bool isAlertError = false;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadUsers();
+    }
+
+    private async Task LoadUsers()
+    {
+        isLoading = true;
+        try
+        {
+            int branchFilter = UserSessionState.IsGlobal ? 0 : UserSessionState.BranchId;
+            var userDtos = await UserService.GetUsersAsync(branchFilter);
+            if (!UserSessionState.IsGlobal)
+            {
+                userDtos = userDtos?.Where(u => !u.IsGlobal).ToList();
+            }
+            var roleDtos = await RoleService.GetRolesAsync();
+
+            userList = userDtos?.Select(u => new UserViewModel
+            {
+                Id           = u.Id,
+                FirstName    = u.FirstName,
+                LastName     = u.LastName,
+                UserName     = u.UserName,
+                EmailId      = u.EmailId,
+                ContactNo    = u.ContactNo,
+                RoleId       = u.RoleId,
+                RoleName     = !string.IsNullOrEmpty(u.RoleName) ? u.RoleName : (roleDtos?.FirstOrDefault(r => r.Id == u.RoleId)?.RoleName ?? $"Role {u.RoleId}"),
+                BranchId    = u.BranchId,
+                BranchName  = u.BranchName ?? string.Empty,
+                IsGlobal     = u.IsGlobal,
+                PlantId      = u.PlantId,
+                AccessScope  = u.AccessScope,
+                SelectedPlantIds = u.SelectedPlantIds,
+                PlantNamesDisplay = u.PlantNamesDisplay,
+                IsActive     = u.IsActive,
+                IsLoginAllowed = u.IsLoginAllowed
+            }).ToList() ?? new List<UserViewModel>();
+        }
+        catch (Exception ex)
+        {
+            alertMessage = ex.Message;
+            isAlertError = true;
+            userList = new List<UserViewModel>();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/users/add");
+
+    private void NavigateToEdit(int id)
+    {
+        var target = userList.FirstOrDefault(u => u.Id == id);
+        if (target != null && target.IsGlobal && !UserSessionState.IsGlobal)
+        {
+            alertMessage = "Access denied: Only Global Administrators can modify Global users.";
+            isAlertError = true;
+            return;
+        }
+        Navigation.NavigateTo($"/users/edit/{id}");
+    }
+
+    private void ConfirmDelete(UserViewModel user)
+    {
+        if (user.IsGlobal && !UserSessionState.IsGlobal)
+        {
+            alertMessage = "Access denied: Only Global Administrators can delete Global users.";
+            isAlertError = true;
+            return;
+        }
+        userToDelete = user;
+    }
+
+    private void CancelDelete() => userToDelete = null;
+
+    private async Task ExecuteDelete()
+    {
+        if (userToDelete == null) return;
+        if (userToDelete.IsGlobal && !UserSessionState.IsGlobal)
+        {
+            alertMessage = "Access denied: Only Global Administrators can delete Global users.";
+            isAlertError = true;
+            userToDelete = null;
+            return;
+        }
+
+        try
+        {
+            await UserService.DeleteAsync(userToDelete.Id);
+            alertMessage = $"User '{userToDelete.FirstName} {userToDelete.LastName}' was successfully deleted.";
+            isAlertError = false;
+            userToDelete = null;
+            await LoadUsers();
+        }
+        catch (Exception ex)
+        {
+            alertMessage = $"Failed to delete user: {ex.Message}";
+            isAlertError = true;
+            userToDelete = null;
+        }
+    }
+}

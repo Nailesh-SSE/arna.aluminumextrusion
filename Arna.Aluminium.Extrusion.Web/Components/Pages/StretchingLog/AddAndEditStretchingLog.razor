@@ -1,0 +1,226 @@
+@page "/stretchinglog/add"
+@page "/stretchinglog/edit/{Id:int}"
+@page "/stretchinglog/view/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IStretchingLogService StretchingService
+@inject IExtrusionRunService RunService
+@inject IProductionOperationService OperationService
+@inject IMachineService MachineService
+@inject IUserService UserService
+@inject IPlantService PlantService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+@using Arna.Aluminium.Extrusion.Web.Components.Common
+
+<PageTitle>@(IsViewMode ? "View Stretching Log" : (IsEdit ? "Edit Stretching Log" : "New Stretching Log")) - Arna Aluminium ERP</PageTitle>
+
+@if (IsCheckingAuth) { <div class="d-flex justify-content-center py-5"><div class="spinner-border text-primary"></div></div> }
+else if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (!IsEdit && !IsViewMode && !CanCreatePage)) { <AccessDenied ReturnUrl="/stretchinglog" ButtonText="Back" /> }
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-box"><i class="bi bi-arrows-expand"></i></div>
+                <div>
+                    <h4 class="erp-header-title">@(IsViewMode ? "View Stretching Log" : (IsEdit ? "Edit Stretching Log" : "Record Stretching Log"))</h4>
+                    <p class="erp-header-subtitle">Track stretcher machine execution, elongation percentage, and weights.</p>
+                </div>
+            </div>
+            <FormButton Variant="clear" OnClick="@(() => Navigation.NavigateTo("/stretchinglog"))" IconClass="bi bi-arrow-left">Back</FormButton>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage)) { <div class="alert alert-danger mb-3">@errorMessage</div> }
+
+        <EditForm Model="model" OnValidSubmit="SaveAsync" class="erp-form-flex-container">
+            <div class="erp-form-scrollable-body">
+                <div class="erp-section-card">
+                    <div class="row g-3">
+                        @if (ShouldDisplayPlantField)
+                        {
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Plant <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int" @bind-Value="model.PlantId" Options="@(plantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))" Placeholder="-- Select Plant --" Disabled="@IsViewMode" />
+                            </div>
+                        }
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Extrusion Run <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" Value="model.ExtrusionRunId" ValueChanged="OnRunChanged" Options="@(runList.Select(r => new SelectOption<int>(r.Id, $"{r.RunNo} ({r.DieCode})")))" Placeholder="-- Select Run --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Production Operation <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" @bind-Value="model.ProductionOperationId" Options="@(opList.Select(o => new SelectOption<int>(o.Id, $"{o.ProductionOrderNo} | Seq #{o.SequenceNo} - {o.ProcessName}")))" Placeholder="-- Select Operation --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Stretcher Machine <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" @bind-Value="model.MachineId" Options="@(machineList.Select(m => new SelectOption<int>(m.Id, $"{m.MachineCode} - {m.MachineName}")))" Placeholder="-- Select Machine --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Operator <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" @bind-Value="model.OperatorUserId" Options="@(userList.Select(u => new SelectOption<int>(u.Id, $"{u.FirstName} {u.LastName}")))" Placeholder="-- Select Operator --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Start Time</label>
+                            <InputDate Type="InputDateType.DateTimeLocal" class="form-control" @bind-Value="model.StartTime" disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">End Time</label>
+                            <InputDate Type="InputDateType.DateTimeLocal" class="form-control" @bind-Value="model.EndTime" disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4"><label class="form-label fw-semibold">Input Length (mm)</label><InputNumber class="form-control" @bind-Value="model.InputLengthMm" @bind-Value:after="RecalcStretch" disabled="@IsViewMode" /></div>
+                        <div class="col-md-4"><label class="form-label fw-semibold">Output Length (mm)</label><InputNumber class="form-control" @bind-Value="model.OutputLengthMm" @bind-Value:after="RecalcStretch" disabled="@IsViewMode" /></div>
+                        <div class="col-md-4"><label class="form-label fw-semibold">Stretch (%)</label><InputNumber class="form-control" @bind-Value="model.StretchPercent" disabled="@IsViewMode" /></div>
+                        <div class="col-md-4"><label class="form-label fw-semibold">Input Weight</label><InputNumber class="form-control" @bind-Value="model.InputWeight" disabled="@IsViewMode" /></div>
+                        <div class="col-md-4"><label class="form-label fw-semibold">Output Weight</label><InputNumber class="form-control" @bind-Value="model.OutputWeight" disabled="@IsViewMode" /></div>
+                        <div class="col-md-4 d-flex align-items-end"><FormSwitch @bind-Value="model.IsActive" Label="Active" Disabled="@IsViewMode" /></div>
+                        @if (stretchingContext != null)
+                        {
+                            <div class="col-12">
+                                <div class="alert alert-info py-2 px-3 small mb-0 d-flex flex-wrap gap-3">
+                                    <span><strong>Cooling:</strong> @stretchingContext.CoolingLogSummary</span>
+                                    @if (!string.IsNullOrWhiteSpace(stretchingContext.JobCardNo)) { <span><strong>Job Card:</strong> @stretchingContext.JobCardNo</span> }
+                                    @if (!string.IsNullOrWhiteSpace(stretchingContext.ProfileName)) { <span><strong>Profile:</strong> @stretchingContext.ProfileName</span> }
+                                    @if (!string.IsNullOrWhiteSpace(stretchingContext.AlloyCode)) { <span><strong>Alloy:</strong> @stretchingContext.AlloyCode</span> }
+                                    <span><strong>Cooled:</strong> @stretchingContext.TotalCooledWeight.ToString("0.###")</span>
+                                    <span><strong>Stretched:</strong> @stretchingContext.AlreadyStretchedWeight.ToString("0.###")</span>
+                                    <span><strong>Remaining:</strong> @stretchingContext.RemainingWeight.ToString("0.###")</span>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            @if (!IsViewMode)
+            {
+                <div class="erp-form-footer">
+                    <FormButton Variant="clear" OnClick="@(() => Navigation.NavigateTo("/stretchinglog"))" IconClass="bi bi-x-circle" Disabled="@isSubmitting">Cancel</FormButton>
+                    <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check2">@(IsEdit ? "Update Log" : "Save Stretching Log")</FormButton>
+                </div>
+            }
+        </EditForm>
+    </div>
+
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    [SupplyParameterFromQuery(Name = "runId")] public int? RunIdFromQuery { get; set; }
+    private bool IsEdit => Id.HasValue && Id.Value > 0 && !IsViewMode;
+    private bool IsViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
+
+    private CreateStretchingLogDto model = new() { IsActive = true };
+    private List<PlantDto> plantList = new();
+    private List<ExtrusionRunDto> runList = new();
+    private List<ProductionOperationDto> opList = new();
+    private List<MachineDto> machineList = new();
+    private List<UserDto> userList = new();
+    private StretchingContextDto? stretchingContext;
+    private bool isSubmitting;
+    private string? errorMessage;
+    private byte[]? rowVersion;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        int cid = CurrentBranchId > 0 ? CurrentBranchId : 1;
+        int pid = CurrentPlantId ?? 0;
+        model.BranchId = cid; model.PlantId = pid;
+
+        var tPlant = PlantService.GetPlantsByBranchAsync(cid);
+        var tRun = RunService.GetAllAsync(cid, pid);
+        var tOp = OperationService.GetAllAsync(cid, pid);
+        var tMach = MachineService.GetAllAsync(cid, pid);
+        var tUser = UserService.GetUsersAsync(cid);
+        await Task.WhenAll(tPlant, tRun, tOp, tMach, tUser);
+
+        plantList = await tPlant ?? new();
+        runList = await tRun ?? new();
+        opList = await tOp ?? new();
+        machineList = await tMach ?? new();
+        userList = await tUser ?? new();
+
+        if (model.PlantId <= 0 && plantList.Any()) model.PlantId = plantList.First().Id;
+        model.OperatorUserId = UserSessionState.UserId > 0 ? UserSessionState.UserId : (userList.FirstOrDefault()?.Id ?? 1);
+
+        if (Id.HasValue && Id.Value > 0)
+        {
+            var dto = await StretchingService.GetByIdAsync(Id.Value);
+            if (dto != null)
+            {
+                rowVersion = dto.RowVersion;
+                model = new CreateStretchingLogDto
+                {
+                    BranchId = dto.BranchId, PlantId = dto.PlantId, ExtrusionRunId = dto.ExtrusionRunId,
+                    MachineId = dto.MachineId, ProductionOperationId = dto.ProductionOperationId, OperatorUserId = dto.OperatorUserId,
+                    StartTime = dto.StartTime, EndTime = dto.EndTime, InputLengthMm = dto.InputLengthMm, OutputLengthMm = dto.OutputLengthMm,
+                    StretchPercent = dto.StretchPercent, InputWeight = dto.InputWeight, OutputWeight = dto.OutputWeight, IsFinalConfirmation = dto.IsFinalConfirmation, IsActive = dto.IsActive
+                };
+            }
+        }
+        else if (RunIdFromQuery.HasValue && RunIdFromQuery.Value > 0)
+        {
+            await OnRunChanged(RunIdFromQuery.Value);
+        }
+    }
+
+    private async Task OnRunChanged(int runId)
+    {
+        model.ExtrusionRunId = runId;
+        stretchingContext = null;
+        if (runId <= 0) return;
+
+        stretchingContext = await OperationService.GetStretchingContextAsync(runId, IsEdit ? Id : null);
+        if (stretchingContext != null)
+        {
+            if (stretchingContext.StretchingOperationId > 0)
+                model.ProductionOperationId = stretchingContext.StretchingOperationId.Value;
+            if ((!model.InputWeight.HasValue || model.InputWeight.Value <= 0) && stretchingContext.RemainingWeight > 0)
+                model.InputWeight = stretchingContext.RemainingWeight;
+        }
+        else
+        {
+            var run = runList.FirstOrDefault(r => r.Id == runId);
+            if (run != null) model.ProductionOperationId = run.ProductionOperationId;
+        }
+    }
+
+    private void RecalcStretch()
+    {
+        if (model.InputLengthMm > 0 && model.OutputLengthMm >= model.InputLengthMm)
+            model.StretchPercent = Math.Round(((model.OutputLengthMm.Value - model.InputLengthMm.Value) / model.InputLengthMm.Value) * 100m, 4);
+    }
+
+    private async Task SaveAsync()
+    {
+        errorMessage = null; isSubmitting = true;
+        try
+        {
+            if (IsEdit)
+            {
+                var res = await StretchingService.UpdateAsync(new UpdateStretchingLogDto
+                {
+                    Id = Id!.Value, BranchId = model.BranchId, PlantId = model.PlantId, ExtrusionRunId = model.ExtrusionRunId,
+                    MachineId = model.MachineId, ProductionOperationId = model.ProductionOperationId, OperatorUserId = model.OperatorUserId,
+                    StartTime = model.StartTime, EndTime = model.EndTime, InputLengthMm = model.InputLengthMm, OutputLengthMm = model.OutputLengthMm,
+                    StretchPercent = model.StretchPercent, InputWeight = model.InputWeight, OutputWeight = model.OutputWeight,
+                    IsFinalConfirmation = model.IsFinalConfirmation, IsActive = model.IsActive, UpdatedBy = UserSessionState.UserId, RowVersion = rowVersion
+                });
+                if (res.IsSuccess) Navigation.NavigateTo("/stretchinglog");
+                else errorMessage = res.Message;
+            }
+            else
+            {
+                model.CreatedBy = UserSessionState.UserId;
+                var res = await StretchingService.CreateAsync(model);
+                if (res.IsSuccess) Navigation.NavigateTo("/stretchinglog");
+                else errorMessage = res.Message;
+            }
+        }
+        finally { isSubmitting = false; }
+    }
+}

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="8.0.11" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="8.0.11" />
+    <PackageReference Include="MediatR" Version="12.4.1" />
+    <PackageReference Include="FluentValidation" Version="11.11.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Arna.Aluminium.Extrusion.Domain\Arna.Aluminium.Extrusion.Domain.csproj" />
+    <ProjectReference Include="..\Arna.Aluminium.Extrusion.Infrastructure\Arna.Aluminium.Extrusion.Infrastructure.csproj" />
+    <ProjectReference Include="..\Arna.Aluminium.Extrusion.Application\Arna.Aluminium.Extrusion.Application.csproj" />
+    <ProjectReference Include="..\Arna.Aluminium.Extrusion.Share\Arna.Aluminium.Extrusion.Share.csproj" />
+    <ProjectReference Include="..\Arna.Aluminium.Extrusion.Api\Arna.Aluminium.Extrusion.Api.csproj" />
+    <ProjectReference Include="..\Arna.Aluminium.Extrusion.Web\Arna.Aluminium.Extrusion.web.csproj" />
+  </ItemGroup>
+</Project>

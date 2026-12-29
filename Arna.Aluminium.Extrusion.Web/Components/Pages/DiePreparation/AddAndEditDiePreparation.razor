@@ -1,0 +1,776 @@
+@page "/diepreparation/add"
+@page "/diepreparation/edit/{Id:int}"
+@page "/diepreparation/view/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IDiePreparationService PreparationService
+@inject IBranchService BranchService
+@inject IPlantService PlantService
+@inject IDieMasterService DieService
+@inject IStatusMasterService StatusService
+@inject IUserService UserService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Microsoft.AspNetCore.Components.Forms
+@using Arna.Aluminium.Extrusion.Web.Components.Common
+
+<PageTitle>@(IsViewMode ? "View Die Preparation" : (IsEdit ? "Edit Die Preparation" : "New Die Preparation")) - Arna Aluminium ERP</PageTitle>
+
+@if (IsCheckingAuth)
+{
+    <div class="d-flex align-items-center justify-content-center min-vh-50 py-5">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Checking authorization...</span>
+        </div>
+    </div>
+}
+else if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (IsCreate && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/diepreparation" ButtonText="Back to Preparations" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-tools"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">
+                        @(IsViewMode ? $"View Preparation: {model.PreparationNo}" : (IsEdit ? $"Edit Preparation: {model.PreparationNo}" : "Register Die Toolroom Preparation"))
+                    </h3>
+                    <p class="erp-header-subtitle">
+                        @(IsViewMode ? "Read-only toolroom machining, bearing relief, and preparation log." : (IsEdit ? "Update machining work description, dates, and status." : "Record machining, Wire EDM, polishing, or maintenance on a die."))
+                    </p>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                @if (IsViewMode && CanEditPage && model.StatusCode is not ("COMPLETED" or "TRIAL_READY"))
+                {
+                    <button type="button" class="btn-modern-primary" @onclick="@(() => Navigation.NavigateTo($"/diepreparation/edit/{Id}"))">
+                        <i class="bi bi-pencil"></i> Edit Preparation
+                    </button>
+                }
+                <button type="button" class="btn-erp-back" @onclick="Back">
+                    <i class="bi bi-arrow-left"></i> Back to List
+                </button>
+            </div>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading preparation details...</span>
+                </div>
+            </div>
+        }
+        else if (notFound)
+        {
+            <div class="p-4 text-center flex-grow-1">
+                <div class="alert alert-warning d-inline-block shadow-sm">
+                    <h5 class="fw-bold">Preparation Not Found</h5>
+                    <p class="mb-3">The requested toolroom preparation record could not be found.</p>
+                    <button type="button" class="btn-modern-primary" @onclick="Back">Back to Preparations</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                    <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+                </div>
+            }
+
+            <EditForm Model="@model" OnValidSubmit="SaveAsync" autocomplete="off" class="erp-form-flex-container">
+                <DataAnnotationsValidator />
+
+                <div class="erp-form-scrollable-body">
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-info-circle text-primary"></i>
+                                <span>Toolroom Activity & Die Assignment</span>
+                            </div>
+                            @if (IsViewMode)
+                            {
+                                <span class="badge bg-secondary-subtle text-secondary border">Read-Only Mode</span>
+                            }
+                        </div>
+
+                        <div class="row g-3">
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold">Preparation Number <span class="text-danger">*</span></label>
+                                <InputText class="form-control" @bind-Value="model.PreparationNo" disabled="@IsViewMode" placeholder="e.g. PREP-2026-0001" />
+                                <ValidationMessage For="@(() => model.PreparationNo)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold">Die Being Prepared <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int"
+                                                  Value="model.DieId"
+                                                  ValueChanged="OnDieSelected"
+                                                  For="@(() => model.DieId)"
+                                                  Options="@(dieList.Select(d => new SelectOption<int>(d.Id, $"{d.DieCode} - {d.DieName}")))"
+                                                  Placeholder="-- Select Die --"
+                                                  Disabled="@IsViewMode" />
+                                <ValidationMessage For="@(() => model.DieId)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold">Die Type</label>
+                                <SearchableSelect TValue="string"
+                                                  @bind-Value="model.DieType"
+                                                  For="@(() => model.DieType)"
+                                                  Options="GetDieTypeOptions()"
+                                                  Placeholder="-- Select Die Type --"
+                                                  Disabled="@IsViewMode" />
+                                <ValidationMessage For="@(() => model.DieType)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold">Cavity Count <span class="text-danger">*</span></label>
+                                <InputNumber class="form-control" @bind-Value="model.CavityCount" disabled="@IsViewMode" min="1" max="100" />
+                                <ValidationMessage For="@(() => model.CavityCount)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold">Preparation Type <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="string"
+                                                  @bind-Value="model.PreparationType"
+                                                  For="@(() => model.PreparationType)"
+                                                  Options="prepTypeOptions"
+                                                  Placeholder="-- Select Preparation Type --"
+                                                  Disabled="@IsViewMode" />
+                                <ValidationMessage For="@(() => model.PreparationType)" class="text-danger small" />
+                            </div>
+
+                            @if (ShouldDisplayPlantField)
+                            {
+                                <div class="col-12 col-md-4">
+                                    <label class="form-label fw-semibold">Toolroom Plant <span class="text-danger">*</span></label>
+                                    <SearchableSelect TValue="int"
+                                                      @bind-Value="model.PlantId"
+                                                      For="@(() => model.PlantId)"
+                                                      Options="@(plantList.Select(pl => new SelectOption<int>(pl.Id, pl.PlantName)))"
+                                                      Placeholder="-- Select Plant --"
+                                                      Disabled="@IsViewMode" />
+                                    <ValidationMessage For="@(() => model.PlantId)" class="text-danger small" />
+                                </div>
+                            }
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold">Responsible Technician <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int"
+                                                  @bind-Value="model.PreparedByUserId"
+                                                  For="@(() => model.PreparedByUserId)"
+                                                  Options="@(userList.Select(u => new SelectOption<int>(u.Id, $"{u.FirstName} {u.LastName} ({u.UserName})")))"
+                                                  Placeholder="-- Select Technician/Engineer --"
+                                                  Disabled="@IsViewMode" />
+                                <ValidationMessage For="@(() => model.PreparedByUserId)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold">Status <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int"
+                                                  @bind-Value="model.StatusId"
+                                                  For="@(() => model.StatusId)"
+                                                  Options="@(statusList.Select(s => new SelectOption<int>(s.Id, s.StatusName, s.StatusCode)))"
+                                                  Placeholder="-- Select Status --"
+                                                  Disabled="@IsViewMode" />
+                                <ValidationMessage For="@(() => model.StatusId)" class="text-danger small" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold">Start Date <span class="text-danger">*</span></label>
+                                <InputDate Type="InputDateType.DateTimeLocal" class="form-control" @bind-Value="model.StartDate" disabled="@IsViewMode" />
+                                <ValidationMessage For="@(() => model.StartDate)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold">End Date (Completion)</label>
+                                <InputDate Type="InputDateType.DateTimeLocal" class="form-control" @bind-Value="model.EndDate" disabled="@IsViewMode" />
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold">Proof / Report Document Path</label>
+                                <InputText class="form-control" @bind-Value="model.ProofReference" disabled="@IsViewMode" placeholder="e.g. CMM-report-die-101.pdf" />
+                                <ValidationMessage For="@(() => model.ProofReference)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label fw-semibold">Work Description <span class="text-danger">*</span></label>
+                                <InputTextArea class="form-control" rows="3" @bind-Value="model.WorkDescription" disabled="@IsViewMode" placeholder="Enter tooling details: Wire EDM pocket cut, bearing length polishing, relief angle, caustic bath..." />
+                                <ValidationMessage For="@(() => model.WorkDescription)" class="text-danger small" />
+                            </div>
+
+                            @if (IsBrokenStatusSelected || !string.IsNullOrWhiteSpace(model.BreakdownReason))
+                            {
+                                <div class="col-12">
+                                    <div class="alert alert-danger d-flex align-items-start gap-2 mb-2 p-2">
+                                        <i class="bi bi-exclamation-octagon-fill fs-5 mt-1 text-danger"></i>
+                                        <div>
+                                            <strong>Warning: Broken Die</strong>
+                                            <p class="mb-0 small">Marking this die preparation as BROKEN will permanently deactivate the die in Die Master. A detailed breakdown explanation note is strictly compulsory.</p>
+                                        </div>
+                                    </div>
+                                    <label class="form-label fw-semibold text-danger">Breakdown Reason & Failure Cause <span class="text-danger">*</span></label>
+                                    <InputTextArea class="form-control border-danger" rows="3" @bind-Value="model.BreakdownReason" disabled="@IsViewMode" placeholder="Describe exactly how and why the die broke (e.g. cracked during caustic leaching, fractured mandrel bridge, press overloading)..." />
+                                    <ValidationMessage For="@(() => model.BreakdownReason)" class="text-danger small" />
+
+                                    <div class="form-check form-switch mt-2">
+                                        <input class="form-check-input" type="checkbox" id="sendToRepairCheck" @bind="model.SendToRepair" disabled="@IsViewMode" />
+                                        <label class="form-check-label fw-semibold text-dark" for="sendToRepairCheck">
+                                            Send to Toolroom for Re-manufacturing / Repair
+                                        </label>
+                                        <span class="d-block small text-muted">Automatically queues a pending repair order in Die Preparation so toolroom can re-manufacture or repair this die.</span>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+
+                    <!-- CAD Blueprint Specifications & Drawing Reference Card -->
+                    <div class="erp-section-card mt-3">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-file-earmark-ruled text-primary"></i>
+                                <span>CAD Blueprint Drawing & Tooling Specifications</span>
+                                @if (!string.IsNullOrWhiteSpace(model.BlueprintNo))
+                                {
+                                    <span class="badge bg-light text-dark border ms-1">@model.BlueprintNo</span>
+                                }
+                            </div>
+                        </div>
+
+                        <div class="row g-3 align-items-center">
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold">Engineering Drawing Preview</label>
+                                @if (!string.IsNullOrWhiteSpace(model.BlueprintImage))
+                                {
+                                    <div class="p-2 border rounded text-center bg-light">
+                                        <img src="@model.BlueprintImage" alt="CAD Blueprint Drawing" style="max-height: 220px; max-width: 100%; object-fit: contain;" />
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="p-4 border rounded text-center bg-light text-muted">
+                                        <i class="bi bi-image fs-1 d-block mb-1"></i>
+                                        <span class="small">No CAD drawing image linked to this preparation.</span>
+                                    </div>
+                                }
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold">CAD Document / Specification File</label>
+                                @if (!string.IsNullOrWhiteSpace(model.BlueprintDocument))
+                                {
+                                    <div class="p-3 border rounded bg-light d-flex align-items-center justify-content-between">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <i class="bi bi-file-earmark-text-fill text-danger fs-3"></i>
+                                            <div>
+                                                <div class="fw-semibold small text-truncate" style="max-width: 260px;">
+                                                    @(model.BlueprintDocument.Contains("|") ? model.BlueprintDocument.Split('|')[0] : "Tooling_Drawing_Spec.pdf")
+                                                </div>
+                                                <div class="text-muted" style="font-size: 0.75rem;">Approved Engineering CAD Drawing</div>
+                                            </div>
+                                        </div>
+                                        <a href="@(model.BlueprintDocument.Contains("|") ? model.BlueprintDocument.Split('|')[1] : model.BlueprintDocument)" download="@(model.BlueprintDocument.Contains("|") ? model.BlueprintDocument.Split('|')[0] : "Tooling_Drawing_Spec.pdf")" class="btn btn-sm btn-outline-primary" target="_blank">
+                                            <i class="bi bi-download"></i> Download
+                                        </a>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="p-3 border rounded bg-light text-muted small">
+                                        <i class="bi bi-paperclip me-1"></i> No CAD document file attached in Blueprint phase.
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Stage-Gating Readiness Section (Strict Flag Visibility: WASHING shows Broken During Washing; all other statuses show Ready for Trial) -->
+                    @if (!IsWashingStatus)
+                    {
+                        <div class="erp-section-card mt-3 border @(model.HasReadyForTrial ? "border-success bg-success-subtle bg-opacity-10" : "border-warning bg-warning-subtle bg-opacity-10")">
+                            <div class="d-flex align-items-start gap-3">
+                                <div class="form-check form-switch mt-1">
+                                    <input type="checkbox" class="form-check-input" id="hasReadyForTrialCheck" style="width: 2.5em; height: 1.3em;"
+                                           checked="@model.HasReadyForTrial"
+                                           @onclick="ToggleReadyForTrialAsync"
+                                           @onclick:preventDefault="true"
+                                           disabled="@(IsViewMode || model.HasReadyForTrial)" />
+                                </div>
+                                <div>
+                                    <label class="form-check-label fw-bold text-dark fs-6 d-block cursor-pointer"
+                                           @onclick="ToggleReadyForTrialAsync">
+                                        <i class="bi @(model.HasReadyForTrial ? "bi-check-circle-fill text-success" : "bi-shield-exclamation text-warning") me-1"></i>
+                                        Ready for Trial / Training (Release Tooling to Press)
+                                    </label>
+                                    <div class="small text-muted mt-1">
+                                        Checking this box confirms that toolroom machining, bearing polishing, and bench corrections are finalized. Upon saving, this record moves to <strong>Completed</strong> status and schedules/re-queues a <strong>Die Trial</strong>.
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="erp-section-card mt-3 border @(model.IsBrokenDuringWashing ? "border-danger bg-danger-subtle bg-opacity-10" : "border-info bg-info-subtle bg-opacity-10")">
+                            <div class="d-flex align-items-start gap-3">
+                                <div class="form-check form-switch mt-1">
+                                    <input type="checkbox" class="form-check-input" id="brokenDuringWashingCheck" style="width: 2.5em; height: 1.3em;"
+                                           @bind="model.IsBrokenDuringWashing"
+                                           disabled="@IsViewMode" />
+                                </div>
+                                <div>
+                                    <label class="form-check-label fw-bold text-dark fs-6 d-block" for="brokenDuringWashingCheck">
+                                        <i class="bi bi-exclamation-triangle-fill text-danger me-1"></i>
+                                        Broken During Washing
+                                    </label>
+                                    <div class="small text-muted mt-1">
+                                        Check this if the die broke during caustic cleaning/washing. Saving will move both <strong>Die Master</strong> and <strong>Die Preparation</strong> to <strong>BROKEN</strong> (Inactive). Otherwise, set Status to <strong>Completed</strong> when washing finishes cleanly.
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <div class="erp-section-card mt-3">
+                    <FormSwitch @bind-Value="model.IsActive" Label="Active" Disabled="@(IsViewMode || !model.CanToggleActive || IsLockedDieActiveStatus)" />
+                    @if (!string.IsNullOrWhiteSpace(model.ActionLockReason))
+                    {
+                        <div class="small text-warning mt-1">@model.ActionLockReason</div>
+                    }
+                </div>
+
+                @if (!IsViewMode)
+                {
+                    <div class="erp-form-footer">
+                        <FormButton Variant="clear" OnClick="Back" IconClass="bi bi-x-circle" Disabled="@isSubmitting">
+                            Cancel
+                        </FormButton>
+                        <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check2">
+                            @(IsEdit ? "Update Preparation" : "Create Preparation")
+                        </FormButton>
+                    </div>
+                }
+            </EditForm>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    [SupplyParameterFromQuery(Name = "dieId")] public int? QueryDieId { get; set; }
+
+    private bool IsViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
+    private bool IsEdit => Id.HasValue && Id.Value > 0 && !IsViewMode;
+    private bool IsCreate => !Id.HasValue || Id.Value <= 0;
+
+    private static readonly List<SelectOption<string>> dieTypeOptions = new()
+    {
+        new("SOLID", "Solid Die"),
+        new("HOLLOW", "Hollow / Porthole Die"),
+        new("SEMI_HOLLOW", "Semi-Hollow Die"),
+        new("BRIDGE", "Bridge / Multi-Piece Die")
+    };
+
+    private IEnumerable<SelectOption<string>> GetDieTypeOptions()
+    {
+        if (string.IsNullOrWhiteSpace(model.DieType) ||
+            dieTypeOptions.Any(o => string.Equals(o.Value, model.DieType, StringComparison.Ordinal)))
+        {
+            return dieTypeOptions;
+        }
+
+        var match = dieTypeOptions.FirstOrDefault(o => string.Equals(o.Value, model.DieType, StringComparison.OrdinalIgnoreCase));
+        if (match != null)
+        {
+            model.DieType = match.Value;
+            return dieTypeOptions;
+        }
+
+        return dieTypeOptions.Concat(new[] { new SelectOption<string>(model.DieType, model.DieType) });
+    }
+
+    private static readonly List<SelectOption<string>> prepTypeOptions = new()
+    {
+        new("NEW_MANUFACTURE", "New Manufacture"),
+        new("REPAIR", "Repair"),
+        new("CLEANING", "Cleaning & Nitriding"),
+        new("MODIFICATION", "Modification")
+    };
+
+    private void OnDieSelected(int dieId)
+    {
+        model.DieId = dieId;
+        OnDieSelectionChanged();
+    }
+    private DiePreparationViewModel model = new();
+    private DiePreparationViewModel originalModel = new();
+    private List<PlantDto> plantList = new();
+    private List<DieMasterDto> dieList = new();
+    private List<StatusMasterDto> statusList = new();
+    private List<UserDto> userList = new();
+
+    private bool isLoading = true;
+    private bool notFound = false;
+    private bool isSubmitting = false;
+    private string? errorMessage;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        isLoading = true;
+        try
+        {
+            var branchId = UserSessionState.BranchId;
+            var plantId = UserSessionState.PlantId ?? 0;
+
+            var plantTask = PlantService.GetPlantsByBranchAsync(branchId);
+            var dieTask = DieService.GetAllAsync(branchId, plantId);
+            var statusTask = StatusService.GetByGroupAsync("DIE_PREPARATION", branchId);
+            var userTask = UserService.GetUsersAsync(branchId);
+
+            await Task.WhenAll(plantTask, dieTask, statusTask, userTask);
+
+            plantList = plantTask.Result ?? new();
+            dieList = dieTask.Result ?? new();
+            statusList = statusTask.Result ?? new();
+            userList = userTask.Result ?? new();
+
+            if (Id.HasValue && Id.Value > 0)
+            {
+                var dto = await PreparationService.GetByIdAsync(Id.Value);
+                if (dto == null)
+                {
+                    notFound = true;
+                }
+                else
+                {
+                    model = new DiePreparationViewModel
+                    {
+                        Id = dto.Id,
+                        BranchId = dto.BranchId,
+                        BranchName = dto.BranchName,
+                        PlantId = dto.PlantId,
+                        PlantName = dto.PlantName,
+                        DieId = dto.DieId,
+                        DieCode = dto.DieCode,
+                        DieName = dto.DieName,
+                        PreparationNo = dto.PreparationNo,
+                        PreparedByUserId = dto.PreparedByUserId,
+                        PreparedByUserName = dto.PreparedByUserName,
+                        WorkDescription = dto.WorkDescription,
+                        StartDate = dto.StartDate,
+                        EndDate = dto.EndDate,
+                        PreparationType = dto.PreparationType,
+                        ProofReference = dto.ProofReference,
+                        BreakdownReason = dto.BreakdownReason,
+                        DieType = dto.DieType ?? "SOLID",
+                        CavityCount = dto.CavityCount > 0 ? dto.CavityCount : 1,
+                        HasReadyForTrial = dto.HasReadyForTrial,
+                        IsBrokenDuringWashing = dto.IsBrokenDuringWashing,
+                        BlueprintImage = dto.BlueprintImage,
+                        BlueprintDocument = dto.BlueprintDocument,
+                        BlueprintNo = dto.BlueprintNo,
+                        StatusId = dto.StatusId,
+                        StatusCode = dto.StatusCode,
+                        StatusName = dto.StatusName,
+                        IsActive = dto.IsActive,
+                        CanEdit = dto.CanEdit,
+                        CanDelete = dto.CanDelete,
+                        CanToggleActive = dto.CanToggleActive,
+                        ActionLockReason = dto.ActionLockReason
+                    };
+
+                    originalModel = new DiePreparationViewModel
+                    {
+                        Id = model.Id,
+                        BranchId = model.BranchId,
+                        PlantId = model.PlantId,
+                        DieId = model.DieId,
+                        PreparationNo = model.PreparationNo,
+                        PreparedByUserId = model.PreparedByUserId,
+                        WorkDescription = model.WorkDescription,
+                        StartDate = model.StartDate,
+                        EndDate = model.EndDate,
+                        PreparationType = model.PreparationType,
+                        ProofReference = model.ProofReference,
+                        BreakdownReason = model.BreakdownReason,
+                        DieType = model.DieType,
+                        CavityCount = model.CavityCount,
+                        HasReadyForTrial = model.HasReadyForTrial,
+                        IsBrokenDuringWashing = model.IsBrokenDuringWashing,
+                        StatusId = model.StatusId,
+                        IsActive = model.IsActive
+                    };
+                }
+            }
+            else
+            {
+                model.BranchId = branchId;
+                model.PlantId = plantId > 0 ? plantId : (plantList.FirstOrDefault()?.Id ?? 0);
+                model.PreparedByUserId = UserSessionState.UserId;
+                var pendingStatus = statusList.FirstOrDefault(s => s.StatusCode == "PENDING" || s.StatusCode == "IN_PROGRESS");
+                if (pendingStatus != null) model.StatusId = pendingStatus.Id;
+
+                if (QueryDieId.HasValue && QueryDieId.Value > 0)
+                {
+                    model.DieId = QueryDieId.Value;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Initialization error: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private bool IsWashingStatus
+    {
+        get
+        {
+            var s = statusList.FirstOrDefault(x => x.Id == model.StatusId);
+            var code = s?.StatusCode ?? model.StatusCode;
+            return string.Equals(code, "WASHING", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    private bool IsLockedDieActiveStatus
+    {
+        get
+        {
+            var s = statusList.FirstOrDefault(x => x.Id == model.StatusId);
+            var code = s?.StatusCode ?? model.StatusCode;
+            return string.Equals(code, "CORRECTION", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(code, "UNDER_CORRECTION", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(code, "WASHING", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(code, "BROKEN", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    private bool IsCleaningPreparation =>
+        string.Equals(model.PreparationType, "CLEANING", StringComparison.OrdinalIgnoreCase);
+
+    private bool IsBrokenStatusSelected
+    {
+        get
+        {
+            var s = statusList.FirstOrDefault(x => x.Id == model.StatusId);
+            return s != null && (string.Equals(s.StatusCode, "BROKEN", StringComparison.OrdinalIgnoreCase) ||
+                                 s.StatusName.Contains("Broken", StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    private async Task ToggleReadyForTrialAsync()
+    {
+        if (IsViewMode || model.HasReadyForTrial) return;
+
+        bool confirmed = await JS.InvokeAsync<bool>("confirm",
+            "Are you sure this die preparation is ready for press trial?\n\n" +
+            "• Preparation status will be updated to TRIAL READY.\n" +
+            "• A new Die Trial record (Pending) will be auto-created.\n\n" +
+            "This action cannot be undone. Proceed?");
+
+        if (!confirmed) return;
+
+        model.HasReadyForTrial = true;
+
+        var trialReadyStatus = statusList.FirstOrDefault(s => s.StatusCode == "TRIAL_READY")
+                            ?? statusList.FirstOrDefault(s => s.StatusCode == "COMPLETED");
+        if (trialReadyStatus != null)
+        {
+            model.StatusId = trialReadyStatus.Id;
+        }
+
+        StateHasChanged();
+    }
+
+    private bool HasFormChanged()
+    {
+        return model.PreparationNo != originalModel.PreparationNo ||
+               model.DieId != originalModel.DieId ||
+               model.PlantId != originalModel.PlantId ||
+               model.PreparedByUserId != originalModel.PreparedByUserId ||
+               model.WorkDescription != originalModel.WorkDescription ||
+               model.StartDate != originalModel.StartDate ||
+               model.EndDate != originalModel.EndDate ||
+               model.PreparationType != originalModel.PreparationType ||
+               model.ProofReference != originalModel.ProofReference ||
+               model.BreakdownReason != originalModel.BreakdownReason ||
+               model.DieType != originalModel.DieType ||
+               model.CavityCount != originalModel.CavityCount ||
+               model.SendToRepair != originalModel.SendToRepair ||
+               model.HasReadyForTrial != originalModel.HasReadyForTrial ||
+               model.StatusId != originalModel.StatusId ||
+               model.IsActive != originalModel.IsActive;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (isSubmitting) return;
+        errorMessage = null;
+
+        var currentStatus = statusList.FirstOrDefault(s => s.Id == model.StatusId);
+        bool isTrialReady = currentStatus != null &&
+            (string.Equals(currentStatus.StatusCode, "TRIAL_READY", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(currentStatus.StatusCode, "COMPLETED", StringComparison.OrdinalIgnoreCase));
+
+        if (IsWashingStatus)
+        {
+            model.HasReadyForTrial = false;
+        }
+        else if (isTrialReady && !model.HasReadyForTrial)
+        {
+            bool confirmed = await JS.InvokeAsync<bool>("confirm",
+                "Setting this preparation to Trial Ready will mark it as Ready for Trial and auto-create a Die Trial record.\n\nProceed?");
+            if (!confirmed)
+            {
+                return;
+            }
+            model.HasReadyForTrial = true;
+        }
+        else if (model.HasReadyForTrial && !isTrialReady)
+        {
+            var trialReadyStatus = statusList.FirstOrDefault(s => s.StatusCode == "TRIAL_READY")
+                                ?? statusList.FirstOrDefault(s => s.StatusCode == "COMPLETED");
+            if (trialReadyStatus != null)
+            {
+                model.StatusId = trialReadyStatus.Id;
+            }
+        }
+
+        if (IsBrokenStatusSelected && string.IsNullOrWhiteSpace(model.BreakdownReason))
+        {
+            errorMessage = "Breakdown reason note is compulsory when marking a die as BROKEN.";
+            return;
+        }
+
+        if (model.EndDate.HasValue && model.EndDate.Value < model.StartDate)
+        {
+            errorMessage = "End date cannot be earlier than start date.";
+            return;
+        }
+
+        if (IsEdit && !HasFormChanged())
+        {
+            Navigation.NavigateTo("/diepreparation");
+            return;
+        }
+
+        isSubmitting = true;
+        try
+        {
+            if (IsCreate)
+            {
+                var createDto = new CreateDiePreparationDto
+                {
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    DieId = model.DieId,
+                    PreparationNo = model.PreparationNo,
+                    PreparedByUserId = model.PreparedByUserId,
+                    WorkDescription = model.WorkDescription,
+                    StartDate = model.StartDate,
+                    EndDate = model.EndDate,
+                    PreparationType = model.PreparationType,
+                    ProofReference = model.ProofReference,
+                    BreakdownReason = model.BreakdownReason,
+                    DieType = model.DieType,
+                    CavityCount = model.CavityCount > 0 ? model.CavityCount : 1,
+                    SendToRepair = model.SendToRepair,
+                    HasReadyForTrial = model.HasReadyForTrial,
+                    StatusId = model.StatusId,
+                    IsActive = model.IsActive,
+                    CreatedBy = UserSessionState.UserId
+                };
+
+                var newId = await PreparationService.CreateAsync(createDto);
+                if (newId > 0)
+                {
+                    Navigation.NavigateTo("/diepreparation");
+                }
+                else
+                {
+                    errorMessage = "Failed to create Preparation. Please check for duplicate preparation numbers.";
+                }
+            }
+            else if (IsEdit)
+            {
+                var updateDto = new UpdateDiePreparationDto
+                {
+                    Id = model.Id,
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    DieId = model.DieId,
+                    PreparationNo = model.PreparationNo,
+                    PreparedByUserId = model.PreparedByUserId,
+                    WorkDescription = model.WorkDescription,
+                    StartDate = model.StartDate,
+                    EndDate = model.EndDate,
+                    PreparationType = model.PreparationType,
+                    ProofReference = model.ProofReference,
+                    BreakdownReason = model.BreakdownReason,
+                    DieType = model.DieType,
+                    CavityCount = model.CavityCount > 0 ? model.CavityCount : 1,
+                    SendToRepair = model.SendToRepair,
+                    HasReadyForTrial = model.HasReadyForTrial,
+                    StatusId = model.StatusId,
+                    IsActive = model.IsActive,
+                    UpdatedBy = UserSessionState.UserId
+                };
+
+                var success = await PreparationService.UpdateAsync(updateDto);
+                if (success)
+                {
+                    Navigation.NavigateTo("/diepreparation");
+                }
+                else
+                {
+                    errorMessage = "Failed to update Preparation. Please check for duplicate preparation numbers.";
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error saving preparation: {ex.Message}";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private void Back() => Navigation.NavigateTo("/diepreparation");
+
+    private void OnDieSelectionChanged()
+    {
+        var selectedDie = dieList.FirstOrDefault(d => d.Id == model.DieId);
+        if (selectedDie != null)
+        {
+            if (!string.IsNullOrWhiteSpace(selectedDie.DieType))
+            {
+                model.DieType = selectedDie.DieType;
+            }
+            if (selectedDie.CavityCount > 0)
+            {
+                model.CavityCount = selectedDie.CavityCount;
+            }
+        }
+    }
+}

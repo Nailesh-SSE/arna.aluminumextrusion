@@ -1,0 +1,102 @@
+using Arna.Aluminium.Extrusion.Application.Common.Interfaces;
+using Arna.Aluminium.Extrusion.Application.Common.Workflows;
+using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Arna.Aluminium.Extrusion.Application.Core.DieTrial.Queries;
+
+public record GetDieTrialByIdQuery(int Id) : IRequest<DieTrialDto?>;
+
+public class GetDieTrialByIdQueryHandler : IRequestHandler<GetDieTrialByIdQuery, DieTrialDto?>
+{
+    private readonly IApplicationDbContext _context;
+    private readonly IWorkflowGuardService? _guardService;
+
+    public GetDieTrialByIdQueryHandler(IApplicationDbContext context, IWorkflowGuardService? guardService = null)
+    {
+        _context = context;
+        _guardService = guardService;
+    }
+
+    public async Task<DieTrialDto?> Handle(GetDieTrialByIdQuery request, CancellationToken cancellationToken)
+    {
+        var item = await (from d in _context.DieTrial.AsNoTracking()
+                          where d.Id == request.Id && !d.IsDelete
+                          join c in _context.Branch.AsNoTracking() on d.BranchId equals c.Id into compJoin
+                          from c in compJoin.DefaultIfEmpty()
+                          join p in _context.Plant.AsNoTracking() on d.PlantId equals p.Id into plantJoin
+                          from p in plantJoin.DefaultIfEmpty()
+                          join dm in _context.DieMaster.AsNoTracking() on d.DieId equals dm.Id into dmJoin
+                          from dm in dmJoin.DefaultIfEmpty()
+                          join prep in _context.DiePreparation.AsNoTracking() on d.DiePreparationId equals prep.Id into prepJoin
+                          from prep in prepJoin.DefaultIfEmpty()
+                          join tfr in _context.TechnicalFeasibilityReview.AsNoTracking() on d.TechnicalFeasibilityReviewId equals tfr.Id into tfrJoin
+                          from tfr in tfrJoin.DefaultIfEmpty()
+                          join prior in _context.DieTrial.AsNoTracking() on d.RetestOfDieTrialId equals prior.Id into priorJoin
+                          from prior in priorJoin.DefaultIfEmpty()
+                          join u in _context.Users.AsNoTracking() on d.PerformedByUserId equals u.Id into uJoin
+                          from u in uJoin.DefaultIfEmpty()
+                          join s in _context.StatusMaster.AsNoTracking() on d.ResultStatusId equals s.Id into sJoin
+                          from s in sJoin.DefaultIfEmpty()
+                          join rc in _context.ReasonCode.AsNoTracking() on d.ReasonCodeId equals rc.Id into rcJoin
+                          from rc in rcJoin.DefaultIfEmpty()
+                          join loc in _context.WarehouseLocation.AsNoTracking() on d.LocationId equals loc.Id into locJoin
+                          from loc in locJoin.DefaultIfEmpty()
+                          select new DieTrialDto
+                          {
+                              Id = d.Id,
+                              TrialNo = d.TrialNo,
+                              BranchId = d.BranchId,
+                              BranchName = c != null ? c.Name : string.Empty,
+                              PlantId = d.PlantId,
+                              PlantName = p != null ? p.PlantName : string.Empty,
+                              DieId = d.DieId,
+                              DieCode = dm != null ? dm.DieCode : null,
+                              DieName = dm != null ? dm.DieName : null,
+                              DiePreparationId = d.DiePreparationId,
+                              PreparationNo = prep != null ? prep.PreparationNo : string.Empty,
+                              TechnicalFeasibilityReviewId = d.TechnicalFeasibilityReviewId ?? 0,
+                              ReviewNo = tfr != null ? tfr.ReviewNo : string.Empty,
+                              TrialDate = d.TrialDate,
+                              PerformedByUserId = d.PerformedByUserId,
+                              PerformedByUserName = u != null ? (u.FirstName + " " + u.LastName).Trim() : string.Empty,
+                              ResultStatusId = d.ResultStatusId,
+                              StatusCode = s != null ? s.StatusCode : string.Empty,
+                              StatusName = s != null ? s.StatusName : string.Empty,
+                              RetestOfDieTrialId = d.RetestOfDieTrialId,
+                              RetestOfTrialNo = prior != null ? prior.TrialNo : null,
+                              CorrectionRequired = d.CorrectionRequired,
+                              DirectPreparationRequired = d.DirectPreparationRequired,
+                              RemakeRequired = d.RemakeRequired,
+                              IsDieBroken = d.IsDieBroken,
+                              HasPass = d.HasPass,
+                              HasBrock = d.HasBrock,
+                              ReasonCodeId = d.ReasonCodeId,
+                              ReasonCode = rc != null ? rc.Code : null,
+                              ReasonName = rc != null ? rc.ReasonName : null,
+                              LocationId = d.LocationId,
+                              LocationCode = loc != null ? loc.LocationCode : null,
+                              LocationName = loc != null ? loc.LocationName : null,
+                              AttachmentData = d.AttachmentData,
+                              Remarks = d.Remarks,
+                              IsActive = d.IsActive,
+                              CreatedOn = d.CreatedOn,
+                              UpdatedOn = d.UpdatedOn
+                          }).FirstOrDefaultAsync(cancellationToken);
+
+        if (item != null && _guardService != null)
+        {
+            var cap = await _guardService.GetDieTrialCapabilityAsync(item.Id, cancellationToken);
+            item.CanEdit = cap.CanEdit;
+            item.CanDelete = cap.CanDelete;
+            item.CanToggleActive = cap.CanToggleActive;
+            item.ActionLockReason = cap.ActionLockReason;
+        }
+
+        return item;
+    }
+}

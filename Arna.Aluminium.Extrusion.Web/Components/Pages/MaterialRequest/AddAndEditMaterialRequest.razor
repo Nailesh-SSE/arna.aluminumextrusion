@@ -1,0 +1,761 @@
+@page "/materialrequest/add"
+@page "/materialrequest/edit/{Id:int}"
+@page "/materialrequest/view/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IMaterialRequestService MaterialRequestService
+@inject IProductionOrderService ProductionOrderService
+@inject IBillOfMaterialService BomService
+@inject IItemMasterService ItemService
+@inject IAlloyService AlloyService
+@inject IProcessMasterService ProcessService
+@inject IUomService UomService
+@inject IStatusMasterService StatusService
+@inject IBranchService BranchService
+@inject IPlantService PlantService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Arna.Aluminium.Extrusion.Web.Components.Common
+
+<PageTitle>@PageTitleText - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess || (IsEditMode && !CanEditPage) || (!IsEditMode && !IsViewMode && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/materialrequest" ButtonText="Back to Material Requests" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-arrow-left-right"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">@PageTitleText</h3>
+                    <p class="erp-header-subtitle">@PageDescriptionText</p>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                @if (IsViewMode && CanEditPage && (string.Equals(model.StatusCode, "DRAFT", StringComparison.OrdinalIgnoreCase) || string.Equals(model.StatusCode, "SUBMITTED", StringComparison.OrdinalIgnoreCase)))
+                {
+                    <button type="button" class="btn-modern-primary" @onclick="@(() => Navigation.NavigateTo($"/materialrequest/edit/{Id}"))">
+                        <i class="bi bi-pencil"></i> Edit Request
+                    </button>
+                }
+                <button type="button" class="btn-erp-back" @onclick="NavigateBack">
+                    <i class="bi bi-arrow-left"></i> Back to List
+                </button>
+            </div>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading material request...</span>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                    <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+                </div>
+            }
+
+            <EditForm Model="model" OnValidSubmit="HandleSubmit" autocomplete="off" class="erp-form-flex-container">
+                <DataAnnotationsValidator />
+
+                <div class="erp-form-scrollable-body">
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                            <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                                <i class="bi bi-card-heading text-primary"></i>
+                                <span>1. Indent / Request Header</span>
+                            </div>
+                            @if (IsViewMode)
+                            {
+                                <span class="badge bg-secondary-subtle text-secondary border">Read-Only Mode</span>
+                            }
+                        </div>
+                        <div class="row g-3">
+                        @if (ShouldDisplayBranchField)
+                        {
+                            <div class="col-md-4">
+                                <label class="form-label fw-medium">Branch <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int"
+                                                  Value="@model.BranchId"
+                                                  ValueChanged="OnBranchChangedAsync"
+                                                  Options="@branchOptions"
+                                                  Placeholder="-- Select Branch --"
+                                                  Disabled="@IsViewMode" />
+                                <ValidationMessage For="@(() => model.BranchId)" class="text-danger small mt-1" />
+                            </div>
+                        }
+
+                        @if (ShouldDisplayPlantField)
+                        {
+                            <div class="col-md-4">
+                                <label class="form-label fw-medium">Plant <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int"
+                                                  @bind-Value="model.PlantId"
+                                                  Options="@plantOptions"
+                                                  Placeholder="-- Select Plant --"
+                                                  Disabled="@IsViewMode" />
+                                <ValidationMessage For="@(() => model.PlantId)" class="text-danger small mt-1" />
+                            </div>
+                        }
+
+                        <div class="col-md-4">
+                            <FormInput Label="Request Number"
+                                       @bind-Value="model.RequestNo"
+                                       For="@(() => model.RequestNo)"
+                                       Placeholder="Auto-generated if blank"
+                                       Disabled="@(IsViewMode || IsEditMode)" />
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label fw-medium">Production Order (Optional)</label>
+                            <SearchableSelect TValue="int?"
+                                              Value="@model.ProductionOrderId"
+                                              ValueChanged="OnProductionOrderChangedAsync"
+                                              Options="@productionOrderOptions"
+                                              Placeholder="-- Select Production Order --"
+                                              AllowClear="true"
+                                              Disabled="@IsViewMode" />
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label fw-medium">Request Date <span class="text-danger">*</span></label>
+                            <input type="date" class="form-control" @bind="model.RequestDate" min="@(!IsEditMode ? minDateString : null)" disabled="@IsViewMode" />
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label fw-medium">Status <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int"
+                                              @bind-Value="model.StatusId"
+                                              For="@(() => model.StatusId)"
+                                              Options="@statusOptions"
+                                              Placeholder="-- Select Status --"
+                                              Disabled="@(IsViewMode || IsEditMode)" />
+                            <ValidationMessage For="@(() => model.StatusId)" class="text-danger small mt-1" />
+                        </div>
+
+                        <div class="col-md-8">
+                            <label class="form-label fw-medium">Remarks / Purpose</label>
+                            <input type="text" class="form-control" placeholder="Purpose of material indent..." @bind="model.Remarks" disabled="@IsViewMode" />
+                        </div>
+                    </div>
+                </div>
+
+                <div class="erp-section-card mt-3">
+                    <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                        <div class="d-flex align-items-center gap-2 fw-bold text-dark" style="font-size: 0.9375rem;">
+                            <i class="bi bi-list-check text-primary"></i>
+                            <span>2. Requested Material Items</span>
+                        </div>
+                        @if (!IsViewMode)
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-primary" @onclick="AddLineItem">
+                                <i class="bi bi-plus-circle me-1"></i> Add Material Line
+                            </button>
+                        }
+                    </div>
+
+                    @if (model.Items.Count == 0)
+                    {
+                        <div class="alert alert-warning small mb-4">
+                            <i class="bi bi-exclamation-circle me-2"></i>At least one item line is required for this material request.
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="table-responsive mb-0">
+                            <table class="table modern-grid-table align-middle border mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th style="width: 50px;">#</th>
+                                        <th style="width: 250px;">Requested Item <span class="text-danger">*</span></th>
+                                        <th style="width: 140px;">Alloy</th>
+                                        <th style="width: 130px;">Req. Quantity <span class="text-danger">*</span></th>
+                                        <th style="width: 110px;">UOM <span class="text-danger">*</span></th>
+                                        <th style="width: 130px;">Req. Weight (kg)</th>
+                                        <th style="width: 180px;">Target Process</th>
+                                        <th style="width: 130px;">Priority</th>
+                                        <th style="width: 140px;">Need By Date</th>
+                                        <th style="width: 160px;">Remarks</th>
+                                        @if (!IsViewMode)
+                                        {
+                                            <th style="width: 50px;"></th>
+                                        }
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @for (int i = 0; i < model.Items.Count; i++)
+                                    {
+                                        var idx = i;
+                                        var item = model.Items[idx];
+                                        <tr>
+                                            <td class="text-center font-monospace">@(idx + 1)</td>
+                                            <td>
+                                                <SearchableSelect TValue="int"
+                                                                  @bind-Value="item.ItemId"
+                                                                  Options="@itemOptions"
+                                                                  Placeholder="-- Select Item --"
+                                                                  Disabled="@IsViewMode" />
+                                            </td>
+                                            <td>
+                                                <SearchableSelect TValue="int?"
+                                                                  @bind-Value="item.AlloyId"
+                                                                  Options="@alloyOptions"
+                                                                  Placeholder="Alloy"
+                                                                  AllowClear="true"
+                                                                  Disabled="@IsViewMode" />
+                                            </td>
+                                            <td>
+                                                <input type="number" step="0.01" min="0.01" class="form-control form-control-sm text-end"
+                                                       @bind="item.RequestedQuantity" disabled="@IsViewMode" />
+                                            </td>
+                                            <td>
+                                                <SearchableSelect TValue="int"
+                                                                  @bind-Value="item.UomId"
+                                                                  Options="@uomOptions"
+                                                                  Placeholder="UOM"
+                                                                  Disabled="@IsViewMode" />
+                                            </td>
+                                            <td>
+                                                <input type="number" step="0.01" class="form-control form-control-sm text-end"
+                                                       placeholder="kg" @bind="item.RequestedWeight" disabled="@IsViewMode" />
+                                            </td>
+                                            <td>
+                                                <SearchableSelect TValue="int?"
+                                                                  @bind-Value="item.RequiredByProcessId"
+                                                                  Options="@processOptions"
+                                                                  Placeholder="Process"
+                                                                  AllowClear="true"
+                                                                  Disabled="@IsViewMode" />
+                                            </td>
+                                            <td>
+                                                <SearchableSelect TValue="int"
+                                                                  @bind-Value="item.Priority"
+                                                                  Options="@priorityOptions"
+                                                                  Placeholder="Priority"
+                                                                  Disabled="@IsViewMode" />
+                                            </td>
+                                            <td>
+                                                <input type="date" class="form-control form-control-sm"
+                                                       @bind="item.RequiredByDate" min="@minDateString" disabled="@IsViewMode" />
+                                            </td>
+                                            <td>
+                                                <input type="text" class="form-control form-control-sm"
+                                                       @bind="item.Remarks" maxlength="500" placeholder="Line remarks..."
+                                                       disabled="@IsViewMode" />
+                                            </td>
+                                            @if (!IsViewMode)
+                                            {
+                                                <td class="text-center">
+                                                    <button type="button" class="btn btn-action-icon btn-action-delete"
+                                                            @onclick="() => RemoveLineItem(idx)" title="Remove Line">
+                                                        <i class="bi bi-x-circle text-danger"></i>
+                                                    </button>
+                                                </td>
+                                            }
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <div class="erp-section-card mt-3">
+                <FormSwitch @bind-Value="model.IsActive" Label="Active" Disabled="@IsViewMode" />
+            </div>
+
+            @if (Id.HasValue && Id.Value > 0)
+            {
+                <EntityRemarksPanel ModuleName="MaterialRequest" EntityName="MaterialRequest" EntityId="@Id.Value" BranchId="@model.BranchId" PlantId="@model.PlantId" CurrentRemark="@model.Remarks" ReadOnly="@(IsViewMode || !CanEditPage)" />
+            }
+
+            <div class="erp-form-footer">
+                <FormButton Variant="clear" OnClick="NavigateBack" IconClass="bi bi-x-circle" Disabled="@isSubmitting">
+                    @(IsViewMode ? "Close" : "Cancel")
+                </FormButton>
+
+                @if (!IsViewMode && (!IsEditMode || model.CanEdit))
+                {
+                    <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check-circle">
+                        @(IsEditMode ? "Update Material Request" : "Save Material Request")
+                    </FormButton>
+                }
+            </div>
+        </EditForm>
+    }
+</div>
+}
+
+@code {
+    #region Route Parameters & Mode Flags
+    [Parameter] public int? Id { get; set; }
+    [SupplyParameterFromQuery(Name = "productionOrderId")] public int? ProductionOrderIdFromQuery { get; set; }
+
+    private bool IsEditMode => Id.HasValue && Navigation.Uri.Contains("/edit/", StringComparison.OrdinalIgnoreCase);
+    private bool IsViewMode => Id.HasValue && Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
+
+    private string PageTitleText => IsViewMode ? "View Material Request" : IsEditMode ? "Edit Material Request" : "New Material Request";
+    private string PageDescriptionText => IsViewMode ? "Viewing material indent details and requested items." : IsEditMode ? "Update material indent items and quantities." : "Request raw aluminium billets, master alloys, or tooling from warehouse.";
+    #endregion
+
+    #region Form State & Select Options
+    private MaterialRequestViewModel model = new();
+    private string minDateString = DateTime.Today.ToString("yyyy-MM-dd");
+    private List<SelectOption<int>> branchOptions = new();
+    private List<SelectOption<int>> plantOptions = new();
+    private List<SelectOption<int?>> productionOrderOptions = new();
+    private List<SelectOption<int>> itemOptions = new();
+    private List<SelectOption<int?>> alloyOptions = new();
+    private List<SelectOption<int?>> processOptions = new();
+    private List<SelectOption<int>> uomOptions = new();
+    private List<SelectOption<int>> statusOptions = new();
+    private List<SelectOption<int>> priorityOptions = new()
+    {
+        new(1, "1 - Normal"),
+        new(2, "2 - High Priority"),
+        new(3, "3 - Urgent / Critical")
+    };
+    #endregion
+
+    #region UI State
+    private bool isLoading = true;
+    private bool isSubmitting;
+    private string? errorMessage;
+    #endregion
+
+    #region Lifecycle Methods
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadDropdownsAndData();
+    }
+    #endregion
+
+    #region Master Data & Request Loading
+    private async Task LoadDropdownsAndData()
+    {
+        isLoading = true;
+        errorMessage = null;
+        try
+        {
+            int targetBranchId = model.BranchId > 0 ? model.BranchId : (CurrentBranchId > 0 ? CurrentBranchId : 1);
+            if (ShouldDisplayBranchField)
+            {
+                var comps = await BranchService.GetBranchesAsync();
+                branchOptions = comps?.Select(c => new SelectOption<int>(c.Id, c.BranchName)).ToList() ?? new();
+            }
+
+            var plants = await PlantService.GetPlantsByBranchAsync(targetBranchId);
+            plantOptions = plants?.Select(p => new SelectOption<int>(p.Id, p.PlantName)).ToList() ?? new();
+
+            var prodOrdersTask = ProductionOrderService.GetAllAsync(targetBranchId, CurrentPlantId ?? 0);
+            var itemsTask = ItemService.GetAllAsync(targetBranchId);
+            var alloysTask = AlloyService.GetAllAsync(targetBranchId);
+            var processesTask = ProcessService.GetAllAsync(targetBranchId);
+            var uomsTask = UomService.GetAllAsync();
+            var statusesTask = StatusService.GetByGroupAsync("MATERIAL_REQUEST", targetBranchId);
+
+            await Task.WhenAll(prodOrdersTask, itemsTask, alloysTask, processesTask, uomsTask, statusesTask);
+
+            var prodOrders = await prodOrdersTask;
+            productionOrderOptions = prodOrders?.Where(p => p.IsActive).Select(p => new SelectOption<int?>(p.Id, $"{p.ProductionOrderNo} ({p.OrderType})")).ToList() ?? new();
+
+            var items = await itemsTask;
+            itemOptions = items?.Where(i => i.IsActive).Select(i => new SelectOption<int>(i.Id, $"{i.ItemCode} - {i.ItemName}")).ToList() ?? new();
+
+            var alloys = await alloysTask;
+            alloyOptions = alloys?.Where(a => a.IsActive).Select(a => new SelectOption<int?>(a.Id, a.AlloyCode)).ToList() ?? new();
+
+            var processes = await processesTask;
+            processOptions = processes?.Select(p => new SelectOption<int?>(p.Id, p.ProcessName)).ToList() ?? new();
+
+            var uoms = await uomsTask;
+            uomOptions = uoms?.Where(u => u.IsActive).Select(u => new SelectOption<int>(u.Id, u.UomCode)).ToList() ?? new();
+
+            var statuses = await statusesTask;
+            statusOptions = statuses?.Where(s => s.IsActive).Select(s => new SelectOption<int>(s.Id, s.StatusName)).ToList() ?? new();
+
+            if (Id.HasValue && Id.Value > 0)
+            {
+                var dto = await MaterialRequestService.GetByIdAsync(Id.Value);
+                if (dto != null)
+                {
+                    model = new MaterialRequestViewModel
+                    {
+                        Id = dto.Id,
+                        BranchId = dto.BranchId,
+                        BranchName = dto.BranchName,
+                        PlantId = dto.PlantId,
+                        PlantCode = dto.PlantCode,
+                        PlantName = dto.PlantName,
+                        RequestNo = dto.RequestNo,
+                        ProductionOrderId = dto.ProductionOrderId,
+                        ProductionOrderNo = dto.ProductionOrderNo,
+                        RequestedByUserId = dto.RequestedByUserId,
+                        RequestedByUserName = dto.RequestedByUserName,
+                        RequestDate = dto.RequestDate,
+                        StatusId = dto.StatusId,
+                        StatusCode = dto.StatusCode,
+                        StatusName = dto.StatusName,
+                        Remarks = dto.Remarks,
+                        IsActive = dto.IsActive,
+                        CanEdit = dto.CanEdit,
+                        CanDelete = dto.CanDelete,
+                        CanToggleActive = dto.CanToggleActive,
+                        ActionLockReason = dto.ActionLockReason,
+                        CreatedOn = dto.CreatedOn,
+                        Items = dto.Items.Select(i => new MaterialRequestItemViewModel
+                        {
+                            Id = i.Id,
+                            MaterialRequestId = i.MaterialRequestId,
+                            LineNo = i.LineNo,
+                            ProductionOrderItemId = i.ProductionOrderItemId,
+                            BillOfMaterialItemId = i.BillOfMaterialItemId,
+                            ItemId = i.ItemId,
+                            ItemCode = i.ItemCode,
+                            ItemName = i.ItemName,
+                            AlloyId = i.AlloyId,
+                            AlloyCode = i.AlloyCode,
+                            RequestedQuantity = i.RequestedQuantity,
+                            UomId = i.UomId,
+                            UomCode = i.UomCode,
+                            RequestedWeight = i.RequestedWeight,
+                            RequiredByProcessId = i.RequiredByProcessId,
+                            RequiredByProcessName = i.RequiredByProcessName,
+                            RequiredByDate = i.RequiredByDate,
+                            Priority = i.Priority,
+                            Remarks = i.Remarks,
+                            IsActive = i.IsActive
+                        }).ToList()
+                    };
+                }
+            }
+            else
+            {
+                model = new MaterialRequestViewModel
+                {
+                    BranchId = (!ShouldDisplayBranchField || model.BranchId <= 0) ? (CurrentBranchId > 0 ? CurrentBranchId : 1) : model.BranchId,
+                    PlantId = (!ShouldDisplayPlantField || model.PlantId <= 0) ? (CurrentPlantId ?? (plantOptions.FirstOrDefault()?.Value ?? 1)) : model.PlantId,
+                    RequestedByUserId = CurrentUserId,
+                    RequestDate = DateTime.Today,
+                    StatusId = statusOptions.FirstOrDefault()?.Value ?? 0
+                };
+                if (ProductionOrderIdFromQuery.HasValue && ProductionOrderIdFromQuery.Value > 0)
+                {
+                    await OnProductionOrderChangedAsync(ProductionOrderIdFromQuery.Value);
+                }
+                else
+                {
+                    AddLineItem();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error initializing material request: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+    #endregion
+
+    #region Selection & Event Handlers
+    private async Task OnProductionOrderChangedAsync(int? newProdOrderId)
+    {
+        model.ProductionOrderId = newProdOrderId;
+        if (newProdOrderId.HasValue && newProdOrderId.Value > 0)
+        {
+            try
+            {
+                var po = await ProductionOrderService.GetByIdAsync(newProdOrderId.Value);
+                if (po != null)
+                {
+                    if (po.BranchId > 0 && ShouldDisplayBranchField)
+                    {
+                        model.BranchId = po.BranchId;
+                    }
+                    if (po.PlantId > 0 && plantOptions.Any(p => p.Value == po.PlantId))
+                    {
+                        model.PlantId = po.PlantId;
+                    }
+                    if (string.IsNullOrWhiteSpace(model.Remarks))
+                    {
+                        model.Remarks = $"Material indent for Production Order #{po.ProductionOrderNo}" + (!string.IsNullOrWhiteSpace(po.SalesOrderNo) ? $" (SO #{po.SalesOrderNo})" : "");
+                    }
+
+                    if (po.Items != null && po.Items.Any())
+                    {
+                        model.Items.Clear();
+                        int lineIdx = 1;
+
+                        foreach (var poItem in po.Items)
+                        {
+                            bool bomExploded = false;
+                            if (poItem.BOMId.HasValue && poItem.BOMId.Value > 0)
+                            {
+                                try
+                                {
+                                    var bom = await BomService.GetByIdAsync(poItem.BOMId.Value);
+                                    if (bom != null && bom.Items != null && bom.Items.Any())
+                                    {
+                                        foreach (var bItem in bom.Items.Where(b => b.IsActive))
+                                        {
+                                            decimal baseWeight = poItem.PlannedQuantity * bItem.QuantityPerBase;
+                                            decimal scrapMultiplier = 1m + (bItem.ScrapPercent / 100m);
+                                            decimal totalWeight = Math.Round(baseWeight * scrapMultiplier, 2);
+
+                                            model.Items.Add(new MaterialRequestItemViewModel
+                                            {
+                                                LineNo = lineIdx++,
+                                                ProductionOrderItemId = poItem.Id,
+                                                BillOfMaterialItemId = bItem.Id,
+                                                ItemId = bItem.ComponentItemId > 0 ? bItem.ComponentItemId : (itemOptions.FirstOrDefault()?.Value ?? 0),
+                                                ItemCode = bItem.ComponentItemCode,
+                                                ItemName = bItem.ComponentItemName,
+                                                AlloyId = bItem.AlloyId ?? poItem.AlloyId,
+                                                AlloyCode = bItem.AlloyCode ?? poItem.AlloyCode,
+                                                RequestedQuantity = poItem.PlannedQuantity,
+                                                UomId = bItem.UomId > 0 ? bItem.UomId : (uomOptions.FirstOrDefault()?.Value ?? 0),
+                                                UomCode = bItem.UomCode,
+                                                RequestedWeight = totalWeight > 0 ? totalWeight : null,
+                                                RequiredByProcessId = bItem.IssueStageProcessId,
+                                                RequiredByProcessName = bItem.IssueStageProcessName,
+                                                Priority = 1,
+                                                RequiredByDate = po.PlannedStartDateTime ?? DateTime.Today,
+                                                Remarks = $"BOM #{bom.BOMCode} for PO Line #{poItem.LineNo}"
+                                            });
+                                        }
+                                        bomExploded = true;
+                                    }
+                                }
+                                catch { }
+                            }
+
+                            if (!bomExploded)
+                            {
+                                model.Items.Add(new MaterialRequestItemViewModel
+                                {
+                                    LineNo = lineIdx++,
+                                    ProductionOrderItemId = poItem.Id,
+                                    ItemId = poItem.ItemId > 0 ? poItem.ItemId : (itemOptions.FirstOrDefault()?.Value ?? 0),
+                                    ItemCode = poItem.ItemCode,
+                                    ItemName = poItem.ItemName,
+                                    AlloyId = poItem.AlloyId,
+                                    AlloyCode = poItem.AlloyCode,
+                                    RequestedQuantity = poItem.PlannedQuantity,
+                                    UomId = poItem.UomId > 0 ? poItem.UomId : (uomOptions.FirstOrDefault()?.Value ?? 0),
+                                    UomCode = poItem.UomCode,
+                                    RequestedWeight = poItem.PlannedQuantity,
+                                    Priority = 1,
+                                    RequiredByDate = po.PlannedStartDateTime ?? DateTime.Today,
+                                    Remarks = $"Direct requirement for PO #{po.ProductionOrderNo} Line #{poItem.LineNo}"
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Error auto-populating from Production Order: {ex.Message}");
+            }
+        }
+
+        if (model.Items.Count == 0)
+        {
+            AddLineItem();
+        }
+        StateHasChanged();
+    }
+
+    private async Task OnBranchChangedAsync(int newCompId)
+    {
+        model.BranchId = newCompId;
+        var plants = await PlantService.GetPlantsByBranchAsync(newCompId);
+        plantOptions = plants?.Select(p => new SelectOption<int>(p.Id, p.PlantName)).ToList() ?? new();
+        if (plantOptions.Any() && !plantOptions.Any(p => p.Value == model.PlantId))
+        {
+            model.PlantId = plantOptions.First().Value;
+        }
+    }
+    #endregion
+
+    #region Line Item Operations
+    private void AddLineItem()
+    {
+        model.Items.Add(new MaterialRequestItemViewModel
+        {
+            LineNo = model.Items.Count + 1,
+            RequestedQuantity = 10m,
+            UomId = uomOptions.FirstOrDefault()?.Value ?? 0,
+            ItemId = itemOptions.FirstOrDefault()?.Value ?? 0,
+            Priority = 1,
+            RequiredByDate = DateTime.Today.AddDays(1)
+        });
+    }
+
+    private void RemoveLineItem(int index)
+    {
+        if (index >= 0 && index < model.Items.Count)
+        {
+            model.Items.RemoveAt(index);
+            for (int i = 0; i < model.Items.Count; i++)
+            {
+                model.Items[i].LineNo = i + 1;
+            }
+        }
+    }
+    #endregion
+
+    #region Form Submission & Validation
+    private async Task HandleSubmit()
+    {
+        if (model.Items.Count == 0)
+        {
+            errorMessage = "At least one item line is required for this material request.";
+            return;
+        }
+
+        foreach (var item in model.Items)
+        {
+            if (item.ItemId <= 0)
+            {
+                errorMessage = $"Line #{item.LineNo}: Please select a valid item.";
+                return;
+            }
+            if (!item.RequestedQuantity.HasValue || item.RequestedQuantity.Value <= 0)
+            {
+                errorMessage = $"Line #{item.LineNo}: Requested quantity must be greater than zero.";
+                return;
+            }
+            if (item.UomId <= 0)
+            {
+                errorMessage = $"Line #{item.LineNo}: Please select a valid UOM.";
+                return;
+            }
+        }
+
+        isSubmitting = true;
+        errorMessage = null;
+        try
+        {
+            if (IsEditMode)
+            {
+                var updateDto = new UpdateMaterialRequestDto
+                {
+                    Id = model.Id,
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    RequestNo = model.RequestNo,
+                    ProductionOrderId = model.ProductionOrderId,
+                    RequestedByUserId = model.RequestedByUserId,
+                    RequestDate = model.RequestDate,
+                    StatusId = model.StatusId,
+                    Remarks = model.Remarks,
+                    IsActive = model.IsActive,
+                    UpdatedBy = CurrentUserId,
+                    Items = model.Items.Select(i => new UpdateMaterialRequestItemDto
+                    {
+                        Id = i.Id,
+                        LineNo = i.LineNo,
+                        ProductionOrderItemId = i.ProductionOrderItemId,
+                        BillOfMaterialItemId = i.BillOfMaterialItemId,
+                        ItemId = i.ItemId,
+                        AlloyId = i.AlloyId,
+                        RequestedQuantity = i.RequestedQuantity,
+                        UomId = i.UomId,
+                        RequestedWeight = i.RequestedWeight,
+                        RequiredByProcessId = i.RequiredByProcessId,
+                        RequiredByDate = i.RequiredByDate,
+                        Priority = i.Priority,
+                        Remarks = i.Remarks,
+                        IsActive = i.IsActive
+                    }).ToList()
+                };
+
+                var success = await MaterialRequestService.UpdateAsync(updateDto);
+                if (success)
+                {
+                    Navigation.NavigateTo("/materialrequest");
+                }
+                else
+                {
+                    errorMessage = "Failed to update material request. Please verify input data.";
+                }
+            }
+            else
+            {
+                var createDto = new CreateMaterialRequestDto
+                {
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    RequestNo = model.RequestNo,
+                    ProductionOrderId = model.ProductionOrderId,
+                    RequestedByUserId = CurrentUserId,
+                    RequestDate = model.RequestDate,
+                    StatusId = model.StatusId,
+                    Remarks = model.Remarks,
+                    IsActive = true,
+                    CreatedBy = CurrentUserId,
+                    Items = model.Items.Select(i => new CreateMaterialRequestItemDto
+                    {
+                        LineNo = i.LineNo,
+                        ProductionOrderItemId = i.ProductionOrderItemId,
+                        BillOfMaterialItemId = i.BillOfMaterialItemId,
+                        ItemId = i.ItemId,
+                        AlloyId = i.AlloyId,
+                        RequestedQuantity = i.RequestedQuantity,
+                        UomId = i.UomId,
+                        RequestedWeight = i.RequestedWeight,
+                        RequiredByProcessId = i.RequiredByProcessId,
+                        RequiredByDate = i.RequiredByDate,
+                        Priority = i.Priority,
+                        Remarks = i.Remarks,
+                        IsActive = true
+                    }).ToList()
+                };
+
+                var newId = await MaterialRequestService.CreateAsync(createDto);
+                if (newId > 0)
+                {
+                    Navigation.NavigateTo("/materialrequest");
+                }
+                else
+                {
+                    errorMessage = "Failed to create material request. Please verify input data.";
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error saving material request: {ex.Message}";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+    #endregion
+
+    #region Navigation Helpers
+    private void NavigateBack() => Navigation.NavigateTo("/materialrequest");
+    #endregion
+}
+

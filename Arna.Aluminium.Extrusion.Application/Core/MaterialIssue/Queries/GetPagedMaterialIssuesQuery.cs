@@ -1,0 +1,50 @@
+using Arna.Aluminium.Extrusion.Application.Common.Interfaces;
+using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos;
+using Arna.Aluminium.Extrusion.Share.Models;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Arna.Aluminium.Extrusion.Application.Core.MaterialIssue.Queries;
+
+public record GetPagedMaterialIssuesQuery(
+    int BranchId = 0,
+    int PlantId = 0,
+    IReadOnlyCollection<int>? AllowedPlantIds = null,
+    PagedQueryRequest? Paging = null) : IRequest<PagedResult<MaterialIssueDto>>;
+
+public class GetPagedMaterialIssuesQueryHandler : IRequestHandler<GetPagedMaterialIssuesQuery, PagedResult<MaterialIssueDto>>
+{
+    private readonly IApplicationDbContext _context;
+    private readonly ISender _sender;
+
+    public GetPagedMaterialIssuesQueryHandler(IApplicationDbContext context, ISender sender)
+    {
+        _context = context;
+        _sender = sender;
+    }
+
+    public async Task<PagedResult<MaterialIssueDto>> Handle(GetPagedMaterialIssuesQuery request, CancellationToken cancellationToken)
+    {
+        var paging = request.Paging ?? new PagedQueryRequest();
+        int pageNumber = paging.NormalizedPageNumber;
+        int pageSize = paging.NormalizedPageSize;
+        string? search = string.IsNullOrWhiteSpace(paging.SearchTerm) ? null : paging.SearchTerm.Trim();
+
+        var countQuery = _context.MaterialIssue.AsNoTracking().Where(m => !m.IsDelete);
+        if (request.BranchId > 0) countQuery = countQuery.Where(m => m.BranchId == request.BranchId);
+        if (request.PlantId > 0) countQuery = countQuery.Where(m => m.PlantId == request.PlantId);
+        if (request.AllowedPlantIds != null && request.AllowedPlantIds.Any()) countQuery = countQuery.Where(m => request.AllowedPlantIds.Contains(m.PlantId));
+        if (search != null) countQuery = countQuery.Where(m => EF.Functions.Like(m.IssueNo, $"{search}%"));
+
+        int totalCount = await countQuery.CountAsync(cancellationToken);
+        var items = totalCount == 0
+            ? new List<MaterialIssueDto>()
+            : await _sender.Send(new GetAllMaterialIssuesQuery(request.BranchId, request.PlantId, request.AllowedPlantIds, pageNumber, pageSize, search), cancellationToken);
+
+        return new PagedResult<MaterialIssueDto> { Items = items, TotalCount = totalCount, PageNumber = pageNumber, PageSize = pageSize };
+    }
+}

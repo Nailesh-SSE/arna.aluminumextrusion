@@ -1,0 +1,312 @@
+@page "/formbusinessrules/add"
+@page "/formbusinessrules/edit/{Id:int}"
+@page "/form-business-rules/add"
+@page "/form-business-rules/edit/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IFormBusinessRulesService RulesService
+@inject IFormService FormService
+@inject IPermissionService PermissionService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.ViewModels.AccessControlViewModel
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>@(Id > 0 ? "Edit Business Rule" : "Add Business Rule") - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess || (IsEdit && !CanEditPage) || (!IsEdit && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/form-business-rules" ButtonText="Back to Business Rules" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <!-- 1. Fixed Top Header Card -->
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-ui-checks-grid"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">@(Id > 0 ? "Edit Form Business Rule" : "Add New Form Business Rule")</h3>
+                    <p class="erp-header-subtitle">@(Id > 0 ? "Update functional rule code, description, and default state." : "Attach an operational security rule (e.g. VIEW, ADD, EDIT, DELETE, EXPORT) to a form screen.")</p>
+                </div>
+            </div>
+            <button type="button" class="btn-erp-back" @onclick="Back">
+                <i class="bi bi-arrow-left"></i> Back to List
+            </button>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading rule details...</span>
+                </div>
+            </div>
+        }
+        else if (notFound)
+        {
+            <div class="p-4 text-center flex-grow-1">
+                <div class="alert alert-warning d-inline-block shadow-sm">
+                    <h5 class="fw-bold">Rule Not Found</h5>
+                    <p class="mb-3">The requested business rule record could not be loaded.</p>
+                    <button type="button" class="btn-modern-primary" @onclick="Back">Back to Rules</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                    <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+                </div>
+            }
+
+            <!-- 2. Form with Scrollable Body & Fixed Footer -->
+            <EditForm Model="@model" OnValidSubmit="HandleSubmit" autocomplete="off" class="erp-form-flex-container">
+                <DataAnnotationsValidator />
+
+                <div class="erp-form-scrollable-body">
+                    <!-- 1. Rule Definition Section Card -->
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center gap-2 mb-3 fw-bold text-dark" style="font-size: 0.9375rem;">
+                            <i class="bi bi-shield-check text-dark"></i>
+                            <span>Rule Definition & Target Screen</span>
+                        </div>
+
+                        <div class="row g-3">
+                            <!-- Target Form -->
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Target Form / Screen <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int"
+                                                  @bind-Value="model.FormId"
+                                                  For="@(() => model.FormId)"
+                                                  Options="@(formList.Select(f => new SelectOption<int>(f.Id, f.FormName, $"({f.FormCode})")))"
+                                                  Placeholder="-- Select System Form --" />
+                                <div class="text-danger small mt-1">
+                                    <ValidationMessage For="@(() => model.FormId)" />
+                                </div>
+                            </div>
+
+                            <!-- Rule Code -->
+                            <div class="col-12 col-md-6">
+                                <FormInput Label="Rule Code"
+                                             Required="true"
+                                             IconClass="bi bi-upc"
+                                             Placeholder="e.g. VIEW, ADD, EDIT, DELETE, EXPORT"
+                                             Class="font-monospace text-uppercase"
+                                             @bind-Value="model.RulesCode"
+                                             For="@(() => model.RulesCode)" FilterMode="InputFilterMode.Code" AutoUpperCase="true" MaxLength="50" />
+                            </div>
+
+                            <!-- Rule Description -->
+                            <div class="col-12">
+                                <FormInput Label="Rule Description / Title"
+                                             Required="true"
+                                             IconClass="bi bi-card-text"
+                                             Placeholder="e.g. View Extrusion Orders, Delete Branch Record"
+                                             @bind-Value="model.Rules"
+                                             For="@(() => model.Rules)" FilterMode="InputFilterMode.AlphaNumericWithSpaces" MaxLength="150" />
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 2. Rule Value & Status Section Card -->
+                    <div class="erp-section-card">
+                        <div class="row g-3">
+                            <div class="col-12 col-md-6">
+                                <div class="d-flex align-items-center justify-content-between p-2 rounded-2 border">
+                                    <div>
+                                        <label class="form-label fw-bold mb-0" for="ruleValueSwitch">Rule Permitted (Value)</label>
+                                        <p class="text-muted small mb-0">Default boolean state when rule is evaluated.</p>
+                                    </div>
+                                    <FormSwitch @bind-Checked="model.RulesValue" Id="ruleValueSwitch" />
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <div class="d-flex align-items-center justify-content-between p-2 rounded-2 border">
+                                    <div>
+                                        <label class="form-label fw-bold mb-0" for="activeRuleSwitch">Active Business Rule</label>
+                                        <p class="text-muted small mb-0">Enable enforcement of this security rule during permission evaluations.</p>
+                                    </div>
+                                    <FormSwitch @bind-Checked="model.IsActive" Id="activeRuleSwitch" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. Fixed Footer Action Buttons -->
+                <div class="erp-form-footer">
+                    <FormButton Variant="clear" OnClick="ClearForm" IconClass="bi bi-arrow-clockwise">
+                        Clear
+                    </FormButton>
+                    <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check-circle">
+                        @(IsEdit ? "Update Rule" : "Save Rule")
+                    </FormButton>
+                </div>
+            </EditForm>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    private bool IsEdit => Id.HasValue && Id.Value > 0;
+
+    private FormBusinessRulesViewModel model = new();
+    private List<FormDto> formList = new();
+    private bool isLoading = true;
+    private bool notFound = false;
+    private bool isSubmitting = false;
+    private string? errorMessage;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadForms();
+
+        if (IsEdit)
+        {
+            await LoadRule();
+        }
+        else
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadForms()
+    {
+        try
+        {
+            var res = await FormService.GetFormsAsync();
+            formList = res ?? new List<FormDto>();
+            if (!IsEdit && formList.Any())
+            {
+                model.FormId = formList.First().Id;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Error loading forms: " + ex.Message;
+        }
+    }
+
+    private async Task LoadRule()
+    {
+        try
+        {
+            isLoading = true;
+            var r = await RulesService.GetByIdAsync(Id!.Value);
+            if (r != null)
+            {
+                model = new FormBusinessRulesViewModel
+                {
+                    Id = r.Id,
+                    FormId = r.FormId,
+                    FormName = r.FormName,
+                    Rules = r.Rules,
+                    RulesCode = r.RulesCode,
+                    RulesValue = r.RulesValue,
+                    IsActive = r.IsActive
+                };
+            }
+            else
+            {
+                notFound = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Error loading business rule: " + ex.Message;
+            notFound = true;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task HandleSubmit()
+    {
+        if (model.FormId <= 0)
+        {
+            errorMessage = "Please select a valid target form.";
+            return;
+        }
+
+        isSubmitting = true;
+        errorMessage = null;
+
+        try
+        {
+            if (IsEdit)
+            {
+                var updateDto = new UpdateFormBusinessRulesDto
+                {
+                    Id = model.Id,
+                    FormId = model.FormId,
+                    Rules = model.Rules,
+                    RulesCode = model.RulesCode,
+                    RulesValue = model.RulesValue,
+                    IsActive = model.IsActive,
+                    UpdatedBy = CurrentUserId
+                };
+
+                var success = await RulesService.UpdateAsync(updateDto);
+                if (success)
+                {
+                    await UserSessionState.RefreshMenuFormsAsync(FormService, PermissionService, SessionPersistence);
+                    Navigation.NavigateTo("/form-business-rules");
+                }
+                else
+                {
+                    errorMessage = "Failed to update business rule.";
+                }
+            }
+            else
+            {
+                var createDto = new CreateFormBusinessRulesDto
+                {
+                    FormId = model.FormId,
+                    Rules = model.Rules,
+                    RulesCode = model.RulesCode,
+                    RulesValue = model.RulesValue,
+                    CreatedBy = CurrentUserId
+                };
+
+                var newId = await RulesService.CreateAsync(createDto);
+                if (newId > 0)
+                {
+                    await UserSessionState.RefreshMenuFormsAsync(FormService, PermissionService, SessionPersistence);
+                    Navigation.NavigateTo("/form-business-rules");
+                }
+                else
+                {
+                    errorMessage = "Failed to create business rule.";
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Error saving rule: " + ex.Message;
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private void ClearForm()
+    {
+        model = new FormBusinessRulesViewModel { FormId = formList.FirstOrDefault()?.Id ?? 0 };
+        errorMessage = null;
+    }
+
+    private void Back() => Navigation.NavigateTo("/form-business-rules");
+}

@@ -1,0 +1,263 @@
+@page "/goodsinward"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IGoodsReceiptService GoodsReceiptService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Goods Receipts - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Goods Receipts" Description="Record raw aluminium billets, alloys, and materials received into factory storage." IconClass="bi bi-box-arrow-in-down">
+        <button type="button" class="btn-modern-secondary" @onclick="LoadData" disabled="@isLoading">
+            <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+        </button>
+        @if (CanCreatePage)
+        {
+            <button type="button" class="btn-modern-primary" @onclick="NavigateToAdd">
+                <i class="bi bi-plus-lg"></i> Inward Material
+            </button>
+        }
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <DataGrid TItem="GoodsReceiptViewModel"
+              Items="@receiptList"
+              IsLoading="@isLoading"
+              SearchPlaceholder="Search by GRN #, supplier, slip #, vehicle, status..."
+              SearchPredicate="@((g, term) =>
+                  (!string.IsNullOrEmpty(g.GoodsReceiptNo) && g.GoodsReceiptNo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(g.SupplierName) && g.SupplierName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(g.PackingSlipNo) && g.PackingSlipNo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(g.VehicleNumber) && g.VehicleNumber.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(g.StatusName) && g.StatusName.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+              DefaultPageSize="10"
+              ColSpan="8">
+        <HeaderContent>
+            <th class="text-center" style="width: 50px;">NO</th>
+            <DataGridColumnHeader Title="GRN NUMBER" PropertyName="GoodsReceiptNo" Style="width: 160px;" />
+            <DataGridColumnHeader Title="SUPPLIER" PropertyName="SupplierName" Style="width: 180px;" />
+            <DataGridColumnHeader Title="RECEIPT DATE" PropertyName="ReceiptDateTime" Class="text-center" Style="width: 130px;" />
+            <DataGridColumnHeader Title="SLIP NO." PropertyName="PackingSlipNo" Style="width: 130px;" />
+            <DataGridColumnHeader Title="VEHICLE" PropertyName="VehicleNumber" Style="width: 130px;" />
+            <DataGridColumnHeader Title="STATUS" PropertyName="StatusName" Class="text-center" Style="width: 130px;" />
+            @if (CanViewPage || CanEditPage || CanDeletePage || CanPostPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+            {
+                <th class="text-center" style="width: 160px;">ACTIONS</th>
+            }
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+            <td><span class="badge bg-light text-dark border">@row.Item.GoodsReceiptNo</span></td>
+            <td><span class="cell-name-regular">@row.Item.SupplierName</span></td>
+            <td class="text-center"><span>@row.Item.ReceiptDateTime.ToString("dd-MMM-yyyy")</span></td>
+            <td><span>@(string.IsNullOrWhiteSpace(row.Item.PackingSlipNo) ? "—" : row.Item.PackingSlipNo)</span></td>
+            <td><span>@(string.IsNullOrWhiteSpace(row.Item.VehicleNumber) ? "—" : row.Item.VehicleNumber)</span></td>
+            <td class="text-center">
+                <span class="badge @GetStatusBadgeClass(row.Item.StatusCode)">
+                    @row.Item.StatusName
+                </span>
+                @if (row.Item.QualityCheckId.HasValue)
+                {
+                    <div class="mt-1">
+                        <a href="/qacheck/inspect/@row.Item.QualityCheckId" class="badge bg-info-subtle text-info border border-info-subtle text-decoration-none" title="Open QA Check">
+                            <i class="bi bi-shield-check me-1"></i>@row.Item.CheckNo (@row.Item.QaStatusName)
+                        </a>
+                    </div>
+                }
+            </td>
+            @if (CanViewPage || CanEditPage || CanDeletePage || CanPostPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+            {
+                <td class="text-center">
+                    <div class="action-buttons-group justify-content-center">
+                        @if (CanViewPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+                        {
+                            <button type="button" class="action-btn action-btn-view" @onclick="() => NavigateToView(row.Item.Id)" title="View Receipt">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                        }
+                        @if ((CanEditPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin) && (row.Item.StatusCode == "DRAFT" || row.Item.StatusCode == "RECEIVED"))
+                        {
+                            <button type="button" class="action-btn action-btn-edit" @onclick="() => NavigateToEdit(row.Item.Id)" title="Edit Receipt">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                        }
+                        @if (!row.Item.QualityCheckId.HasValue && (row.Item.StatusCode == "DRAFT" || row.Item.StatusCode == "RECEIVED" || row.Item.StatusCode == "PENDING_QA"))
+                        {
+                            @if (CanPostPage || CanEditPage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+                            {
+                                <button type="button" class="action-btn action-btn-approve" @onclick="() => PostToStock(row.Item)" title="Submit to Quality Check / Post to Stock">
+                                    <i class="bi bi-check2-circle"></i>
+                                </button>
+                            }
+                        }
+                        @if (row.Item.QualityCheckId.HasValue)
+                        {
+                            <button type="button" class="action-btn action-btn-view" @onclick="@(() => Navigation.NavigateTo($"/qacheck/inspect/{row.Item.QualityCheckId}"))" title="Open QA Inspection">
+                                <i class="bi bi-shield-check text-primary"></i>
+                            </button>
+                        }
+                        @if (CanDeletePage || IsSuperAdmin(CurrentRoleId) || IsAdminRole || IsBranchSuperAdmin)
+                        {
+                            <button type="button" class="action-btn action-btn-delete" disabled="@(!CanDeleteReceipt(row.Item))" title="@GetDeleteTooltip(row.Item)" @onclick="() => ConfirmDelete(row.Item)">
+                                <i class="bi bi-trash3"></i>
+                            </button>
+                        }
+                    </div>
+                </td>
+            }
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    protected override string PagePermissionKey => "/goodsinward";
+
+    private List<GoodsReceiptViewModel> receiptList = new();
+    private bool isLoading = true;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        feedbackMessage = null;
+        try
+        {
+            var dtos = await GoodsReceiptService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0);
+            receiptList = dtos?.Select(g => new GoodsReceiptViewModel
+            {
+                Id = g.Id,
+                BranchId = g.BranchId,
+                BranchName = g.BranchName,
+                PlantId = g.PlantId,
+                PlantCode = g.PlantCode,
+                PlantName = g.PlantName,
+                GoodsReceiptNo = g.GoodsReceiptNo,
+                SupplierId = g.SupplierId,
+                SupplierName = g.SupplierName,
+                ReceiptDateTime = g.ReceiptDateTime,
+                PackingSlipNo = g.PackingSlipNo,
+                VehicleNumber = g.VehicleNumber,
+                StatusId = g.StatusId,
+                StatusCode = g.StatusCode,
+                StatusName = g.StatusName,
+                ReceivedByUserId = g.ReceivedByUserId,
+                ReceivedByUserName = g.ReceivedByUserName,
+                QualityCheckId = g.QualityCheckId,
+                CheckNo = g.CheckNo,
+                QaStatusCode = g.QaStatusCode,
+                QaStatusName = g.QaStatusName,
+                Remarks = g.Remarks,
+                IsActive = g.IsActive,
+                CreatedOn = g.CreatedOn
+            }).ToList() ?? new List<GoodsReceiptViewModel>();
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error loading inward receipts: {ex.Message}";
+            isSuccessFeedback = false;
+            receiptList = new List<GoodsReceiptViewModel>();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/goodsinward/add");
+    private void NavigateToEdit(int id) => Navigation.NavigateTo($"/goodsinward/edit/{id}");
+    private void NavigateToView(int id) => Navigation.NavigateTo($"/goodsinward/view/{id}");
+
+    private async Task PostToStock(GoodsReceiptViewModel item)
+    {
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", $"Submit Goods Receipt '{item.GoodsReceiptNo}' to Inward Quality Check (and release to Stock upon QA approval)?");
+        if (!confirmed) return;
+
+        try
+        {
+            var success = await GoodsReceiptService.PostAsync(item.Id, CurrentUserId);
+            if (success)
+            {
+                feedbackMessage = $"Goods Receipt '{item.GoodsReceiptNo}' submitted to Quality Check / Inventory.";
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+            else
+            {
+                feedbackMessage = "Failed to submit goods receipt.";
+                isSuccessFeedback = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error submitting goods receipt: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+    }
+
+    private async Task ConfirmDelete(GoodsReceiptViewModel item)
+    {
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", $"Are you sure you want to delete Goods Receipt '{item.GoodsReceiptNo}'?");
+        if (!confirmed) return;
+
+        try
+        {
+            var success = await GoodsReceiptService.DeleteAsync(item.Id);
+            if (success)
+            {
+                feedbackMessage = $"Goods receipt '{item.GoodsReceiptNo}' deleted successfully.";
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+            else
+            {
+                feedbackMessage = "Failed to delete goods receipt. Ensure inventory lots have not already been created.";
+                isSuccessFeedback = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+    }
+
+    private static bool CanDeleteReceipt(GoodsReceiptViewModel item) =>
+        item.StatusCode is not ("POSTED" or "PARTIAL_POSTED" or "QA_REJECTED");
+
+    private static string GetDeleteTooltip(GoodsReceiptViewModel item) =>
+        CanDeleteReceipt(item) ? "Delete Receipt" : $"Locked: {item.StatusName} receipts cannot be deleted";
+
+    private string GetStatusBadgeClass(string? code) => code switch
+    {
+        "POSTED" => "bg-success-subtle text-success border border-success-subtle",
+        "PARTIAL_POSTED" => "bg-info-subtle text-info border border-info-subtle",
+        "PENDING_QA" => "bg-primary-subtle text-primary border border-primary-subtle",
+        "QA_REJECTED" => "bg-danger-subtle text-danger border border-danger-subtle",
+        "RECEIVED" => "bg-info-subtle text-info border border-info-subtle",
+        "DRAFT" => "bg-warning-subtle text-warning border border-warning-subtle",
+        _ => "bg-secondary-subtle text-secondary border border-secondary-subtle"
+    };
+}

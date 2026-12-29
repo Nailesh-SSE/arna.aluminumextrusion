@@ -1,0 +1,346 @@
+@page "/jobcard/add"
+@page "/jobcard/edit/{Id:int}"
+@page "/jobcard/view/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IJobCardService JobCardService
+@inject IProductionOrderService ProductionOrderService
+@inject IProductionOperationService OperationService
+@inject IStatusMasterService StatusService
+@inject IPlantService PlantService
+@inject IUserService UserService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+@using Arna.Aluminium.Extrusion.Web.Components.Common
+
+<PageTitle>@(IsViewMode ? "View Job Card" : (IsEdit ? "Edit Job Card" : "New Job Card")) - Arna Aluminium ERP</PageTitle>
+
+@if (IsCheckingAuth)
+{
+    <div class="d-flex justify-content-center py-5"><div class="spinner-border text-primary"></div></div>
+}
+else if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (!IsEdit && !IsViewMode && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/jobcard" ButtonText="Back to Job Cards" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-box"><i class="bi bi-card-checklist"></i></div>
+                <div>
+                    <h4 class="erp-header-title">@(IsViewMode ? "View Job Card" : (IsEdit ? "Edit Job Card" : "Create Job Card"))</h4>
+                    <p class="erp-header-subtitle">Assign production order operations and track shop-floor job card execution.</p>
+                </div>
+            </div>
+            <FormButton Variant="clear" OnClick="@(() => Navigation.NavigateTo("/jobcard"))" IconClass="bi bi-arrow-left">Back</FormButton>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="alert alert-danger alert-dismissible fade show mb-3">@errorMessage<button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button></div>
+        }
+
+        <EditForm Model="model" OnValidSubmit="SaveAsync" class="erp-form-flex-container">
+            <div class="erp-form-scrollable-body">
+                <div class="erp-section-card">
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <FormInput Label="Job Card No" Required="true" AutoUpperCase="true" MaxLength="40" Placeholder="e.g. JC-2026-0001" @bind-Value="model.JobCardNo" Disabled="@IsViewMode" />
+                        </div>
+                        @if (ShouldDisplayPlantField)
+                        {
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Plant <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int" @bind-Value="model.PlantId" Options="@(plantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))" Placeholder="-- Select Plant --" Disabled="@IsViewMode" />
+                            </div>
+                        }
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Production Order <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" @bind-Value="model.ProductionOrderId" Options="@(poList.Select(p => new SelectOption<int>(p.Id, p.ProductionOrderNo)))" Placeholder="-- Select Production Order --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Assigned Operator / Lead</label>
+                            <SearchableSelect TValue="int?" @bind-Value="model.AssignedUserId" Options="@(userList.Select(u => new SelectOption<int?>(u.Id, $"{u.FirstName} {u.LastName} ({u.UserName})")))" Placeholder="-- Select User --" AllowClear="true" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Status <span class="text-danger">*</span></label>
+                            <SearchableSelect TValue="int" @bind-Value="model.StatusId" Options="@(statusList.Select(s => new SelectOption<int>(s.Id, s.StatusName, s.StatusCode)))" Placeholder="-- Select Status --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Supervisor</label>
+                            <SearchableSelect TValue="int?" @bind-Value="model.SupervisorUserId" Options="@(userList.Select(u => new SelectOption<int?>(u.Id, $"{u.FirstName} {u.LastName}".Trim(), u.UserName)))" Placeholder="-- Select Supervisor --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Team Head</label>
+                            <SearchableSelect TValue="int?" @bind-Value="model.TeamHeadUserId" Options="@(userList.Select(u => new SelectOption<int?>(u.Id, $"{u.FirstName} {u.LastName}".Trim(), u.UserName)))" Placeholder="-- Select Team Head --" Disabled="@IsViewMode" />
+                        </div>
+                        <div class="col-md-4 d-flex align-items-end">
+                            <FormSwitch @bind-Value="model.IsActive" Label="Active" Disabled="@IsViewMode" />
+                        </div>
+                    </div>
+                </div>
+
+                <div class="erp-section-card mt-3">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <h6 class="fw-bold mb-0"><i class="bi bi-people text-primary me-1"></i> Assigned Team Workers (Assigned by Team Head)</h6>
+                        @if (!IsViewMode)
+                        {
+                            <FormButton Variant="save" OnClick="@(() => model.Workers.Add(new JobCardWorkerItemDto { RoleType = "WORKER", AssignedByUserId = model.TeamHeadUserId ?? UserSessionState.UserId }))" IconClass="bi bi-person-plus">Add Worker</FormButton>
+                        }
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered align-middle">
+                                <thead class="table-light">
+                                <tr>
+                                    <th>Production Operation</th>
+                                    <th>Worker *</th>
+                                    <th style="width: 150px;">Quota Qty/Wt</th>
+                                    <th style="width: 190px;">Role</th>
+                                    @if (!IsViewMode) { <th style="width: 60px;"></th> }
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @if (model.Workers.Count == 0)
+                                {
+                                    <tr><td colspan="5" class="text-center text-muted small py-2">No workers assigned yet. Team Head can assign workers per operation.</td></tr>
+                                }
+                                @foreach (var wk in model.Workers)
+                                {
+                                    <tr>
+                                        <td>
+                                            <SearchableSelect TValue="int?" @bind-Value="wk.ProductionOperationId" Options="@(FilteredOperations.Where(o => model.Operations.Count == 0 || model.Operations.Any(mo => mo.ProductionOperationId == o.Id)).Select(o => new SelectOption<int?>(o.Id, $"Seq #{o.SequenceNo} - {o.ProcessName}")))" Placeholder="-- Specific Operation (or All) --" Disabled="@IsViewMode" />
+                                        </td>
+                                        <td>
+                                            <SearchableSelect TValue="int" @bind-Value="wk.UserId" Options="@(userList.Select(u => new SelectOption<int>(u.Id, $"{u.FirstName} {u.LastName}".Trim(), u.UserName)))" Placeholder="-- Select Worker --" Disabled="@IsViewMode" />
+                                        </td>
+                                        <td>
+                                            <InputNumber class="form-control form-control-sm" @bind-Value="wk.AllocatedQuantity" placeholder="Shared pool" disabled="@IsViewMode" />
+                                        </td>
+                                        <td>
+                                            <select class="form-select form-select-sm" @bind="wk.RoleType" disabled="@IsViewMode">
+                                                <option value="WORKER">Worker / Operator</option>
+                                                <option value="HELPER">Helper</option>
+                                                <option value="QA_INSPECTOR">QA Inspector</option>
+                                            </select>
+                                        </td>
+                                        @if (!IsViewMode)
+                                        {
+                                            <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger" @onclick="@(() => model.Workers.Remove(wk))"><i class="bi bi-trash"></i></button></td>
+                                        }
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="erp-section-card mt-3">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <h6 class="fw-bold mb-0"><i class="bi bi-diagram-2 text-primary me-1"></i> Job Card Operations</h6>
+                        @if (!IsViewMode)
+                        {
+                            <FormButton Variant="save" OnClick="@(() => model.Operations.Add(new JobCardOperationItemDto { StatusId = model.StatusId }))" IconClass="bi bi-plus-lg">Add Operation</FormButton>
+                        }
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered align-middle">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Production Operation *</th>
+                                    <th style="width: 220px;">Operation Status *</th>
+                                    @if (!IsViewMode) { <th style="width: 60px;"></th> }
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var op in model.Operations)
+                                {
+                                    <tr>
+                                        <td>
+                                            <SearchableSelect TValue="int" @bind-Value="op.ProductionOperationId" Options="@(FilteredOperations.Select(o => new SelectOption<int>(o.Id, $"{o.ProductionOrderNo} | Seq #{o.SequenceNo} - {o.ProcessName}")))" Placeholder="-- Select Operation --" Disabled="@IsViewMode" />
+                                        </td>
+                                        <td>
+                                            <SearchableSelect TValue="int" @bind-Value="op.StatusId" Options="@(opStatusList.Select(s => new SelectOption<int>(s.Id, s.StatusName)))" Placeholder="-- Status --" Disabled="@IsViewMode" />
+                                        </td>
+                                        @if (!IsViewMode)
+                                        {
+                                            <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger" @onclick="@(() => model.Operations.Remove(op))"><i class="bi bi-trash"></i></button></td>
+                                        }
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            @if (Id.HasValue && Id.Value > 0)
+            {
+                <EntityRemarksPanel ModuleName="JobCard" EntityName="JobCard" EntityId="@Id.Value" BranchId="@model.BranchId" PlantId="@model.PlantId" ReadOnly="@(IsViewMode || !CanEditPage)" />
+            }
+
+            @if (!IsViewMode)
+            {
+                <div class="erp-form-footer">
+                    <FormButton Variant="clear" OnClick="@(() => Navigation.NavigateTo("/jobcard"))" IconClass="bi bi-x-circle" Disabled="@isSubmitting">Cancel</FormButton>
+                    <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check2">@(IsEdit ? "Update Job Card" : "Create Job Card")</FormButton>
+                </div>
+            }
+        </EditForm>
+    </div>
+
+    <NextStagePromptModal Visible="showNextStageModal"
+                          Title="@nextStageTitle"
+                          Message="@nextStageMessage"
+                          ConfirmText="OK"
+                          CancelText="Close"
+                          OnConfirm="@(() => { showNextStageModal = false; Navigation.NavigateTo("/jobcard"); })"
+                          OnCancel="@(() => { showNextStageModal = false; Navigation.NavigateTo("/jobcard"); })" />
+
+    @if (showMaterialGateModal)
+    {
+        <div class="modal fade show d-block" tabindex="-1" style="background: rgba(15, 23, 42, 0.55);">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content shadow-lg border-warning">
+                    <div class="modal-header bg-warning-subtle">
+                        <h5 class="modal-title text-dark"><i class="bi bi-exclamation-triangle-fill text-warning me-2"></i>Material Not Issued</h5>
+                    </div>
+                    <div class="modal-body">
+                        <p class="mb-0 fw-semibold">@materialGateMessage</p>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-primary px-4" @onclick="@(() => showMaterialGateModal = false)">OK</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    private bool IsEdit => Id.HasValue && Id.Value > 0 && !IsViewMode;
+    private bool IsViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
+
+    private CreateJobCardDto model = new() { IsActive = true };
+    private List<PlantDto> plantList = new();
+    private List<ProductionOrderDto> poList = new();
+    private List<ProductionOperationDto> allOperations = new();
+    private List<StatusMasterDto> statusList = new();
+    private List<StatusMasterDto> opStatusList = new();
+    private List<UserDto> userList = new();
+    private bool isSubmitting;
+    private string? errorMessage;
+    private bool showNextStageModal;
+    private string nextStageTitle = string.Empty;
+    private string nextStageMessage = string.Empty;
+    private bool showMaterialGateModal;
+    private string materialGateMessage = string.Empty;
+    private byte[]? rowVersion;
+
+    private IEnumerable<ProductionOperationDto> FilteredOperations =>
+        model.ProductionOrderId > 0 ? allOperations.Where(o => o.ProductionOrderId == model.ProductionOrderId) : allOperations;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        int cid = CurrentBranchId > 0 ? CurrentBranchId : 1;
+        int pid = CurrentPlantId ?? 0;
+        model.BranchId = cid;
+        model.PlantId = pid;
+
+        var tPlant = PlantService.GetPlantsByBranchAsync(cid);
+        var tPo = ProductionOrderService.GetAllAsync(cid, pid);
+        var tOp = OperationService.GetAllAsync(cid, pid);
+        var tStatus = StatusService.GetByGroupAsync("JOB_CARD", cid);
+        var tUser = UserService.GetUsersAsync(cid);
+        await Task.WhenAll(tPlant, tPo, tOp, tStatus, tUser);
+
+        plantList = await tPlant ?? new();
+        poList = await tPo ?? new();
+        allOperations = await tOp ?? new();
+        statusList = await tStatus ?? new();
+        opStatusList = statusList;
+        userList = await tUser ?? new();
+
+        if (model.PlantId <= 0 && plantList.Any()) model.PlantId = plantList.First().Id;
+        if (statusList.Any()) model.StatusId = statusList.First().Id;
+
+        if (Id.HasValue && Id.Value > 0)
+        {
+            var dto = await JobCardService.GetByIdAsync(Id.Value);
+            if (dto != null)
+            {
+                rowVersion = dto.RowVersion;
+                model = new CreateJobCardDto
+                {
+                    BranchId = dto.BranchId, PlantId = dto.PlantId, ProductionOrderId = dto.ProductionOrderId,
+                    JobCardNo = dto.JobCardNo, AssignedUserId = dto.AssignedUserId, SupervisorUserId = dto.SupervisorUserId, TeamHeadUserId = dto.TeamHeadUserId, StatusId = dto.StatusId, IsActive = dto.IsActive,
+                    Operations = dto.Operations.Select(o => new JobCardOperationItemDto { Id = o.Id, ProductionOperationId = o.ProductionOperationId, StatusId = o.StatusId, IsActive = o.IsActive }).ToList(),
+                    Workers = dto.Workers.Select(w => new JobCardWorkerItemDto { Id = w.Id, ProductionOperationId = w.ProductionOperationId, UserId = w.UserId, RoleType = w.RoleType, AssignedByUserId = w.AssignedByUserId, AllocatedQuantity = w.AllocatedQuantity, IsActive = w.IsActive }).ToList()
+                };
+            }
+        }
+        else
+        {
+            model.JobCardNo = $"JC-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(100, 999)}";
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        errorMessage = null;
+        isSubmitting = true;
+        try
+        {
+            if (IsEdit)
+            {
+                var res = await JobCardService.UpdateAsync(new UpdateJobCardDto
+                {
+                    Id = Id!.Value, BranchId = model.BranchId, PlantId = model.PlantId, ProductionOrderId = model.ProductionOrderId,
+                    JobCardNo = model.JobCardNo, AssignedUserId = model.AssignedUserId, SupervisorUserId = model.SupervisorUserId, TeamHeadUserId = model.TeamHeadUserId, StatusId = model.StatusId, IsActive = model.IsActive,
+                    UpdatedBy = UserSessionState.UserId, RowVersion = rowVersion, Operations = model.Operations, Workers = model.Workers
+                });
+                if (res.IsSuccess)
+                {
+                    if (!string.IsNullOrWhiteSpace(res.Message)) ShowStatusModal(res.Message);
+                    else Navigation.NavigateTo("/jobcard");
+                }
+                else if (res.ErrorCode == "MATERIAL_NOT_ISSUED")
+                {
+                    materialGateMessage = res.Message;
+                    showMaterialGateModal = true;
+                }
+                else errorMessage = res.Message ?? "Failed to update job card.";
+            }
+            else
+            {
+                model.CreatedBy = UserSessionState.UserId;
+                var res = await JobCardService.CreateAsync(model);
+                if (res.IsSuccess)
+                {
+                    if (!string.IsNullOrWhiteSpace(res.Message)) ShowStatusModal(res.Message);
+                    else Navigation.NavigateTo("/jobcard");
+                }
+                else if (res.ErrorCode == "MATERIAL_NOT_ISSUED")
+                {
+                    materialGateMessage = res.Message;
+                    showMaterialGateModal = true;
+                }
+                else errorMessage = res.Message ?? "Failed to create job card.";
+            }
+        }
+        finally { isSubmitting = false; }
+    }
+
+    private void ShowStatusModal(string message)
+    {
+        nextStageTitle = "Job Card Saved";
+        nextStageMessage = message;
+        showNextStageModal = true;
+    }
+}

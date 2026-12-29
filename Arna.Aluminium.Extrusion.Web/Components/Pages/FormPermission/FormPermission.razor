@@ -1,0 +1,708 @@
+@page "/formpermission"
+@page "/formpermission/{RoleId:int}"
+@page "/form-permission"
+@page "/form-permission/{RoleId:int}"
+@inherits SecuredPageBase
+@namespace Arna.Aluminium.Extrusion.Web.Components.Pages.FormPermission
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Services.AccessControl
+@inject IPermissionService PermissionService
+@inject IRoleService RoleService
+@inject IFormService FormService
+@inject IFormBusinessRulesService BusinessRulesService
+@inject NavigationManager Navigation
+
+<PageTitle>Form Permissions - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <div class="matrix-page-wrapper">
+        <!-- 1. Top Header Card (Clean, buttons moved to bottom) -->
+        <PageHeader Title="Form Permissions"
+                    Description="Configure granular role-based access control matrix across all forms, screens and business actions."
+                    IconClass="bi bi-shield-lock" />
+
+        <!-- 2. Role Selector & Search Filter Bar -->
+        <div class="custom-page-header-card d-flex flex-wrap align-items-center justify-content-between gap-3 mb-2 flex-shrink-0">
+            <div class="d-flex align-items-center gap-3 flex-wrap flex-grow-1">
+                <div class="d-flex align-items-center gap-2" style="min-width: 320px;">
+                    <label class="form-label fw-bold mb-0 text-nowrap small text-dark"><i class="bi bi-person-badge text-primary me-1"></i> Target Role:</label>
+                    <div style="min-width: 220px; flex-grow: 1;">
+                        <SearchableSelect TValue="int"
+                                          Value="@selectedRoleId"
+                                          OnChange="OnRoleSelectedAsync"
+                                          Options="@(availableRoles.Select(r => new SelectOption<int>(r.Id, r.RoleName, $"Level {r.RoleLevel}")))"
+                                          Placeholder="-- Select Role --" />
+                    </div>
+                </div>
+
+                <div class="d-flex align-items-center gap-2 flex-grow-1" style="max-width: 380px;">
+                    <div class="input-group input-group-sm">
+                        <span class="input-group-text bg-white border-end-0 text-muted">
+                            <i class="bi bi-search"></i>
+                        </span>
+                        <input type="text" class="form-control border-start-0" placeholder="Filter forms by name, code or URL..." @bind="searchTerm" @bind:event="oninput" style="height: 36px;" />
+                    </div>
+                </div>
+            </div>
+
+            @if (selectedRoleId > 0 && matrixRows.Any())
+            {
+                var totalRules = matrixRows.SelectMany(r => r.Rules).Count();
+                var grantedRules = matrixRows.SelectMany(r => r.Rules).Count(r => r.IsAllowed);
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge bg-light text-dark border px-2.5 py-1.5" style="font-size: 11.5px; font-weight: 500;">
+                        <i class="bi bi-window-stack text-primary me-1"></i> @matrixRows.Count Forms
+                    </span>
+                    <span class="badge @(grantedRules > 0 ? "bg-success-subtle text-success border-success-subtle" : "bg-light text-muted border") px-2.5 py-1.5" style="font-size: 11.5px; font-weight: 600;">
+                        <i class="bi bi-shield-check me-1"></i> @grantedRules / @totalRules Rules Granted
+                    </span>
+                </div>
+            }
+        </div>
+
+        @if (!string.IsNullOrEmpty(feedbackMessage))
+        {
+            <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show d-flex align-items-center gap-2 py-2 px-3 small rounded-3 mb-2 shadow-xs flex-shrink-0" role="alert">
+                <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill")"></i>
+                <div>@feedbackMessage</div>
+                <button type="button" class="btn-close ms-auto p-2" @onclick="() => feedbackMessage = null"></button>
+            </div>
+        }
+
+        <!-- 3. Permission Matrix Grid -->
+        @if (selectedRoleId <= 0)
+        {
+            <div class="grid-container-card matrix-grid-card text-center justify-content-center py-5">
+                <div class="py-4">
+                    <div class="header-icon-badge mx-auto mb-3" style="width: 52px; height: 52px; font-size: 1.6rem;">
+                        <i class="bi bi-shield-check text-primary"></i>
+                    </div>
+                    <h5 class="fw-bold text-dark">Select a Role to Configure Permissions</h5>
+                    <p class="text-muted small mb-0">Choose a target security role from the dropdown above to view and modify permissions matrix.</p>
+                </div>
+            </div>
+        }
+        else if (isLoadingMatrix)
+        {
+            <div class="grid-container-card matrix-grid-card text-center justify-content-center py-5">
+                <div class="spinner-border text-primary mx-auto" role="status"></div>
+                <p class="text-muted mt-2 mb-0 small">Loading permissions matrix for selected role...</p>
+            </div>
+        }
+        else if (!FilteredMatrixRows.Any())
+        {
+            <div class="grid-container-card matrix-grid-card text-center justify-content-center py-5">
+                <i class="bi bi-window-x text-muted fs-1 d-block mb-2"></i>
+                <h6 class="fw-bold text-dark">No Forms or Rules Found</h6>
+                <p class="text-muted small mb-0">No forms configured in the system matching your search criteria.</p>
+            </div>
+        }
+        else
+        {
+            <div class="grid-container-card matrix-grid-card">
+                <div class="matrix-table-container">
+                    <table class="table matrix-table align-middle mb-0">
+                        <thead>
+                            <tr>
+                                @if (!hasAnyCustomRules)
+                                {
+                                    <th style="width: 20%; min-width: 160px;">
+                                        <i class="bi bi-window-stack text-primary me-1"></i> Form / Screen
+                                    </th>
+                                    <th class="text-center" style="width: 12%; min-width: 90px;">
+                                        <i class="bi bi-code-square text-primary me-1"></i> Code
+                                    </th>
+                                    <th style="width: 16%; min-width: 120px;">
+                                        <i class="bi bi-link-45deg text-primary me-1"></i> Route / URL
+                                    </th>
+                                    <th class="text-center" style="width: 8.5%; min-width: 65px;">
+                                        <div class="matrix-th-cluster cursor-pointer" @onclick="@(() => ToggleAllForAction("VIEW"))" title="Click to toggle all View">
+                                            <span>View</span>
+                                            <i class="bi @(IsColumnAllGranted("VIEW") ? "bi-check-circle-fill text-primary" : "bi-circle text-muted")" style="font-size: 11px;"></i>
+                                        </div>
+                                    </th>
+                                    <th class="text-center" style="width: 8.5%; min-width: 65px;">
+                                        <div class="matrix-th-cluster cursor-pointer" @onclick="@(() => ToggleAllForAction("ADD"))" title="Click to toggle all Add">
+                                            <span>Add</span>
+                                            <i class="bi @(IsColumnAllGranted("ADD") ? "bi-check-circle-fill text-primary" : "bi-circle text-muted")" style="font-size: 11px;"></i>
+                                        </div>
+                                    </th>
+                                    <th class="text-center" style="width: 8.5%; min-width: 65px;">
+                                        <div class="matrix-th-cluster cursor-pointer" @onclick="@(() => ToggleAllForAction("EDIT"))" title="Click to toggle all Edit">
+                                            <span>Edit</span>
+                                            <i class="bi @(IsColumnAllGranted("EDIT") ? "bi-check-circle-fill text-primary" : "bi-circle text-muted")" style="font-size: 11px;"></i>
+                                        </div>
+                                    </th>
+                                    <th class="text-center" style="width: 8.5%; min-width: 65px;">
+                                        <div class="matrix-th-cluster cursor-pointer" @onclick="@(() => ToggleAllForAction("DELETE"))" title="Click to toggle all Delete">
+                                            <span>Delete</span>
+                                            <i class="bi @(IsColumnAllGranted("DELETE") ? "bi-check-circle-fill text-primary" : "bi-circle text-muted")" style="font-size: 11px;"></i>
+                                        </div>
+                                    </th>
+                                    <th class="text-center" style="width: 9%; min-width: 75px;">
+                                        <div class="matrix-th-cluster cursor-pointer" @onclick="@(() => ToggleAllForAction("SHOWINMENU"))" title="Click to toggle all Show in Menu">
+                                            <span>In Menu</span>
+                                            <i class="bi @(IsColumnAllGranted("SHOWINMENU") ? "bi-check-circle-fill text-primary" : "bi-circle text-muted")" style="font-size: 11px;"></i>
+                                        </div>
+                                    </th>
+                                    <th class="text-center" style="width: 9%; min-width: 80px; white-space: nowrap;">
+                                        Row Action
+                                    </th>
+                                }
+                                else
+                                {
+                                    <th style="width: 18%; min-width: 150px;">
+                                        <i class="bi bi-window-stack text-primary me-1"></i> Form / Screen
+                                    </th>
+                                    <th class="text-center" style="width: 10%; min-width: 80px;">
+                                        <i class="bi bi-code-square text-primary me-1"></i> Code
+                                    </th>
+                                    <th style="width: 14%; min-width: 110px;">
+                                        <i class="bi bi-link-45deg text-primary me-1"></i> Route / URL
+                                    </th>
+                                    <th class="text-center" style="width: 7.5%; min-width: 60px;">
+                                        <div class="matrix-th-cluster cursor-pointer" @onclick="@(() => ToggleAllForAction("VIEW"))" title="Click to toggle all View">
+                                            <span>View</span>
+                                            <i class="bi @(IsColumnAllGranted("VIEW") ? "bi-check-circle-fill text-primary" : "bi-circle text-muted")" style="font-size: 11px;"></i>
+                                        </div>
+                                    </th>
+                                    <th class="text-center" style="width: 7.5%; min-width: 60px;">
+                                        <div class="matrix-th-cluster cursor-pointer" @onclick="@(() => ToggleAllForAction("ADD"))" title="Click to toggle all Add">
+                                            <span>Add</span>
+                                            <i class="bi @(IsColumnAllGranted("ADD") ? "bi-check-circle-fill text-primary" : "bi-circle text-muted")" style="font-size: 11px;"></i>
+                                        </div>
+                                    </th>
+                                    <th class="text-center" style="width: 7.5%; min-width: 60px;">
+                                        <div class="matrix-th-cluster cursor-pointer" @onclick="@(() => ToggleAllForAction("EDIT"))" title="Click to toggle all Edit">
+                                            <span>Edit</span>
+                                            <i class="bi @(IsColumnAllGranted("EDIT") ? "bi-check-circle-fill text-primary" : "bi-circle text-muted")" style="font-size: 11px;"></i>
+                                        </div>
+                                    </th>
+                                    <th class="text-center" style="width: 7.5%; min-width: 60px;">
+                                        <div class="matrix-th-cluster cursor-pointer" @onclick="@(() => ToggleAllForAction("DELETE"))" title="Click to toggle all Delete">
+                                            <span>Delete</span>
+                                            <i class="bi @(IsColumnAllGranted("DELETE") ? "bi-check-circle-fill text-primary" : "bi-circle text-muted")" style="font-size: 11px;"></i>
+                                        </div>
+                                    </th>
+                                    <th class="text-center" style="width: 8%; min-width: 70px;">
+                                        <div class="matrix-th-cluster cursor-pointer" @onclick="@(() => ToggleAllForAction("SHOWINMENU"))" title="Click to toggle all Show in Menu">
+                                            <span>In Menu</span>
+                                            <i class="bi @(IsColumnAllGranted("SHOWINMENU") ? "bi-check-circle-fill text-primary" : "bi-circle text-muted")" style="font-size: 11px;"></i>
+                                        </div>
+                                    </th>
+                                    <th style="width: 12%; min-width: 100px;">
+                                        <span>Other Rules</span>
+                                    </th>
+                                    <th class="text-center" style="width: 8%; min-width: 75px; white-space: nowrap;">
+                                        Row Action
+                                    </th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in FilteredMatrixRows)
+                            {
+                                var viewRule = GetRule(row, "VIEW");
+                                var addRule = GetRule(row, "ADD");
+                                var editRule = GetRule(row, "EDIT");
+                                var deleteRule = GetRule(row, "DELETE");
+                                var menuRule = GetRule(row, "SHOWINMENU");
+                                var customRules = GetCustomRules(row);
+
+                                <tr>
+                                    <!-- 1. Screen / Form Name -->
+                                    <td>
+                                        <div class="d-flex align-items-center gap-2" style="min-width: 0;">
+                                            <div class="header-icon-badge" style="width: 26px; height: 26px; font-size: 12px; flex-shrink: 0;">
+                                                <i class="@(string.IsNullOrEmpty(row.Icon) ? "bi bi-app" : row.Icon) text-primary"></i>
+                                            </div>
+                                            <span class="cell-name-bold text-truncate" title="@row.FormName">@row.FormName</span>
+                                        </div>
+                                    </td>
+
+                                    <!-- 2. Form Code -->
+                                    <td class="text-center">
+                                        <code class="code-badge text-truncate d-inline-block" style="max-width: 100%;">@row.FormCode</code>
+                                    </td>
+
+                                    <!-- 3. Route / URL -->
+                                    <td>
+                                        @if (!string.IsNullOrEmpty(row.RouteUrl) && row.RouteUrl != "#")
+                                        {
+                                            <span class="route-code text-truncate d-inline-block" style="max-width: 100%;" title="@row.RouteUrl">@row.RouteUrl</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted small">–</span>
+                                        }
+                                    </td>
+
+                                    <!-- 4. VIEW Column -->
+                                    <td class="text-center">
+                                        <div class="matrix-cell-control">
+                                            @if (viewRule != null)
+                                            {
+                                                <div class="matrix-toggle @(viewRule.IsAllowed ? "active" : "")"
+                                                     @onclick="() => ToggleRule(viewRule)"
+                                                     title="@($"View {row.FormName}: {(viewRule.IsAllowed ? "Granted" : "Revoked")}")">
+                                                    <i class="bi bi-check-lg"></i>
+                                                </div>
+                                            }
+                                            else
+                                            {
+                                                <span class="matrix-null-dash">–</span>
+                                            }
+                                        </div>
+                                    </td>
+
+                                    <!-- 5. ADD Column -->
+                                    <td class="text-center">
+                                        <div class="matrix-cell-control">
+                                            @if (addRule != null)
+                                            {
+                                                <div class="matrix-toggle @(addRule.IsAllowed ? "active" : "")"
+                                                     @onclick="() => ToggleRule(addRule)"
+                                                     title="@($"Add {row.FormName}: {(addRule.IsAllowed ? "Granted" : "Revoked")}")">
+                                                    <i class="bi bi-check-lg"></i>
+                                                </div>
+                                            }
+                                            else
+                                            {
+                                                <span class="matrix-null-dash">–</span>
+                                            }
+                                        </div>
+                                    </td>
+
+                                    <!-- 6. EDIT Column -->
+                                    <td class="text-center">
+                                        <div class="matrix-cell-control">
+                                            @if (editRule != null)
+                                            {
+                                                <div class="matrix-toggle @(editRule.IsAllowed ? "active" : "")"
+                                                     @onclick="() => ToggleRule(editRule)"
+                                                     title="@($"Edit {row.FormName}: {(editRule.IsAllowed ? "Granted" : "Revoked")}")">
+                                                    <i class="bi bi-check-lg"></i>
+                                                </div>
+                                            }
+                                            else
+                                            {
+                                                <span class="matrix-null-dash">–</span>
+                                            }
+                                        </div>
+                                    </td>
+
+                                    <!-- 7. DELETE Column -->
+                                    <td class="text-center">
+                                        <div class="matrix-cell-control">
+                                            @if (deleteRule != null)
+                                            {
+                                                <div class="matrix-toggle @(deleteRule.IsAllowed ? "active" : "")"
+                                                     @onclick="() => ToggleRule(deleteRule)"
+                                                     title="@($"Delete {row.FormName}: {(deleteRule.IsAllowed ? "Granted" : "Revoked")}")">
+                                                <i class="bi bi-check-lg"></i>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <span class="matrix-null-dash">–</span>
+                                        }
+                                    </div>
+                                </td>
+
+                                    <!-- 8. IN MENU Column -->
+                                    <td class="text-center">
+                                        <div class="matrix-cell-control">
+                                            @if (menuRule != null)
+                                            {
+                                                <div class="matrix-toggle @(menuRule.IsAllowed ? "active" : "")"
+                                                     @onclick="() => ToggleRule(menuRule)"
+                                                     title="@($"Show in Menu {row.FormName}: {(menuRule.IsAllowed ? "Granted" : "Revoked")}")">
+                                                    <i class="bi bi-check-lg"></i>
+                                                </div>
+                                            }
+                                            else
+                                            {
+                                                <span class="matrix-null-dash">–</span>
+                                            }
+                                        </div>
+                                    </td>
+
+                                    @if (hasAnyCustomRules)
+                                    {
+                                        <td>
+                                            @if (customRules != null && customRules.Any())
+                                            {
+                                                <div class="d-flex flex-wrap gap-1 align-items-center">
+                                                    @foreach (var cRule in customRules)
+                                                    {
+                                                        <div class="d-inline-flex align-items-center gap-1 px-1.5 py-0.5 rounded-2 border transition @(cRule.IsAllowed ? "bg-primary-subtle text-primary border-primary-subtle" : "bg-light text-muted border")"
+                                                             style="cursor: pointer; font-size: 10.5px; font-weight: 500;"
+                                                             @onclick="() => ToggleRule(cRule)"
+                                                             title="@cRule.RuleName">
+                                                            <i class="bi @(cRule.IsAllowed ? "bi-check-square-fill text-primary" : "bi-square text-muted")"></i>
+                                                            <span>@cRule.RuleCode</span>
+                                                        </div>
+                                                    }
+                                                </div>
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted small">–</span>
+                                            }
+                                        </td>
+                                    }
+
+                                    <td class="text-center">
+                                        @if (row.Rules != null && row.Rules.Any())
+                                        {
+                                            <div class="action-buttons-group justify-content-center">
+                                                <button type="button" class="action-btn" style="background: #f0fdf4; border-color: #bbf7d0; color: #16a34a;" @onclick="() => SetAllRulesInRow(row, true)" title="Grant all actions for this module">
+                                                    <i class="bi bi-check-lg"></i>
+                                                </button>
+                                                <button type="button" class="action-btn" style="background: #fff1f2; border-color: #fecdd3; color: #e11d48;" @onclick="() => SetAllRulesInRow(row, false)" title="Revoke all actions for this module">
+                                                    <i class="bi bi-x-lg"></i>
+                                                </button>
+                                            </div>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- 4. Fixed Bottom Action Bar (Save Permissions, Grant All, Revoke All, Count) -->
+            <div class="matrix-bottom-bar">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="text-muted small">
+                        Showing <strong class="text-dark">@FilteredMatrixRows.Count</strong> of <strong class="text-dark">@matrixRows.Count</strong> forms
+                    </span>
+                    @if (selectedRoleId > 0 && matrixRows.Any())
+                    {
+                        var totalRules = matrixRows.SelectMany(r => r.Rules).Count();
+                        var grantedRules = matrixRows.SelectMany(r => r.Rules).Count(r => r.IsAllowed);
+                        <span class="badge @(grantedRules > 0 ? "bg-success-subtle text-success border-success-subtle" : "bg-light text-muted border") px-2.5 py-1" style="font-size: 11px;">
+                            <i class="bi bi-shield-check me-1"></i> @grantedRules / @totalRules Rules Granted
+                        </span>
+                    }
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <button type="button" class="btn-modern-secondary" @onclick="SelectAllPermissions" disabled="@(selectedRoleId <= 0)" title="Grant all permissions across all modules">
+                        <i class="bi bi-check-all"></i> Grant All
+                    </button>
+                    <button type="button" class="btn-modern-secondary" @onclick="RevokeAllPermissions" disabled="@(selectedRoleId <= 0)" title="Revoke all permissions">
+                        <i class="bi bi-x-circle"></i> Revoke All
+                    </button>
+                    <button type="button" class="btn-modern-primary" @onclick="SavePermissions" disabled="@(isSaving || selectedRoleId <= 0)">
+                        @if (isSaving)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1"></span>
+                            <span>Saving...</span>
+                        }
+                        else
+                        {
+                            <i class="bi bi-check-circle"></i>
+                            <span>Save Permissions</span>
+                        }
+                    </button>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    public class MatrixRowModel
+    {
+        public int FormId { get; set; }
+        public string FormName { get; set; } = string.Empty;
+        public string FormCode { get; set; } = string.Empty;
+        public string RouteUrl { get; set; } = string.Empty;
+        public string Icon { get; set; } = string.Empty;
+        public List<MatrixRuleModel> Rules { get; set; } = new();
+    }
+
+    public class MatrixRuleModel
+    {
+        public int FormRulesId { get; set; }
+        public string RuleName { get; set; } = string.Empty;
+        public string RuleCode { get; set; } = string.Empty;
+        public bool IsAllowed { get; set; }
+    }
+
+    [Parameter]
+    public int? RoleId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "roleId")]
+    public int? RoleIdQuery { get; set; }
+
+    private List<RoleDto> availableRoles = new();
+    private int selectedRoleId = 0;
+    private List<MatrixRowModel> matrixRows = new();
+    private string searchTerm = "";
+    private bool isLoadingMatrix = false;
+    private bool isSaving = false;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback = true;
+    private bool hasAnyCustomRules = false;
+
+    private List<MatrixRowModel> FilteredMatrixRows => matrixRows
+        .Where(r => string.IsNullOrEmpty(searchTerm) ||
+                    r.FormName.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+                    r.FormCode.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+                    (r.RouteUrl != null && r.RouteUrl.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)))
+        .ToList();
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadRoles();
+    }
+
+    private async Task LoadRoles()
+    {
+        try
+        {
+            var res = await RoleService.GetRolesAsync();
+            if (res != null && res.Any())
+            {
+                availableRoles = res;
+                int targetRoleId = 0;
+                if (RoleIdQuery.HasValue && RoleIdQuery.Value > 0 && availableRoles.Any(r => r.Id == RoleIdQuery.Value))
+                {
+                    targetRoleId = RoleIdQuery.Value;
+                }
+                else if (RoleId.HasValue && RoleId.Value > 0 && availableRoles.Any(r => r.Id == RoleId.Value))
+                {
+                    targetRoleId = RoleId.Value;
+                }
+                else
+                {
+                    targetRoleId = availableRoles.First().Id;
+                }
+
+                selectedRoleId = targetRoleId;
+                await LoadMatrix();
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = "Error loading roles: " + ex.Message;
+            isSuccessFeedback = false;
+        }
+    }
+
+    private async Task OnRoleSelectedAsync(int roleId)
+    {
+        selectedRoleId = roleId;
+        await LoadMatrix();
+    }
+
+    private async Task OnRoleChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var roleId))
+        {
+            selectedRoleId = roleId;
+            await LoadMatrix();
+        }
+    }
+
+    private async Task LoadMatrix()
+    {
+        if (selectedRoleId <= 0)
+        {
+            matrixRows.Clear();
+            return;
+        }
+
+        isLoadingMatrix = true;
+        feedbackMessage = null;
+
+        try
+        {
+            var allForms = await FormService.GetFormsAsync() ?? new List<FormDto>();
+            var allRules = await BusinessRulesService.GetAllAsync() ?? new List<FormBusinessRulesDto>();
+            var rolePerms = await PermissionService.GetRolePermissionsAsync(selectedRoleId) ?? new List<FormRulesPermissionDto>();
+
+            bool defaultAll = (selectedRoleId == 1 && !rolePerms.Any());
+
+            var allowedRuleIds = rolePerms
+                .Where(p => p.IsAllowRules)
+                .Select(p => p.FormRulesId)
+                .ToHashSet();
+
+            var standard = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "VIEW", "ADD", "EDIT", "DELETE", "SHOWINMENU" };
+
+            matrixRows = allForms
+                .OrderBy(f => f.DisplayIndex)
+                .Select(f =>
+                {
+                    var formRules = allRules
+                        .Where(r => r.FormId == f.Id && r.IsActive)
+                        .Select(r => new MatrixRuleModel
+                        {
+                            FormRulesId = r.Id,
+                            RuleName = r.Rules,
+                            RuleCode = r.RulesCode,
+                            IsAllowed = defaultAll || allowedRuleIds.Contains(r.Id)
+                        })
+                        .ToList();
+
+                    return new MatrixRowModel
+                    {
+                        FormId = f.Id,
+                        FormName = f.FormName,
+                        FormCode = f.FormCode,
+                        RouteUrl = f.FormUrl,
+                        Icon = f.MenuIconClass ?? "bi bi-app",
+                        Rules = formRules
+                    };
+                })
+                .ToList();
+
+            hasAnyCustomRules = matrixRows.Any(r => r.Rules.Any(ru => !standard.Contains(ru.RuleCode)));
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = "Error loading matrix: " + ex.Message;
+            isSuccessFeedback = false;
+        }
+        finally
+        {
+            isLoadingMatrix = false;
+        }
+    }
+
+    private MatrixRuleModel? GetRule(MatrixRowModel row, string ruleCode)
+    {
+        return row.Rules.FirstOrDefault(r => r.RuleCode.Equals(ruleCode, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private List<MatrixRuleModel> GetCustomRules(MatrixRowModel row)
+    {
+        var standard = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "VIEW", "ADD", "EDIT", "DELETE", "SHOWINMENU" };
+        return row.Rules.Where(r => !standard.Contains(r.RuleCode)).ToList();
+    }
+
+    private bool IsColumnAllGranted(string ruleCode)
+    {
+        var targetRules = FilteredMatrixRows
+            .Select(r => GetRule(r, ruleCode))
+            .Where(r => r != null)
+            .ToList();
+
+        return targetRules.Any() && targetRules.All(r => r!.IsAllowed);
+    }
+
+    private void ToggleAllForAction(string ruleCode)
+    {
+        bool currentState = IsColumnAllGranted(ruleCode);
+        bool newState = !currentState;
+
+        foreach (var row in FilteredMatrixRows)
+        {
+            var rule = GetRule(row, ruleCode);
+            if (rule != null)
+            {
+                rule.IsAllowed = newState;
+            }
+        }
+    }
+
+    private void ToggleRule(MatrixRuleModel rule)
+    {
+        rule.IsAllowed = !rule.IsAllowed;
+    }
+
+    private void SetAllRulesInRow(MatrixRowModel row, bool allow)
+    {
+        foreach (var rule in row.Rules)
+        {
+            rule.IsAllowed = allow;
+        }
+    }
+
+    private void SelectAllPermissions()
+    {
+        foreach (var row in matrixRows)
+        {
+            foreach (var rule in row.Rules)
+            {
+                rule.IsAllowed = true;
+            }
+        }
+    }
+
+    private void RevokeAllPermissions()
+    {
+        foreach (var row in matrixRows)
+        {
+            foreach (var rule in row.Rules)
+            {
+                rule.IsAllowed = false;
+            }
+        }
+    }
+
+    private async Task SavePermissions()
+    {
+        if (selectedRoleId <= 0) return;
+
+        isSaving = true;
+        feedbackMessage = null;
+
+        try
+        {
+            var role = availableRoles.FirstOrDefault(r => r.Id == selectedRoleId);
+            var saveDto = new SaveFormPermissionDto
+            {
+                RoleId = selectedRoleId,
+                RoleName = role?.RoleName ?? "Role",
+                SessionId = CurrentUserId,
+                FormRules = new Dictionary<string, Dictionary<string, bool>>()
+            };
+
+            foreach (var row in matrixRows)
+            {
+                var ruleDict = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+                foreach (var rule in row.Rules)
+                {
+                    ruleDict[rule.FormRulesId.ToString()] = rule.IsAllowed;
+                }
+                saveDto.FormRules[row.FormId.ToString()] = ruleDict;
+            }
+
+            var success = await PermissionService.SavePermissionsAsync(saveDto);
+            if (success)
+            {
+                feedbackMessage = $"Permissions successfully saved for {role?.RoleName}.";
+                isSuccessFeedback = true;
+
+                if (selectedRoleId == CurrentRoleId)
+                {
+                    await UserSessionState.RefreshMenuFormsAsync(FormService, PermissionService, SessionPersistence);
+                }
+            }
+            else
+            {
+                feedbackMessage = "Failed to save permissions.";
+                isSuccessFeedback = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = "Error saving permissions: " + ex.Message;
+            isSuccessFeedback = false;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+}

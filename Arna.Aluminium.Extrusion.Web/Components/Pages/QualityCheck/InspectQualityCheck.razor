@@ -1,0 +1,462 @@
+@page "/qacheck/inspect/{Id:int}"
+@page "/qacheck/view/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IQualityCheckService QualityCheckService
+@inject IReasonCodeService ReasonCodeService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>@(isViewMode ? "View Quality Check" : "Inspect Quality Check") - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else if (isLoading)
+{
+    <div class="p-5 text-center"><div class="spinner-border text-primary"></div></div>
+}
+else if (qc == null)
+{
+    <div class="alert alert-danger">Quality Check record not found or outside your plant scope.</div>
+}
+else
+{
+    <PageHeader Title="@($"Quality Inspection: {qc.CheckNo}")" Description="@($"{qc.CheckType} | GRN: {qc.GrnNo ?? qc.PreparationNo} | Supplier: {qc.SupplierName ?? "Internal"}")" IconClass="bi bi-shield-check">
+        <button type="button" class="btn-modern-secondary" @onclick="@(() => Navigation.NavigateTo("/qacheck"))">
+            <i class="bi bi-arrow-left"></i> Back to Queue
+        </button>
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3">
+            <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+            <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+        </div>
+    }
+
+    <div class="card border-0 shadow-sm mb-3">
+        <div class="card-body">
+            <div class="row g-3 align-items-end">
+                <div class="col-md-2">
+                    <label class="form-label small fw-semibold">Status</label>
+                    <div><span class="badge bg-primary fs-6">@qc.StatusName</span></div>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold">MTC / Lab Certificate No.</label>
+                    <input type="text" class="form-control form-control-sm" @bind="certificateNo" disabled="@isReadOnly" placeholder="e.g. MTC-6063-889" />
+                </div>
+                <div class="col-md-2">
+                    <div class="form-check form-switch mt-4">
+                        <input class="form-check-input" type="checkbox" id="condApproval" @bind="isConditionalApproval" disabled="@isReadOnly" />
+                        <label class="form-check-label small fw-semibold" for="condApproval">Conditional Pass</label>
+                    </div>
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label small fw-semibold">Inspection Remarks</label>
+                    <input type="text" class="form-control form-control-sm" @bind="overallRemarks" disabled="@isReadOnly" placeholder="Lab spectrometer & dimensional verification notes..." />
+                </div>
+            </div>
+
+            @if (qc.ReturnNos.Any())
+            {
+                <div class="mt-3 p-2 bg-warning-subtle rounded border border-warning-subtle d-flex align-items-center justify-content-between">
+                    <span class="small fw-semibold text-dark">
+                        <i class="bi bi-arrow-return-left me-1"></i>Generated Inward Return(s):
+                        @foreach (var idx in Enumerable.Range(0, qc.ReturnNos.Count))
+                        {
+                            <a href="/inwardreturn/view/@qc.ReturnIds[idx]" class="badge bg-warning text-dark text-decoration-none ms-2">@qc.ReturnNos[idx]</a>
+                        }
+                    </span>
+                </div>
+            }
+        </div>
+    </div>
+
+    @foreach (var line in lineModels)
+    {
+        var lineReadOnly = isReadOnly || line.IsReleasedToStock;
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div>
+                    <span class="badge bg-dark me-2">Line #@line.LineNo</span>
+                    <span class="fw-bold">@line.ItemCode — @line.ItemName</span>
+                    <span class="badge bg-light text-secondary border ms-2">@line.ItemType</span>
+                    @if (!string.IsNullOrWhiteSpace(line.HeatNumber))
+                    {
+                        <span class="badge bg-info-subtle text-info border ms-1">Heat: @line.HeatNumber</span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(line.DieCode))
+                    {
+                        <span class="badge bg-primary-subtle text-primary border ms-1">Die: @line.DieCode</span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(line.LotNumber))
+                    {
+                        <span class="badge bg-success ms-1">Released Lot: @line.LotNumber</span>
+                    }
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    @if (!lineReadOnly)
+                    {
+                        <input type="checkbox" class="form-check-input" @bind="line.SelectedForRelease" title="Select for staggered release" />
+                        <button type="button" class="btn btn-outline-success btn-sm" @onclick="() => QuickPassLine(line)">
+                            <i class="bi bi-check2-all"></i> Pass 100%
+                        </button>
+                        <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => QuickRejectLine(line)">
+                            <i class="bi bi-x-circle"></i> Reject 100%
+                        </button>
+                    }
+                    else if (line.IsReleasedToStock)
+                    {
+                        <span class="badge bg-success-subtle text-success border"><i class="bi bi-check-circle-fill me-1"></i>Released to Inventory</span>
+                    }
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="row g-2 mb-3">
+                    <div class="col-md-2">
+                        <label class="form-label small fw-semibold">Received / Sampled Qty</label>
+                        <input type="number" step="0.01" class="form-control form-control-sm" @bind="line.SampledQuantity" disabled="@lineReadOnly" />
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small fw-semibold text-success">Accepted Qty</label>
+                        <input type="number" step="0.01" class="form-control form-control-sm border-success" @bind="line.AcceptedQuantity" @bind:after="() => OnQuantitiesChanged(line)" disabled="@lineReadOnly" />
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small fw-semibold text-danger">Rejected Qty</label>
+                        <input type="number" step="0.01" class="form-control form-control-sm border-danger" @bind="line.RejectedQuantity" @bind:after="() => OnQuantitiesChanged(line)" disabled="@lineReadOnly" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold">Disposition</label>
+                        <SearchableSelect TValue="string"
+                                          Class="searchable-select-sm"
+                                          @bind-Value="line.Disposition"
+                                          Options="@dispositionOptions"
+                                          Disabled="@lineReadOnly"
+                                          Placeholder="Select Disposition" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold">Defect Reason @(line.RejectedQuantity > 0 ? "*" : "")</label>
+                        <SearchableSelect TValue="int?"
+                                          Class="searchable-select-sm"
+                                          @bind-Value="line.ReasonCodeId"
+                                          Options="@reasonCodeOptions"
+                                          Disabled="@lineReadOnly"
+                                          Placeholder="-- Select Reason --"
+                                          AllowClear="true" />
+                    </div>
+                </div>
+
+                <div class="row g-2 mb-3">
+                    <div class="col-md-3">
+                        <label class="form-label small text-muted">Accepted Weight (Kg)</label>
+                        <input type="number" step="0.01" class="form-control form-control-sm" @bind="line.AcceptedWeightKg" disabled="@lineReadOnly" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small text-muted">Rejected Weight (Kg)</label>
+                        <input type="number" step="0.01" class="form-control form-control-sm" @bind="line.RejectedWeightKg" disabled="@lineReadOnly" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small text-muted">Line Remarks</label>
+                        <input type="text" class="form-control form-control-sm" @bind="line.Remarks" disabled="@lineReadOnly" placeholder="Lot observation / lab note" />
+                    </div>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="table table-sm table-bordered align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="width: 32%;">Parameter</th>
+                                <th style="width: 24%;">Expected Spec</th>
+                                <th style="width: 22%;">Measured Value</th>
+                                <th class="text-center" style="width: 10%;">Passed?</th>
+                                <th style="width: 12%;">Notes</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var p in line.Parameters)
+                            {
+                                <tr>
+                                    <td><input type="text" class="form-control form-control-sm" @bind="p.ParameterName" disabled="@lineReadOnly" /></td>
+                                    <td><input type="text" class="form-control form-control-sm" @bind="p.ExpectedSpec" disabled="@lineReadOnly" /></td>
+                                    <td><input type="text" class="form-control form-control-sm" @bind="p.MeasuredValue" disabled="@lineReadOnly" placeholder="Measured reading" /></td>
+                                    <td class="text-center"><input type="checkbox" class="form-check-input" @bind="p.IsPassed" disabled="@lineReadOnly" /></td>
+                                    <td><input type="text" class="form-control form-control-sm" @bind="p.Remarks" disabled="@lineReadOnly" /></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (!isReadOnly)
+    {
+        <div class="d-flex flex-wrap justify-content-end gap-2 mb-4">
+            <FormButton Variant="clear" OnClick="SaveDraftAsync" Disabled="@isSubmitting" IconClass="bi bi-save">
+                Save Draft
+            </FormButton>
+            <FormButton Variant="save" OnClick="ReleaseSelectedAsync" Disabled="@isSubmitting" IconClass="bi bi-box-arrow-in-right">
+                Release Selected Approved Line(s)
+            </FormButton>
+            <FormButton Variant="save" OnClick="CompleteInspectionAsync" Loading="@isSubmitting" IconClass="bi bi-shield-check">
+                Finalize & Release / Route Returns
+            </FormButton>
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    protected override string PagePermissionKey => "/qacheck";
+
+    private QualityCheckDto? qc;
+    private List<ReasonCodeDto> reasonCodes = new();
+    private List<SelectOption<int?>> reasonCodeOptions = new();
+    private readonly List<SelectOption<string>> dispositionOptions = new()
+    {
+        new SelectOption<string>("PENDING", "Pending Decision"),
+        new SelectOption<string>("ACCEPT_TO_STOCK", "Accept 100% to Active Stock"),
+        new SelectOption<string>("PARTIAL_ACCEPT_AND_RETURN", "Partial Accept + Return Defective"),
+        new SelectOption<string>("RETURN_TO_VENDOR", "Reject & Return to Supplier"),
+        new SelectOption<string>("SCRAP", "Scrap / Condemn"),
+        new SelectOption<string>("DIE_REWORK", "Vendor Die Rework Return")
+    };
+    private List<LineInspectionModel> lineModels = new();
+    private string? certificateNo;
+    private bool isConditionalApproval;
+    private string? overallRemarks;
+    private bool isLoading = true;
+    private bool isSubmitting;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback;
+
+    private bool isViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
+    private bool isReadOnly => isViewMode || (qc != null && qc.StatusCode != "PENDING" && qc.StatusCode != "IN_PROGRESS");
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            qc = await QualityCheckService.GetByIdAsync(Id);
+            reasonCodes = await ReasonCodeService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0) ?? new List<ReasonCodeDto>();
+            reasonCodeOptions = reasonCodes
+                .Select(r => new SelectOption<int?>(r.Id, $"{r.ReasonName} ({r.ReasonCode})"))
+                .ToList();
+
+            if (qc != null)
+            {
+                certificateNo = qc.CertificateNo;
+                isConditionalApproval = qc.IsConditionalApproval;
+                overallRemarks = qc.Remarks;
+
+                lineModels = qc.Items.Select(i => new LineInspectionModel
+                {
+                    QualityCheckItemId = i.Id,
+                    LineNo = i.LineNo,
+                    ItemCode = i.ItemCode ?? "",
+                    ItemName = i.ItemName ?? "",
+                    ItemType = i.ItemType,
+                    HeatNumber = i.HeatNumber,
+                    LotNumber = i.LotNumber,
+                    DieCode = i.DieCode,
+                    SampledQuantity = i.SampledQuantity,
+                    AcceptedQuantity = i.AcceptedQuantity > 0 || i.RejectedQuantity > 0 ? i.AcceptedQuantity : i.SampledQuantity,
+                    RejectedQuantity = i.RejectedQuantity,
+                    AcceptedWeightKg = i.AcceptedWeightKg,
+                    RejectedWeightKg = i.RejectedWeightKg,
+                    ReasonCodeId = i.ReasonCodeId,
+                    Disposition = i.Disposition == "PENDING" ? "ACCEPT_TO_STOCK" : i.Disposition,
+                    IsReleasedToStock = i.IsReleasedToStock,
+                    Remarks = i.Remarks,
+                    Parameters = i.Parameters.Select(p => new QualityCheckParameterInputDto
+                    {
+                        Id = p.Id,
+                        ParameterName = p.ParameterName,
+                        ExpectedSpec = p.ExpectedSpec,
+                        MeasuredValue = p.MeasuredValue,
+                        IsPassed = p.IsPassed,
+                        Remarks = p.Remarks
+                    }).ToList()
+                }).ToList();
+            }
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void QuickPassLine(LineInspectionModel line)
+    {
+        line.AcceptedQuantity = line.SampledQuantity;
+        line.RejectedQuantity = 0m;
+        line.Disposition = "ACCEPT_TO_STOCK";
+        foreach (var p in line.Parameters) p.IsPassed = true;
+    }
+
+    private void QuickRejectLine(LineInspectionModel line)
+    {
+        line.AcceptedQuantity = 0m;
+        line.RejectedQuantity = line.SampledQuantity;
+        line.Disposition = line.ItemType == "DIE" ? "DIE_REWORK" : "RETURN_TO_VENDOR";
+        if (!line.ReasonCodeId.HasValue && reasonCodes.Any())
+            line.ReasonCodeId = reasonCodes.First().Id;
+    }
+
+    private static void OnQuantitiesChanged(LineInspectionModel line)
+    {
+        if (line.AcceptedQuantity > 0 && line.RejectedQuantity > 0)
+            line.Disposition = "PARTIAL_ACCEPT_AND_RETURN";
+        else if (line.RejectedQuantity > 0 && line.AcceptedQuantity == 0)
+            line.Disposition = line.ItemType == "DIE" ? "DIE_REWORK" : "RETURN_TO_VENDOR";
+        else if (line.AcceptedQuantity > 0)
+            line.Disposition = "ACCEPT_TO_STOCK";
+    }
+
+    private async Task SaveDraftAsync()
+    {
+        if (qc == null) return;
+        isSubmitting = true;
+        try
+        {
+            var res = await QualityCheckService.SaveDraftAsync(BuildDraftDto());
+            isSuccessFeedback = res.IsSuccess;
+            feedbackMessage = res.Message;
+            if (res.IsSuccess) await LoadData();
+        }
+        catch (Exception ex) { isSuccessFeedback = false; feedbackMessage = ex.Message; }
+        finally { isSubmitting = false; }
+    }
+
+    private async Task ReleaseSelectedAsync()
+    {
+        if (qc == null) return;
+        isSubmitting = true;
+        try
+        {
+            var draftRes = await QualityCheckService.SaveDraftAsync(BuildDraftDto());
+            if (!draftRes.IsSuccess)
+            {
+                isSuccessFeedback = false;
+                feedbackMessage = draftRes.Message;
+                return;
+            }
+
+            var selectedIds = lineModels.Where(x => x.SelectedForRelease && !x.IsReleasedToStock).Select(x => x.QualityCheckItemId).ToList();
+            if (!selectedIds.Any())
+            {
+                isSuccessFeedback = false;
+                feedbackMessage = "Tick the checkbox next to at least one unreleased line to release.";
+                return;
+            }
+
+            var res = await QualityCheckService.ReleaseLinesAsync(new ReleaseQualityLinesDto
+            {
+                QualityCheckId = qc.Id,
+                BranchId = qc.BranchId,
+                PlantId = qc.PlantId,
+                QualityCheckItemIds = selectedIds,
+                ReleasedByUserId = CurrentUserId
+            });
+            isSuccessFeedback = res.IsSuccess;
+            feedbackMessage = res.Message;
+            if (res.IsSuccess) await LoadData();
+        }
+        catch (Exception ex) { isSuccessFeedback = false; feedbackMessage = ex.Message; }
+        finally { isSubmitting = false; }
+    }
+
+    private async Task CompleteInspectionAsync()
+    {
+        if (qc == null) return;
+        isSubmitting = true;
+        try
+        {
+            var dto = new CompleteQualityCheckDto
+            {
+                Id = qc.Id,
+                BranchId = qc.BranchId,
+                PlantId = qc.PlantId,
+                InspectorUserId = CurrentUserId,
+                InspectedDate = DateTime.UtcNow,
+                IsConditionalApproval = isConditionalApproval,
+                CertificateNo = certificateNo,
+                Remarks = overallRemarks,
+                UpdatedBy = CurrentUserId,
+                AutoReleaseAcceptedToStock = true,
+                AutoCreateReturnForRejected = true,
+                Items = lineModels.Select(ToItemDto).ToList()
+            };
+
+            var res = await QualityCheckService.CompleteAsync(dto);
+            isSuccessFeedback = res.IsSuccess;
+            feedbackMessage = res.Message;
+            if (res.IsSuccess) await LoadData();
+        }
+        catch (Exception ex) { isSuccessFeedback = false; feedbackMessage = ex.Message; }
+        finally { isSubmitting = false; }
+    }
+
+    private SaveQualityCheckDraftDto BuildDraftDto() => new()
+    {
+        Id = qc!.Id,
+        BranchId = qc.BranchId,
+        PlantId = qc.PlantId,
+        InspectorUserId = CurrentUserId,
+        InspectedDate = DateTime.UtcNow,
+        IsConditionalApproval = isConditionalApproval,
+        CertificateNo = certificateNo,
+        Remarks = overallRemarks,
+        UpdatedBy = CurrentUserId,
+        Items = lineModels.Select(ToItemDto).ToList()
+    };
+
+    private static QualityCheckItemInspectionDto ToItemDto(LineInspectionModel m) => new()
+    {
+        QualityCheckItemId = m.QualityCheckItemId,
+        SampledQuantity = m.SampledQuantity,
+        AcceptedQuantity = m.AcceptedQuantity,
+        RejectedQuantity = m.RejectedQuantity,
+        AcceptedWeightKg = m.AcceptedWeightKg,
+        RejectedWeightKg = m.RejectedWeightKg,
+        ReasonCodeId = m.ReasonCodeId,
+        Disposition = m.Disposition,
+        Remarks = m.Remarks,
+        Parameters = m.Parameters
+    };
+
+    private sealed class LineInspectionModel
+    {
+        public int QualityCheckItemId { get; set; }
+        public int LineNo { get; set; }
+        public string ItemCode { get; set; } = string.Empty;
+        public string ItemName { get; set; } = string.Empty;
+        public string ItemType { get; set; } = "RAW_MATERIAL";
+        public string? HeatNumber { get; set; }
+        public string? LotNumber { get; set; }
+        public string? DieCode { get; set; }
+        public decimal SampledQuantity { get; set; }
+        public decimal AcceptedQuantity { get; set; }
+        public decimal RejectedQuantity { get; set; }
+        public decimal? AcceptedWeightKg { get; set; }
+        public decimal? RejectedWeightKg { get; set; }
+        public int? ReasonCodeId { get; set; }
+        public string Disposition { get; set; } = "ACCEPT_TO_STOCK";
+        public bool IsReleasedToStock { get; set; }
+        public bool SelectedForRelease { get; set; }
+        public string? Remarks { get; set; }
+        public List<QualityCheckParameterInputDto> Parameters { get; set; } = new();
+    }
+}

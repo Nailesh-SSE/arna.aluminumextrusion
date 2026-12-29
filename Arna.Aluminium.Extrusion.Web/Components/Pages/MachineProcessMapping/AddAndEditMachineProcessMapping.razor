@@ -1,0 +1,328 @@
+@page "/machineprocessmapping/add"
+@page "/machineprocessmapping/edit/{Id:int}"
+@page "/machine-process-mapping/add"
+@page "/machine-process-mapping/edit/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IMachineProcessMappingService MappingService
+@inject IMachineService MachineService
+@inject IProcessMasterService ProcessMasterService
+@inject IBranchService BranchService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>@(Id > 0 ? "Edit Machine Capability" : "Add Machine Capability") - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess || (IsEdit && !CanEditPage) || (!IsEdit && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/machineprocessmapping" ButtonText="Back to Capabilities" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-diagram-2"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">@(Id > 0 ? "Edit Machine Capability" : "Add Machine Process Capability")</h3>
+                    <p class="erp-header-subtitle">@(Id > 0 ? "Update machine and process capability linkage." : "Map a machine to a process it can execute and designate whether it is the machine's primary/default process.")</p>
+                </div>
+            </div>
+            <button type="button" class="btn-erp-back" @onclick="Back">
+                <i class="bi bi-arrow-left"></i> Back to List
+            </button>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading capability...</span>
+                </div>
+            </div>
+        }
+        else if (notFound)
+        {
+            <div class="p-4 text-center flex-grow-1">
+                <div class="alert alert-warning d-inline-block shadow-sm">
+                    <h5 class="fw-bold">Capability Not Found</h5>
+                    <p class="mb-3">The requested record could not be loaded.</p>
+                    <button type="button" class="btn-modern-primary" @onclick="Back">Back to Capabilities</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                    <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+                </div>
+            }
+
+            <EditForm Model="@model" OnValidSubmit="SaveAsync" autocomplete="off" class="erp-form-flex-container">
+                <DataAnnotationsValidator />
+
+                <div class="erp-form-scrollable-body">
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center gap-2 mb-3 fw-bold text-dark" style="font-size: 0.9375rem;">
+                            <i class="bi bi-buildings text-dark"></i>
+                            <span>Enterprise & Machine Capability Scope</span>
+                        </div>
+
+                        <div class="row g-3">
+                            @if (ShouldDisplayBranchField)
+                            {
+                                <div class="col-12 col-md-4">
+                                    <label class="form-label">Branch <span class="text-danger">*</span></label>
+                                    <SearchableSelect TValue="int"
+                                                      Value="model.BranchId"
+                                                      ValueChanged="OnBranchChanged"
+                                                      Options="@(branchList.Select(c => new SelectOption<int>(c.Id, c.BranchName)))"
+                                                      Placeholder="-- Select Branch --" />
+                                    <div class="text-danger small mt-1">
+                                        <ValidationMessage For="@(() => model.BranchId)" />
+                                    </div>
+                                </div>
+                            }
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Machine <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int"
+                                                  Value="model.MachineId"
+                                                  ValueChanged="@((int mId) => model.MachineId = mId)"
+                                                  Options="@(filteredMachineList.Select(m => new SelectOption<int>(m.Id, $"{m.MachineCode} - {m.MachineName} ({m.PlantName})")))"
+                                                  Placeholder="-- Select Machine --" />
+                                <div class="text-danger small mt-1">
+                                    <ValidationMessage For="@(() => model.MachineId)" />
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Process <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int"
+                                                  Value="model.ProcessId"
+                                                  ValueChanged="@((int pId) => model.ProcessId = pId)"
+                                                  Options="@(filteredProcessList.Select(p => new SelectOption<int>(p.Id, $"{p.ProcessCode} - {p.ProcessName}")))"
+                                                  Placeholder="-- Select Process --" />
+                                <div class="text-danger small mt-1">
+                                    <ValidationMessage For="@(() => model.ProcessId)" />
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Default Process</label>
+                                <div class="pt-2">
+                                    <FormSwitch @bind-Value="model.IsDefaultProcess" Label="Designate as primary/default process for this machine" />
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Active Capability</label>
+                                <div class="pt-2">
+                                    <FormSwitch @bind-Value="model.IsActive" Label="Enable capability for production routing" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="erp-form-footer">
+                    <FormButton Variant="clear" OnClick="Back" IconClass="bi bi-x-circle" Disabled="@isSubmitting">
+                        Cancel
+                    </FormButton>
+                    <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check-circle">
+                        @(Id > 0 ? "Update Capability" : "Save Capability")
+                    </FormButton>
+                </div>
+            </EditForm>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    private bool IsEdit => Id > 0;
+
+    private MachineProcessMappingViewModel model = new();
+    private List<BranchDto> branchList = new();
+    private List<MachineDto> allMachineList = new();
+    private List<MachineDto> filteredMachineList = new();
+    private List<ProcessMasterDto> allProcessList = new();
+    private List<ProcessMasterDto> filteredProcessList = new();
+    private bool isLoading = true;
+    private bool notFound = false;
+    private bool isSubmitting = false;
+    private string? errorMessage;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadDropdownsAsync();
+
+        if (IsEdit)
+        {
+            await LoadItemAsync();
+        }
+        else
+        {
+            var defaultComp = UserSessionState.BranchId > 0 ? UserSessionState.BranchId : (branchList.FirstOrDefault()?.Id ?? 1);
+            model = new MachineProcessMappingViewModel
+            {
+                BranchId = defaultComp,
+                IsDefaultProcess = false,
+                IsActive = true
+            };
+            FilterLookups(defaultComp);
+            model.MachineId = filteredMachineList.FirstOrDefault()?.Id ?? 0;
+            model.ProcessId = filteredProcessList.FirstOrDefault()?.Id ?? 0;
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadDropdownsAsync()
+    {
+        try
+        {
+            var branchTask = BranchService.GetAllBranchesAsync();
+            var machineTask = MachineService.GetAllAsync();
+            var processTask = ProcessMasterService.GetAllAsync();
+
+            await Task.WhenAll(branchTask, machineTask, processTask);
+
+            branchList = (await branchTask) ?? new List<BranchDto>();
+            allMachineList = (await machineTask) ?? new List<MachineDto>();
+            allProcessList = (await processTask) ?? new List<ProcessMasterDto>();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading lookups: {ex.Message}";
+        }
+    }
+
+    private void FilterLookups(int compId)
+    {
+        if (!ShouldDisplayBranchField && UserSessionState.BranchId > 0)
+        {
+            compId = UserSessionState.BranchId;
+        }
+        var mList = allMachineList.Where(m => m.BranchId == compId);
+        if (!ShouldDisplayPlantField && UserSessionState.PlantId.HasValue && UserSessionState.PlantId.Value > 0)
+        {
+            mList = mList.Where(m => m.PlantId == UserSessionState.PlantId.Value);
+        }
+        filteredMachineList = mList.ToList();
+        filteredProcessList = allProcessList.Where(p => p.BranchId == compId).ToList();
+    }
+
+    private async Task LoadItemAsync()
+    {
+        try
+        {
+            isLoading = true;
+            var dto = await MappingService.GetByIdAsync(Id);
+            if (dto == null)
+            {
+                notFound = true;
+                return;
+            }
+
+            model = new MachineProcessMappingViewModel
+            {
+                Id = dto.Id,
+                BranchId = dto.BranchId,
+                BranchName = dto.BranchName,
+                MachineId = dto.MachineId,
+                MachineCode = dto.MachineCode,
+                MachineName = dto.MachineName,
+                ProcessId = dto.ProcessId,
+                ProcessCode = dto.ProcessCode,
+                ProcessName = dto.ProcessName,
+                IsDefaultProcess = dto.IsDefaultProcess,
+                IsActive = dto.IsActive
+            };
+            FilterLookups(dto.BranchId);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading mapping: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void OnBranchChanged(int compId)
+    {
+        model.BranchId = compId;
+        FilterLookups(compId);
+        model.MachineId = filteredMachineList.FirstOrDefault()?.Id ?? 0;
+        model.ProcessId = filteredProcessList.FirstOrDefault()?.Id ?? 0;
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            isSubmitting = true;
+            errorMessage = null;
+
+            if (!ShouldDisplayBranchField && UserSessionState.BranchId > 0)
+            {
+                model.BranchId = UserSessionState.BranchId;
+            }
+
+            if (IsEdit)
+            {
+                var updateDto = new UpdateMachineProcessMappingDto
+                {
+                    Id = model.Id,
+                    BranchId = model.BranchId,
+                    MachineId = model.MachineId,
+                    ProcessId = model.ProcessId,
+                    IsDefaultProcess = model.IsDefaultProcess,
+                    IsActive = model.IsActive,
+                    UpdatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1
+                };
+
+                var success = await MappingService.UpdateAsync(updateDto);
+                if (success) Navigation.NavigateTo("/machineprocessmapping");
+                else errorMessage = "Failed to update capability mapping. This process may already be mapped to the machine.";
+            }
+            else
+            {
+                var createDto = new CreateMachineProcessMappingDto
+                {
+                    BranchId = model.BranchId,
+                    MachineId = model.MachineId,
+                    ProcessId = model.ProcessId,
+                    IsDefaultProcess = model.IsDefaultProcess,
+                    IsActive = model.IsActive,
+                    CreatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1
+                };
+
+                var newId = await MappingService.CreateAsync(createDto);
+                if (newId > 0) Navigation.NavigateTo("/machineprocessmapping");
+                else errorMessage = "Failed to create capability mapping. Duplicate mapping detected.";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error saving capability: {ex.Message}";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private void Back() => Navigation.NavigateTo("/machineprocessmapping");
+}

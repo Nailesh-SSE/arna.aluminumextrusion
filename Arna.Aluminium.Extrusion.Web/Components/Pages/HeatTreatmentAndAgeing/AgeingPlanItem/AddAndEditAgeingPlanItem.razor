@@ -1,0 +1,160 @@
+@page "/ageing-plan-item/add"
+@page "/ageing-plan-item/edit/{Id:int}"
+@page "/ageing-plan-item/view/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IAgeingPlanItemService EntityService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core.HeatTreatmentAndAgeing
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>@(IsViewMode ? "View Ageing Plan Item" : (IsEdit ? "Edit Ageing Plan Item" : "Add Ageing Plan Item")) - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (IsCreate && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/ageing-plan-item" ButtonText="Back to Ageing Plan Items" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge"><i class="bi bi-list-check"></i></div>
+                <div>
+                    <h3 class="erp-header-title">@(IsViewMode ? "View Ageing Plan Item" : (IsEdit ? "Edit Ageing Plan Item" : "Add Ageing Plan Item"))</h3>
+                    <p class="erp-header-subtitle">WIP batches allocated to ageing plans.</p>
+                </div>
+            </div>
+            <button type="button" class="btn-erp-back" @onclick="Back"><i class="bi bi-arrow-left"></i> Back to List</button>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1"><div class="spinner-border text-primary"></div></div>
+        }
+        else if (notFound)
+        {
+            <div class="p-4 text-center flex-grow-1">
+                <div class="alert alert-warning d-inline-block shadow-sm">
+                    <h5 class="fw-bold">Record Not Found</h5>
+                    <button type="button" class="btn-modern-primary mt-2" @onclick="Back">Back to List</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                    <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+                </div>
+            }
+
+            <EditForm Model="@model" OnValidSubmit="SaveAsync" autocomplete="off" class="erp-form-flex-container">
+                <DataAnnotationsValidator />
+                <div class="erp-form-scrollable-body">
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                            <span class="fw-bold text-dark"><i class="bi bi-info-circle me-1"></i>AgeingPlanItem Details</span>
+                            @if (IsViewMode) { <span class="badge bg-secondary-subtle text-secondary border">Read-Only</span> }
+                        </div>
+                        <div class="row g-3">
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Ageing Plan Id</label>
+                                <input type="number" step="1" class="form-control" @bind="model.AgeingPlanId" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Production Batch Id</label>
+                                <input type="number" step="1" class="form-control" @bind="model.ProductionBatchId" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Temper Id</label>
+                                <input type="number" step="1" class="form-control" @bind="model.TemperId" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Source WIPBatch Id</label>
+                                <input type="number" step="1" class="form-control" @bind="model.SourceWIPBatchId" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Planned Quantity</label>
+                                <input type="number" step="0.001" class="form-control" @bind="model.PlannedQuantity" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Uom Id</label>
+                                <input type="number" step="1" class="form-control" @bind="model.UomId" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Planned Weight</label>
+                                <input type="number" step="0.001" class="form-control" @bind="model.PlannedWeight" disabled="@IsViewMode" />
+                            </div>
+                            <div class="col-12 col-md-4 d-flex align-items-center pt-3">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="fld_IsActive" @bind="model.IsActive" disabled="@IsViewMode" />
+                                    <label class="form-check-label" for="fld_IsActive">Active</label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                @if (!IsViewMode)
+                {
+                    <div class="erp-form-footer-card">
+                        <button type="button" class="btn-modern-secondary" @onclick="Back">Cancel</button>
+                        <button type="submit" class="btn-modern-primary" disabled="@isSaving">
+                            @if (isSaving) { <span class="spinner-border spinner-border-sm me-1"></span> }
+                            <i class="bi bi-check-lg"></i> @(IsEdit ? "Update" : "Save")
+                        </button>
+                    </div>
+                }
+            </EditForm>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    private AgeingPlanItemRecordDto model = new() { IsActive = true };
+    private bool isLoading;
+    private bool isSaving;
+    private bool notFound;
+    private string? errorMessage;
+
+    private bool IsViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
+    private bool IsEdit => Id > 0 && !IsViewMode;
+    private bool IsCreate => Id <= 0 && !IsViewMode;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Id > 0)
+        {
+            isLoading = true;
+            try
+            {
+                var res = await EntityService.GetByIdAsync(Id);
+                if (res.IsSuccess && res.Data != null) model = res.Data;
+                else notFound = true;
+            }
+            catch (Exception ex) { errorMessage = ex.Message; }
+            finally { isLoading = false; }
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (isSaving || IsViewMode) return;
+        isSaving = true;
+        errorMessage = null;
+        try
+        {
+            var res = IsEdit ? await EntityService.UpdateAsync(Id, model) : await EntityService.CreateAsync(model);
+            if (res.IsSuccess) Back();
+            else errorMessage = res.Message;
+        }
+        catch (Exception ex) { errorMessage = ex.Message; }
+        finally { isSaving = false; }
+    }
+
+    private void Back() => Navigation.NavigateTo("/ageing-plan-item");
+}

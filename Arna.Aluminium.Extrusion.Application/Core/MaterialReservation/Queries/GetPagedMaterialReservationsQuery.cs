@@ -1,0 +1,49 @@
+using Arna.Aluminium.Extrusion.Application.Common.Interfaces;
+using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos;
+using Arna.Aluminium.Extrusion.Share.Models;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Arna.Aluminium.Extrusion.Application.Core.MaterialReservation.Queries;
+
+public record GetPagedMaterialReservationsQuery(
+    int BranchId = 0,
+    int PlantId = 0,
+    IReadOnlyCollection<int>? AllowedPlantIds = null,
+    PagedQueryRequest? Paging = null) : IRequest<PagedResult<MaterialReservationDto>>;
+
+public class GetPagedMaterialReservationsQueryHandler : IRequestHandler<GetPagedMaterialReservationsQuery, PagedResult<MaterialReservationDto>>
+{
+    private readonly IApplicationDbContext _context;
+    private readonly ISender _sender;
+
+    public GetPagedMaterialReservationsQueryHandler(IApplicationDbContext context, ISender sender)
+    {
+        _context = context;
+        _sender = sender;
+    }
+
+    public async Task<PagedResult<MaterialReservationDto>> Handle(GetPagedMaterialReservationsQuery request, CancellationToken cancellationToken)
+    {
+        var paging = request.Paging ?? new PagedQueryRequest();
+        int pageNumber = paging.NormalizedPageNumber;
+        int pageSize = paging.NormalizedPageSize;
+        string? search = string.IsNullOrWhiteSpace(paging.SearchTerm) ? null : paging.SearchTerm.Trim();
+
+        var countQuery = _context.MaterialReservation.AsNoTracking().Where(r => !r.IsDelete);
+        if (request.BranchId > 0) countQuery = countQuery.Where(r => r.BranchId == request.BranchId);
+        if (request.PlantId > 0) countQuery = countQuery.Where(r => r.PlantId == request.PlantId);
+        if (request.AllowedPlantIds != null && request.AllowedPlantIds.Any()) countQuery = countQuery.Where(r => request.AllowedPlantIds.Contains(r.PlantId));
+
+        int totalCount = await countQuery.CountAsync(cancellationToken);
+        var items = totalCount == 0
+            ? new List<MaterialReservationDto>()
+            : await _sender.Send(new GetAllMaterialReservationsQuery(request.BranchId, request.PlantId, request.AllowedPlantIds, pageNumber, pageSize, search), cancellationToken);
+
+        return new PagedResult<MaterialReservationDto> { Items = items, TotalCount = totalCount, PageNumber = pageNumber, PageSize = pageSize };
+    }
+}

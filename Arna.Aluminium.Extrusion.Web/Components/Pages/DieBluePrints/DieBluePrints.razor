@@ -1,0 +1,414 @@
+@page "/dieblueprints"
+@page "/die-blueprints"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IDieBluePrintsService BluePrintsService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using BlazorBootstrap
+
+<PageTitle>Die Blueprints - Arna Aluminium ERP</PageTitle>
+
+@if (IsCheckingAuth)
+{
+    <div class="d-flex align-items-center justify-content-center min-vh-50 py-5">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Checking authorization...</span>
+        </div>
+    </div>
+}
+else if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    @if (isLoading)
+    {
+        <div class="d-flex align-items-center justify-content-center min-vh-50 py-5">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Loading die blueprints...</span>
+            </div>
+        </div>
+    }
+    else
+    {
+        <PageHeader Title="Die Blueprints" Description="CAD design, tooling engineering specifications, and blueprint development cases for new profiles." IconClass="bi bi-file-earmark-ruled">
+            <button type="button" class="btn-modern-secondary" @onclick="LoadData" disabled="@isLoading">
+                <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
+            </button>
+            @if (CanCreatePage)
+            {
+                <button type="button" class="btn-modern-primary" @onclick="NavigateToAdd">
+                    <i class="bi bi-plus-lg"></i> Add Blueprint
+                </button>
+            }
+        </PageHeader>
+
+        @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+        {
+            <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">
+                <i class="bi @(isSuccessFeedback ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") me-2"></i>@feedbackMessage
+                <button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button>
+            </div>
+        }
+
+        <DataGrid TItem="DieBluePrintsViewModel"
+                  Items="@FilteredList"
+                  IsLoading="@isLoading"
+                  SearchPlaceholder="Search Blueprint #, Profile, Review #, Engineer, Status, Remarks..."
+                  SearchPredicate="@((d, term) => MatchesSearch(d, term))"
+                  DefaultPageSize="10"
+                  ColSpan="10">
+            <FilterToolbarContent>
+                <div style="width: 200px;">
+                    <SearchableSelect TValue="string"
+                                      Class="searchable-select-sm"
+                                      Value="@selectedType"
+                                      ValueChanged="@((string val) => { selectedType = val ?? ""; ApplyFilters(); })"
+                                      Options="@developmentTypeOptions"
+                                      Placeholder="All Development Types"
+                                      AllowClear="true" />
+                </div>
+
+                <div class="erp-filter-segmented" role="tablist">
+                    <button type="button"
+                            class="erp-filter-tab @(selectedStatus == "ALL" ? "active" : "")"
+                            @onclick='@(() => SetStatusFilter("ALL"))'>
+                        <span>All</span>
+                        <span class="erp-filter-badge">@allList.Count</span>
+                    </button>
+                    <button type="button"
+                            class="erp-filter-tab @(selectedStatus == "PENDING" ? "active" : "")"
+                            @onclick='@(() => SetStatusFilter("PENDING"))'>
+                        <span class="text-warning">Pending</span>
+                        <span class="erp-filter-badge bg-warning-subtle text-warning">@allList.Count(x => IsPendingStatus(x))</span>
+                    </button>
+                    <button type="button"
+                            class="erp-filter-tab @(selectedStatus == "UNDER_CORRECTION" ? "active" : "")"
+                            @onclick='@(() => SetStatusFilter("UNDER_CORRECTION"))'>
+                        <span class="text-danger">Correction</span>
+                        <span class="erp-filter-badge bg-danger-subtle text-danger">@allList.Count(x => IsCorrectionStatus(x))</span>
+                    </button>
+                    <button type="button"
+                            class="erp-filter-tab @(selectedStatus == "APPROVED" ? "active" : "")"
+                            @onclick='@(() => SetStatusFilter("APPROVED"))'>
+                        <span class="text-success">Completed</span>
+                        <span class="erp-filter-badge bg-success-subtle text-success">@allList.Count(x => IsCompletedStatus(x))</span>
+                    </button>
+                </div>
+            </FilterToolbarContent>
+            <HeaderContent>
+                <th class="text-center" style="width: 60px;">NO</th>
+                <DataGridColumnHeader Title="DEV NO" PropertyName="DevelopmentNo" Style="width: 150px;" />
+                <DataGridColumnHeader Title="PROFILE" PropertyName="ProfileCode" Style="width: 160px;" />
+                <DataGridColumnHeader Title="TECH REVIEW" PropertyName="ReviewNo" Style="width: 140px;" />
+                <DataGridColumnHeader Title="DIE" PropertyName="DieCode" Style="width: 140px;" />
+                @if (ShouldDisplayPlantField)
+                {
+                    <DataGridColumnHeader Title="PLANT" PropertyName="PlantName" Style="width: 140px;" />
+                }
+                <DataGridColumnHeader Title="REQUESTED BY" PropertyName="RequestedByUserName" Style="width: 150px;" />
+                <DataGridColumnHeader Title="STATUS" PropertyName="StatusName" Style="width: 140px;" />
+                <DataGridColumnHeader Title="REQUIRED DATE" PropertyName="RequiredDate" Style="width: 130px;" />
+                @if (CanViewPage || CanEditPage || CanDeletePage)
+                {
+                    <th class="text-center" style="width: 140px;">ACTIONS</th>
+                }
+            </HeaderContent>
+            <RowTemplate Context="row">
+                <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
+                <td>
+                    <code class="code-badge">@row.Item.DevelopmentNo</code>
+                    @if (row.Item.HasReadyForPreparation)
+                    {
+                        <span class="badge bg-success-subtle text-success border border-success-subtle ms-1" title="Ready for Toolroom Preparation">
+                            <i class="bi bi-check-circle-fill"></i> Ready for Prep
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="badge bg-warning-subtle text-warning border border-warning-subtle ms-1" title="Pending Toolroom Release">
+                            <i class="bi bi-clock"></i> Draft
+                        </span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(row.Item.DieBluePrintsDocument))
+                    {
+                        <span class="badge bg-info-subtle text-info border border-info-subtle ms-1" title="CAD Document Attached">
+                            <i class="bi bi-paperclip"></i> Doc
+                        </span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(row.Item.RequestedCorrection))
+                    {
+                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle ms-1" title="@row.Item.RequestedCorrection">
+                            <i class="bi bi-wrench"></i> Correction
+                        </span>
+                    }
+                    <div class="text-muted small">@row.Item.DevelopmentType</div>
+                </td>
+                <td>
+                    <div>
+                        <span class="cell-name-bold">@row.Item.ProfileCode</span>
+                        <div class="text-muted small">@row.Item.ProfileName</div>
+                    </div>
+                </td>
+                <td><span class="badge bg-light text-secondary border">@row.Item.ReviewNo</span></td>
+                <td>
+                    @if (!string.IsNullOrEmpty(row.Item.DieCode))
+                    {
+                        <span class="fw-medium text-dark"><i class="bi bi-disc text-primary me-1"></i>@row.Item.DieCode</span>
+                    }
+                    else
+                    {
+                        <span class="text-muted small fst-italic">Pending Creation</span>
+                    }
+                </td>
+                @if (ShouldDisplayPlantField)
+                {
+                    <td><span class="badge bg-light text-dark border">@row.Item.PlantName</span></td>
+                }
+                <td><span class="small">@row.Item.RequestedByUserName</span></td>
+                <td>
+                    <span class="@GetStatusBadgeClass(row.Item.StatusCode)">
+                        @(string.IsNullOrWhiteSpace(row.Item.StatusName) ? "Draft" : row.Item.StatusName)
+                    </span>
+                </td>
+                <td><span>@(row.Item.RequiredDate.HasValue ? row.Item.RequiredDate.Value.ToString("dd-MMM-yyyy") : "—")</span></td>
+                @if (CanViewPage || CanEditPage || CanDeletePage)
+                {
+                    <td class="text-center">
+                        <div class="action-buttons-group justify-content-center">
+                            @if (CanViewPage)
+                            {
+                                <button type="button" class="action-btn action-btn-view" title="View Blueprint" @onclick="() => NavigateToView(row.Item.Id)">
+                                    <i class="bi bi-eye"></i>
+                                </button>
+                            }
+                            @if (CanEditPage && row.Item.CanEdit)
+                            {
+                                <button type="button" class="action-btn action-btn-edit" title="Edit Blueprint" @onclick="() => NavigateToEdit(row.Item.Id)">
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                            }
+                            @if (CanDeletePage && row.Item.CanDelete)
+                            {
+                                <button type="button" class="action-btn action-btn-delete" title="Delete Blueprint" @onclick="() => ConfirmDelete(row.Item)">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            }
+                        </div>
+                    </td>
+                }
+            </RowTemplate>
+        </DataGrid>
+    }
+}
+
+@code {
+    private List<DieBluePrintsViewModel> allList = new();
+    private List<DieBluePrintsViewModel> FilteredList = new();
+    private bool isLoading = true;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback = true;
+    private string searchTerm = "";
+    private string selectedType = "";
+    private string selectedStatus = "ALL";
+
+    private readonly List<SelectOption<string>> developmentTypeOptions = new()
+    {
+        new SelectOption<string>("NEW_CUSTOM", "New Custom"),
+        new SelectOption<string>("REPLACEMENT", "Replacement"),
+        new SelectOption<string>("MODIFICATION", "Modification")
+    };
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            var branchId = UserSessionState.BranchId;
+            var plantId = UserSessionState.PlantId ?? 0;
+            var dtos = await BluePrintsService.GetAllAsync(branchId, plantId);
+
+            allList = dtos?.Select(d => new DieBluePrintsViewModel
+            {
+                Id = d.Id,
+                DevelopmentNo = d.DevelopmentNo,
+                BranchId = d.BranchId,
+                BranchName = d.BranchName,
+                PlantId = d.PlantId,
+                PlantName = d.PlantName,
+                DieBluePrintsImage = d.DieBluePrintsImage,
+                TechnicalFeasibilityReviewId = d.TechnicalFeasibilityReviewId,
+                ReviewNo = d.ReviewNo,
+                ProfileId = d.ProfileId,
+                ProfileCode = d.ProfileCode,
+                ProfileName = d.ProfileName,
+                DieId = d.DieId,
+                DieCode = d.DieCode,
+                DieName = d.DieName,
+                DevelopmentType = d.DevelopmentType,
+                RequestedByUserId = d.RequestedByUserId,
+                RequestedByUserName = d.RequestedByUserName,
+                StatusId = d.StatusId,
+                StatusCode = d.StatusCode,
+                StatusName = d.StatusName,
+                RequiredDate = d.RequiredDate,
+                Remarks = d.Remarks,
+                RequestedCorrection = d.RequestedCorrection,
+                HasReadyForPreparation = d.HasReadyForPreparation,
+                DieBluePrintsDocument = d.DieBluePrintsDocument,
+                IsActive = d.IsActive,
+                CanEdit = d.CanEdit,
+                CanDelete = d.CanDelete,
+                CanToggleActive = d.CanToggleActive,
+                ActionLockReason = d.ActionLockReason
+            }).ToList() ?? new List<DieBluePrintsViewModel>();
+
+            ApplyFilters();
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error loading blueprints: {ex.Message}";
+            isSuccessFeedback = false;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void OnSearchInput(ChangeEventArgs e)
+    {
+        searchTerm = e.Value?.ToString() ?? "";
+        ApplyFilters();
+    }
+
+    private void ClearSearch()
+    {
+        searchTerm = "";
+        ApplyFilters();
+    }
+
+    private void OnTypeChanged(ChangeEventArgs e)
+    {
+        selectedType = e.Value?.ToString() ?? "";
+        ApplyFilters();
+    }
+
+    private void SetStatusFilter(string status)
+    {
+        selectedStatus = status;
+        ApplyFilters();
+    }
+
+    private void ApplyFilters()
+    {
+        var query = allList.AsEnumerable();
+
+        if (!string.IsNullOrWhiteSpace(searchTerm))
+        {
+            var term = searchTerm.Trim().ToLower();
+            query = query.Where(x =>
+                (x.DevelopmentNo != null && x.DevelopmentNo.ToLower().Contains(term)) ||
+                (x.ProfileCode != null && x.ProfileCode.ToLower().Contains(term)) ||
+                (x.ProfileName != null && x.ProfileName.ToLower().Contains(term)) ||
+                (x.ReviewNo != null && x.ReviewNo.ToLower().Contains(term)) ||
+                (x.RequestedByUserName != null && x.RequestedByUserName.ToLower().Contains(term)) ||
+                (x.DieCode != null && x.DieCode.ToLower().Contains(term)));
+        }
+
+        if (!string.IsNullOrWhiteSpace(selectedType))
+        {
+            query = query.Where(x => string.Equals(x.DevelopmentType, selectedType, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (selectedStatus == "PENDING" || selectedStatus == "IN_DESIGN")
+        {
+            query = query.Where(x => IsPendingStatus(x));
+        }
+        else if (selectedStatus == "APPROVED" || selectedStatus == "COMPLETED")
+        {
+            query = query.Where(x => IsCompletedStatus(x));
+        }
+        else if (selectedStatus == "UNDER_CORRECTION")
+        {
+            query = query.Where(x => IsCorrectionStatus(x));
+        }
+
+        FilteredList = query.ToList();
+    }
+
+    private static bool MatchesSearch(DieBluePrintsViewModel d, string term)
+    {
+        if (string.IsNullOrWhiteSpace(term)) return true;
+        var t = term.Trim();
+        return (d.DevelopmentNo != null && d.DevelopmentNo.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (d.ProfileCode != null && d.ProfileCode.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (d.ProfileName != null && d.ProfileName.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (d.ReviewNo != null && d.ReviewNo.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (d.DieCode != null && d.DieCode.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (d.RequestedByUserName != null && d.RequestedByUserName.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (d.DevelopmentType != null && d.DevelopmentType.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (d.StatusName != null && d.StatusName.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (d.StatusCode != null && d.StatusCode.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (d.PlantName != null && d.PlantName.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (d.RequestedCorrection != null && d.RequestedCorrection.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (d.Remarks != null && d.Remarks.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (d.RequiredDate.HasValue && (d.RequiredDate.Value.ToString("dd-MMM-yyyy").Contains(t, StringComparison.OrdinalIgnoreCase) || d.RequiredDate.Value.ToString("dd MMM yyyy").Contains(t, StringComparison.OrdinalIgnoreCase))) ||
+               (d.HasReadyForPreparation && ("ready".Contains(t, StringComparison.OrdinalIgnoreCase) || "prep ready".Contains(t, StringComparison.OrdinalIgnoreCase))) ||
+               (IsPendingStatus(d) && "pending".Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+               (IsCompletedStatus(d) && ("approved".Contains(t, StringComparison.OrdinalIgnoreCase) || "complete".Contains(t, StringComparison.OrdinalIgnoreCase))) ||
+               (IsCorrectionStatus(d) && "correction".Contains(t, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsCompletedStatus(DieBluePrintsViewModel x) =>
+        x.StatusCode == "APPROVED" || x.StatusCode == "COMPLETED";
+
+    private static bool IsCorrectionStatus(DieBluePrintsViewModel x) =>
+        !IsCompletedStatus(x) && (x.StatusCode == "UNDER_CORRECTION" || !string.IsNullOrWhiteSpace(x.RequestedCorrection));
+
+    private static bool IsPendingStatus(DieBluePrintsViewModel x) =>
+        !IsCompletedStatus(x) && !IsCorrectionStatus(x) && x.StatusCode != "CANCELLED" && x.StatusCode != "REJECTED";
+
+    private string GetStatusBadgeClass(string? code) => code switch
+    {
+        "APPROVED" or "COMPLETED" => "badge bg-success-subtle text-success border border-success-subtle",
+        "UNDER_CORRECTION" => "badge bg-danger-subtle text-danger border border-danger-subtle",
+        "IN_DESIGN" or "PENDING" => "badge bg-warning-subtle text-warning border border-warning-subtle",
+        "CANCELLED" => "badge bg-danger-subtle text-danger border border-danger-subtle",
+        _ => "badge bg-secondary-subtle text-secondary border border-secondary-subtle"
+    };
+
+    private void NavigateToAdd() => Navigation.NavigateTo("/dieblueprints/add");
+    private void NavigateToEdit(int id) => Navigation.NavigateTo($"/dieblueprints/edit/{id}");
+    private void NavigateToView(int id) => Navigation.NavigateTo($"/dieblueprints/view/{id}");
+
+    private async Task ConfirmDelete(DieBluePrintsViewModel item)
+    {
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", $"Are you sure you want to delete Blueprint '{item.DevelopmentNo}'?");
+        if (confirmed)
+        {
+            var success = await BluePrintsService.DeleteAsync(item.Id);
+            if (success)
+            {
+                feedbackMessage = $"Blueprint '{item.DevelopmentNo}' deleted successfully.";
+                isSuccessFeedback = true;
+                await LoadData();
+            }
+            else
+            {
+                feedbackMessage = "Failed to delete Blueprint. Please verify permissions or dependencies.";
+                isSuccessFeedback = false;
+            }
+        }
+    }
+}

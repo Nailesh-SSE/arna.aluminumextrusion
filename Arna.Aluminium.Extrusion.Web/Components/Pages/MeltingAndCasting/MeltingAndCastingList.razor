@@ -1,0 +1,91 @@
+@page "/melting-casting"
+
+<PageTitle>Melting & Casting Overview - Arna Aluminium ERP</PageTitle>
+@inherits SecuredPageBase
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@inject IMeltingAndCastingService MeltService
+
+<div class="container-fluid py-3">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h4 class="mb-0">Melting & Casting Overview</h4>
+            <small class="text-muted">Melting heats, spectroscopy chemistry, billet casting, and homogenization batches.</small>
+        </div>
+        <button class="btn btn-outline-primary btn-sm" @onclick="LoadDataAsync">
+            <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+        </button>
+    </div>
+
+    <ul class="nav nav-tabs mb-3">
+        <li class="nav-item"><button class="nav-link @(_tab == "melting" ? "active" : "")" @onclick='() => _tab = "melting"'>Melting Batches (@_melting.Count)</button></li>
+        <li class="nav-item"><button class="nav-link @(_tab == "casting" ? "active" : "")" @onclick='() => _tab = "casting"'>Casting Batches (@_casting.Count)</button></li>
+        <li class="nav-item"><button class="nav-link @(_tab == "homog" ? "active" : "")" @onclick='() => _tab = "homog"'>Homogenization (@_homog.Count)</button></li>
+    </ul>
+
+    @if (_loading)
+    {
+        <div class="text-center py-4"><div class="spinner-border text-primary"></div></div>
+    }
+    else if (_tab == "melting")
+    {
+        <div class="card shadow-sm"><div class="table-responsive"><table class="table table-hover table-sm mb-0">
+            <thead class="table-light"><tr><th>Code</th><th>Heat No</th><th class="text-end">Input (kg)</th><th class="text-end">Output (kg)</th><th class="text-end">Rejected (kg)</th><th>Status</th></tr></thead>
+            <tbody>
+                @foreach (var m in _melting)
+                {
+                    <tr><td class="fw-semibold">@m.Code</td><td>@m.HeatNo</td><td class="text-end">@m.TotalInputWeight.ToString("N2")</td><td class="text-end">@m.TotalOutputWeight.ToString("N2")</td><td class="text-end">@m.RejectedWeight.ToString("N2")</td><td><span class="badge bg-secondary">@m.StatusCode</span></td></tr>
+                }
+                @if (_melting.Count == 0) { <tr><td colspan="6" class="text-center text-muted py-4">No melting batches found.</td></tr> }
+            </tbody>
+        </table></div></div>
+    }
+    else if (_tab == "casting")
+    {
+        <div class="card shadow-sm"><div class="table-responsive"><table class="table table-hover table-sm mb-0">
+            <thead class="table-light"><tr><th>Batch No</th><th>Alloy Id</th><th class="text-end">Weight (kg)</th><th class="text-end">Loss (kg)</th><th>Output Lot Id</th></tr></thead>
+            <tbody>
+                @foreach (var c in _casting)
+                {
+                    <tr><td class="fw-semibold">@c.BatchNo</td><td>@c.AlloyId</td><td class="text-end">@(c.Weight?.ToString("N2") ?? "-")</td><td class="text-end">@(c.LossWeight?.ToString("N2") ?? "-")</td><td>@(c.OutputLotId?.ToString() ?? "-")</td></tr>
+                }
+                @if (_casting.Count == 0) { <tr><td colspan="5" class="text-center text-muted py-4">No casting batches found.</td></tr> }
+            </tbody>
+        </table></div></div>
+    }
+    else
+    {
+        <div class="card shadow-sm"><div class="table-responsive"><table class="table table-hover table-sm mb-0">
+            <thead class="table-light"><tr><th>Batch No</th><th>Furnace Process Id</th><th class="text-end">Target Temp (°C)</th><th class="text-end">Target Soak (min)</th></tr></thead>
+            <tbody>
+                @foreach (var h in _homog)
+                {
+                    <tr><td class="fw-semibold">@h.BatchNo</td><td>@h.FurnaceMachineProcessId</td><td class="text-end">@h.TargetTemperature.ToString("N1")</td><td class="text-end">@h.TargetSoakTimeMinutes</td></tr>
+                }
+                @if (_homog.Count == 0) { <tr><td colspan="4" class="text-center text-muted py-4">No homogenization batches found.</td></tr> }
+            </tbody>
+        </table></div></div>
+    }
+</div>
+
+@code {
+    private string _tab = "melting";
+    private bool _loading;
+    private List<MeltingBatchDto> _melting = new();
+    private List<CastingBatchDto> _casting = new();
+    private List<HomogenizationBatchDto> _homog = new();
+
+    protected override async Task OnInitializedAsync() => await LoadDataAsync();
+
+    private async Task LoadDataAsync()
+    {
+        _loading = true;
+        try
+        {
+            _melting = await MeltService.GetMeltingBatchesAsync();
+            _casting = await MeltService.GetCastingBatchesAsync();
+            _homog = await MeltService.GetHomogenizationBatchesAsync();
+        }
+        finally { _loading = false; }
+    }
+}

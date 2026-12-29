@@ -1,0 +1,140 @@
+@page "/access-denied"
+@namespace Arna.Aluminium.Extrusion.Web.Components.Common
+@using Arna.Aluminium.Extrusion.Web.Services.AccessControl
+@inject NavigationManager Navigation
+@inject UserSessionStateService UserSessionState
+@inject SessionPersistenceService SessionPersistence
+@inject IJSRuntime JSRuntime
+
+<PageTitle>Access Denied - Arna Aluminium ERP</PageTitle>
+
+@if (isCheckingAuth)
+{
+    <div class="d-flex justify-content-center align-items-center" style="min-height: 70vh;">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Checking authorization...</span>
+        </div>
+    </div>
+}
+else if (!UserSessionState.IsLoggedIn)
+{
+    <div class="d-flex justify-content-center align-items-center" style="min-height: 70vh;">
+        <div class="text-center p-4">
+            <p class="text-muted mb-2">You are not logged in. Redirecting to login...</p>
+            <a href="/login" class="btn btn-primary btn-sm">Go to Login</a>
+        </div>
+    </div>
+}
+else
+{
+    <div class="access-denied-wrapper d-flex align-items-center justify-content-center p-3" style="min-height: 70vh;">
+        <div class="text-center p-4 p-md-5 bg-white rounded-4 shadow-sm border" style="max-width: 520px; width: 100%;">
+            <div class="rounded-circle bg-danger bg-opacity-10 d-inline-flex align-items-center justify-content-center mb-4" style="width: 80px; height: 80px;">
+                <i class="bi bi-shield-x text-danger" style="font-size: 2.75rem;"></i>
+            </div>
+            
+            <h2 class="fw-bold text-dark mb-2">Access Denied</h2>
+            <p class="text-muted mb-3" style="font-size: 0.95rem; line-height: 1.5;">
+                @(string.IsNullOrWhiteSpace(Message) ? "You do not have sufficient permissions to view this screen or perform this business action." : Message)
+            </p>
+
+            <div class="bg-light p-3 rounded-3 border mb-4 text-start small">
+                <div class="d-flex justify-content-between py-1 border-bottom">
+                    <span class="text-muted">User Account:</span>
+                    <span class="fw-semibold text-dark">@UserSessionState.FullName (@UserSessionState.UserName)</span>
+                </div>
+                <div class="d-flex justify-content-between py-1 border-bottom">
+                    <span class="text-muted">Assigned Role:</span>
+                    <span class="badge bg-primary-subtle text-primary">@UserSessionState.RoleName</span>
+                </div>
+                <div class="d-flex justify-content-between py-1">
+                    <span class="text-muted">Extrusion Plant:</span>
+                    <span class="fw-semibold text-dark">@UserSessionState.BranchName</span>
+                </div>
+            </div>
+
+            <div class="d-flex flex-column flex-sm-row justify-content-center gap-2">
+                @if (!string.IsNullOrWhiteSpace(ReturnUrl))
+                {
+                    <button class="btn btn-primary px-4 py-2 fw-semibold d-inline-flex align-items-center justify-content-center gap-2" @onclick="GoToReturnUrl">
+                        <i class="bi bi-arrow-left-circle-fill"></i>
+                        <span>@(string.IsNullOrWhiteSpace(ButtonText) ? "Go Back" : ButtonText)</span>
+                    </button>
+                }
+                else
+                {
+                    <button class="btn btn-primary px-4 py-2 fw-semibold d-inline-flex align-items-center justify-content-center gap-2" @onclick="GoToHome">
+                        <i class="bi bi-house-door-fill"></i>
+                        <span>Redirect to Home Page</span>
+                    </button>
+                }
+                <button class="btn btn-outline-secondary px-4 py-2 d-inline-flex align-items-center justify-content-center gap-2" @onclick="GoBack">
+                    <i class="bi bi-arrow-left"></i>
+                    <span>Go Back</span>
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public string? ReturnUrl { get; set; }
+    [Parameter] public string? ButtonText { get; set; }
+    [Parameter] public string? Message { get; set; }
+    [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private bool isCheckingAuth = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!UserSessionState.IsLoggedIn)
+        {
+            var snapshot = await SessionPersistence.LoadAsync();
+            if (snapshot != null && snapshot.UserId > 0)
+            {
+                UserSessionState.RestoreFromSnapshot(snapshot);
+            }
+            else
+            {
+                Navigation.NavigateTo("/login", true);
+                return;
+            }
+        }
+
+        isCheckingAuth = false;
+    }
+
+    private void GoToReturnUrl()
+    {
+        if (!string.IsNullOrWhiteSpace(ReturnUrl))
+        {
+            Navigation.NavigateTo(ReturnUrl);
+        }
+        else
+        {
+            GoToHome();
+        }
+    }
+
+    private void GoToHome()
+    {
+        var url = UserSessionState.GetLandingUrl();
+        if (string.IsNullOrWhiteSpace(url) || url == "/access-denied")
+        {
+            url = "/home";
+        }
+        Navigation.NavigateTo(url);
+    }
+
+    private async Task GoBack()
+    {
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("history.back");
+        }
+        catch
+        {
+            Navigation.NavigateTo("/home");
+        }
+    }
+}

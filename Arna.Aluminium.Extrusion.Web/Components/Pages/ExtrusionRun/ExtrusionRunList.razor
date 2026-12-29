@@ -1,0 +1,209 @@
+@page "/extrusionrun"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IExtrusionRunService RunService
+@inject IProductionOperationService OpService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Share.Models
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.Components.UI
+
+<PageTitle>Extrusion Runs - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess)
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="Extrusion Runs" Description="Press execution runs, heated billet sequences, and live extrusion parameters." IconClass="bi bi-speedometer">
+        <FormButton Variant="clear" OnClick="LoadData" Disabled="@isLoading" IconClass="@($"bi bi-arrow-clockwise {(isLoading ? "spin" : "")}")">Refresh</FormButton>
+        @if (CanCreatePage)
+        {
+            <FormButton Variant="save" OnClick="@(() => Navigation.NavigateTo("/extrusionrun/add"))" IconClass="bi bi-plus-lg">New Extrusion Run</FormButton>
+        }
+    </PageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert alert-@(isSuccessFeedback ? "success" : "danger") alert-dismissible fade show mb-3 shadow-xs">@feedbackMessage<button type="button" class="btn-close" @onclick="@(() => feedbackMessage = null)"></button></div>
+    }
+
+    <DataGrid TItem="ExtrusionRunDto"
+              Items="@filteredList"
+              IsLoading="@isLoading"
+              ServerSide="@(selectedStatus == "ALL")"
+              ServerTotalCount="@serverTotalCount"
+              OnServerQuery="HandleServerQuery"
+              SearchPlaceholder="Search Run #, Press, Die, Operation, Status..."
+              SearchPredicate="@((x, term) =>
+                  (!string.IsNullOrEmpty(x.RunNo) && x.RunNo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(x.PressMachineName) && x.PressMachineName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(x.DieCode) && x.DieCode.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(x.OperationSummary) && x.OperationSummary.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                  (!string.IsNullOrEmpty(x.StatusName) && x.StatusName.Contains(term, StringComparison.OrdinalIgnoreCase)))"
+              DefaultPageSize="25"
+              ColSpan="7">
+        <FilterToolbarContent>
+            <div class="erp-filter-segmented d-flex" role="tablist">
+                <button type="button" class="erp-filter-tab @(selectedStatus == "ALL" ? "active" : "")" @onclick='@(() => SetStatusFilter("ALL"))'>
+                    <span>All</span><span class="erp-filter-badge">@list.Count</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedStatus == "PENDING" ? "active" : "")" @onclick='@(() => SetStatusFilter("PENDING"))'>
+                    <span class="text-warning">Pending</span><span class="erp-filter-badge">@list.Count(x => x.IsActive && IsPendingStatus(x.StatusCode))</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedStatus == "DRAFT" ? "active" : "")" @onclick='@(() => SetStatusFilter("DRAFT"))'>
+                    <span>Draft</span><span class="erp-filter-badge">@list.Count(x => x.StatusCode == "DRAFT")</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedStatus == "RUNNING" ? "active" : "")" @onclick='@(() => SetStatusFilter("RUNNING"))'>
+                    <span class="text-primary">Running</span><span class="erp-filter-badge">@list.Count(x => x.StatusCode == "RUNNING")</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedStatus == "HOLD" ? "active" : "")" @onclick='@(() => SetStatusFilter("HOLD"))'>
+                    <span class="text-warning">On Hold</span><span class="erp-filter-badge">@list.Count(x => x.StatusCode == "HOLD")</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedStatus == "COMPLETED" ? "active" : "")" @onclick='@(() => SetStatusFilter("COMPLETED"))'>
+                    <span class="text-success">Completed</span><span class="erp-filter-badge">@list.Count(x => x.StatusCode == "COMPLETED")</span>
+                </button>
+                <button type="button" class="erp-filter-tab @(selectedStatus == "CANCELLED" ? "active" : "")" @onclick='@(() => SetStatusFilter("CANCELLED"))'>
+                    <span class="text-danger">Cancelled</span><span class="erp-filter-badge">@list.Count(x => x.StatusCode == "CANCELLED")</span>
+                </button>
+            </div>
+        </FilterToolbarContent>
+        <HeaderContent>
+            <th class="text-center" style="width: 55px;">NO</th>
+            <DataGridColumnHeader Title="RUN #" PropertyName="RunNo" Style="width: 160px;" />
+            <DataGridColumnHeader Title="PRESS MACHINE" PropertyName="PressMachineName" />
+            <DataGridColumnHeader Title="DIE" PropertyName="DieCode" Style="width: 150px;" />
+            <DataGridColumnHeader Title="OPERATION" PropertyName="OperationSummary" />
+            <DataGridColumnHeader Title="STATUS" PropertyName="StatusName" HeaderClass="text-center" Style="width: 130px;" />
+            <th class="text-center" style="width: 210px;">ACTIONS</th>
+        </HeaderContent>
+        <RowTemplate Context="row">
+            <td class="text-center text-muted small fw-semibold">@row.Index</td>
+            <td><code class="code-badge">@row.Item.RunNo</code></td>
+            <td class="fw-semibold">@row.Item.PressMachineName</td>
+            <td><span class="badge bg-light text-dark border">@row.Item.DieCode</span></td>
+            <td>@row.Item.OperationSummary</td>
+            <td class="text-center">
+                <span class="badge bg-primary-subtle text-primary border">@row.Item.StatusName</span>
+                @if (IsPendingStatus(row.Item.StatusCode) && row.Item.ClaimedByUserId.HasValue && row.Item.ClaimedByUserId.Value != CurrentUserId)
+                {
+                    <div class="mt-1"><span class="badge bg-warning text-dark">In Progress (Claimed by @(row.Item.ClaimedByUserName ?? $"User #{row.Item.ClaimedByUserId}"))</span></div>
+                }
+            </td>
+            <td class="text-center">
+                <div class="d-flex justify-content-center gap-1 align-items-center">
+                    @if (CanEditPage && IsPendingStatus(row.Item.StatusCode))
+                    {
+                        bool claimedByOther = row.Item.ClaimedByUserId.HasValue && row.Item.ClaimedByUserId.Value != CurrentUserId;
+                        <button type="button" class="btn btn-sm btn-primary py-0 px-2" disabled="@claimedByOther" title="@(claimedByOther ? $"Claimed by {row.Item.ClaimedByUserName}" : "Claim & Proceed")" @onclick="@(() => ClaimAndProceed(row.Item.Id))">
+                            <i class="bi bi-play-fill me-1"></i>Proceed
+                        </button>
+                        @if (claimedByOther && (IsAdminRole || UserSessionState.IsSuperAdmin || IsBranchSuperAdmin))
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-warning py-0 px-2" title="Release Worker Claim" @onclick="@(() => ReleaseClaim(row.Item))">Release</button>
+                        }
+                    }
+                    <button type="button" class="action-btn action-btn-view" title="View" @onclick="@(() => Navigation.NavigateTo($"/extrusionrun/view/{row.Item.Id}"))"><i class="bi bi-eye"></i></button>
+                    @if (CanEditPage && CanEditRow(row.Item))
+                    {
+                        bool lockEdit = row.Item.ClaimedByUserId.HasValue && row.Item.ClaimedByUserId.Value != CurrentUserId && !IsAdminRole && !UserSessionState.IsSuperAdmin && !IsBranchSuperAdmin;
+                        <button type="button" class="action-btn action-btn-edit" disabled="@lockEdit" title="@GetEditTooltip(row.Item)" @onclick="@(() => Navigation.NavigateTo($"/extrusionrun/edit/{row.Item.Id}"))"><i class="bi bi-pencil"></i></button>
+                    }
+                    @if (CanDeletePage && CanDeleteRow(row.Item))
+                    {
+                        <button type="button" class="action-btn action-btn-delete" title="@GetDeleteTooltip(row.Item)" @onclick="@(() => ConfirmDelete(row.Item))"><i class="bi bi-trash"></i></button>
+                    }
+                </div>
+            </td>
+        </RowTemplate>
+    </DataGrid>
+}
+
+@code {
+    private List<ExtrusionRunDto> list = new();
+    private string selectedStatus = "PENDING";
+    private int serverTotalCount;
+    private PagedQueryRequest currentPaging = new(1, 25);
+    private IEnumerable<ExtrusionRunDto> filteredList => selectedStatus == "ALL"
+        ? list
+        : selectedStatus == "PENDING"
+            ? list.Where(x => x.IsActive && IsPendingStatus(x.StatusCode))
+            : list.Where(x => string.Equals(x.StatusCode, selectedStatus, StringComparison.OrdinalIgnoreCase));
+    private static bool IsPendingStatus(string? code) => code is not ("COMPLETED" or "CANCELLED");
+    private async Task SetStatusFilter(string status)
+    {
+        selectedStatus = status;
+        await LoadData();
+    }
+    private static bool CanEditRow(ExtrusionRunDto item) => item.CanEdit && item.StatusCode is not ("COMPLETED" or "CANCELLED");
+    private static bool CanDeleteRow(ExtrusionRunDto item) => item.CanDelete && string.Equals(item.StatusCode, "DRAFT", StringComparison.OrdinalIgnoreCase);
+    private static string GetEditTooltip(ExtrusionRunDto item) => CanEditRow(item) ? "Edit" : (item.ActionLockReason ?? $"Locked: {item.StatusName} extrusion runs cannot be edited");
+    private static string GetDeleteTooltip(ExtrusionRunDto item) => CanDeleteRow(item) ? "Delete" : (item.ActionLockReason ?? "Locked: Only Draft extrusion runs without cooling/stretching logs can be deleted");
+    private bool isLoading = true;
+    private string? feedbackMessage;
+    private bool isSuccessFeedback;
+
+    protected override async Task OnPageInitializedAsync() => await LoadData();
+
+    private Task HandleServerQuery(PagedQueryRequest paging)
+    {
+        currentPaging = paging;
+        return LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            if (selectedStatus == "ALL")
+            {
+                var paged = await RunService.GetPagedAsync(currentPaging, CurrentBranchId, CurrentPlantId ?? 0);
+                list = paged.Items;
+                serverTotalCount = paged.TotalCount;
+            }
+            else
+            {
+                list = await RunService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0);
+                serverTotalCount = list.Count;
+            }
+        }
+        finally { isLoading = false; }
+    }
+
+    private async Task ClaimAndProceed(int id)
+    {
+        feedbackMessage = null;
+        var res = await OpService.ClaimStageTaskAsync("EXTRUSION_RUN", id, CurrentUserId);
+        if (res.IsSuccess)
+            Navigation.NavigateTo($"/extrusionrun/edit/{id}");
+        else
+        {
+            feedbackMessage = res.Message;
+            isSuccessFeedback = false;
+            await LoadData();
+        }
+    }
+
+    private async Task ReleaseClaim(ExtrusionRunDto item)
+    {
+        var res = await OpService.ReleaseStageTaskClaimAsync("EXTRUSION_RUN", item.Id, CurrentUserId);
+        feedbackMessage = res.IsSuccess ? $"Claim released for '{item.RunNo}'." : res.Message;
+        isSuccessFeedback = res.IsSuccess;
+        await LoadData();
+    }
+
+    private async Task ConfirmDelete(ExtrusionRunDto item)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Delete Extrusion Run '{item.RunNo}'?")) return;
+        if (await RunService.DeleteAsync(item.Id))
+        {
+            feedbackMessage = $"Extrusion Run '{item.RunNo}' deleted.";
+            isSuccessFeedback = true;
+            await LoadData();
+        }
+    }
+}

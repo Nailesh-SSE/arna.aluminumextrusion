@@ -1,0 +1,61 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.14.37531.7 d17.14
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Arna.Aluminium.Extrusion.web", "Arna.Aluminium.Extrusion.web\Arna.Aluminium.Extrusion.web.csproj", "{2762B50F-F5A7-48AE-AB54-C0E93652797A}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Arna.Aluminium.Extrusion.Api", "Arna.Aluminium.Extrusion.Api\Arna.Aluminium.Extrusion.Api.csproj", "{0DE815AC-B0EC-4417-B650-17D3F4F8DF49}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Arna.Aluminium.Extrusion.Application", "Arna.Aluminium.Extrusion.Application\Arna.Aluminium.Extrusion.Application.csproj", "{1A8CE5A4-7109-42A7-B127-13219907C682}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Arna.Aluminium.Extrusion.Infrastructure", "Arna.Aluminium.Extrusion.Infrastructure\Arna.Aluminium.Extrusion.Infrastructure.csproj", "{8073C150-3402-48AB-8BBE-62BF6C0B1228}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Arna.Aluminium.Extrusion.Domain", "Arna.Aluminium.Extrusion.Domain\Arna.Aluminium.Extrusion.Domain.csproj", "{1FDCE0D7-BB74-4838-98E2-5A7D768279B1}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Arna.Aluminium.Extrusion.Test", "Arna.Aluminium.Extrusion.Test\Arna.Aluminium.Extrusion.Test.csproj", "{104FC723-0432-471B-8086-88FA86BBCAB2}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Arna.Aluminium.Extrusion.Share", "Arna.Aluminium.Extrusion.Share\Arna.Aluminium.Extrusion.Share.csproj", "{DAC622A6-3A3A-4409-9B28-B1BCFCCA6B2A}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{2762B50F-F5A7-48AE-AB54-C0E93652797A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2762B50F-F5A7-48AE-AB54-C0E93652797A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2762B50F-F5A7-48AE-AB54-C0E93652797A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2762B50F-F5A7-48AE-AB54-C0E93652797A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0DE815AC-B0EC-4417-B650-17D3F4F8DF49}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0DE815AC-B0EC-4417-B650-17D3F4F8DF49}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0DE815AC-B0EC-4417-B650-17D3F4F8DF49}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0DE815AC-B0EC-4417-B650-17D3F4F8DF49}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1A8CE5A4-7109-42A7-B127-13219907C682}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1A8CE5A4-7109-42A7-B127-13219907C682}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1A8CE5A4-7109-42A7-B127-13219907C682}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1A8CE5A4-7109-42A7-B127-13219907C682}.Release|Any CPU.Build.0 = Release|Any CPU
+		{8073C150-3402-48AB-8BBE-62BF6C0B1228}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{8073C150-3402-48AB-8BBE-62BF6C0B1228}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{8073C150-3402-48AB-8BBE-62BF6C0B1228}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8073C150-3402-48AB-8BBE-62BF6C0B1228}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1FDCE0D7-BB74-4838-98E2-5A7D768279B1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1FDCE0D7-BB74-4838-98E2-5A7D768279B1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1FDCE0D7-BB74-4838-98E2-5A7D768279B1}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1FDCE0D7-BB74-4838-98E2-5A7D768279B1}.Release|Any CPU.Build.0 = Release|Any CPU
+		{104FC723-0432-471B-8086-88FA86BBCAB2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{104FC723-0432-471B-8086-88FA86BBCAB2}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{104FC723-0432-471B-8086-88FA86BBCAB2}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{104FC723-0432-471B-8086-88FA86BBCAB2}.Release|Any CPU.Build.0 = Release|Any CPU
+		{DAC622A6-3A3A-4409-9B28-B1BCFCCA6B2A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DAC622A6-3A3A-4409-9B28-B1BCFCCA6B2A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DAC622A6-3A3A-4409-9B28-B1BCFCCA6B2A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DAC622A6-3A3A-4409-9B28-B1BCFCCA6B2A}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {D9E10AC4-3702-49DF-A96E-C65334B695FC}
+	EndGlobalSection
+EndGlobal

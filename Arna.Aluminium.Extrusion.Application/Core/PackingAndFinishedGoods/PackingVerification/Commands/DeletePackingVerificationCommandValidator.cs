@@ -1,0 +1,14 @@
+using FluentValidation;
+
+namespace Arna.Aluminium.Extrusion.Application.Core.PackingAndFinishedGoods.PackingVerification.Commands;
+
+public class DeletePackingVerificationCommandValidator : AbstractValidator<DeletePackingVerificationCommand>
+{
+    public DeletePackingVerificationCommandValidator()
+    {
+        RuleFor(x => x.Id).GreaterThan(0).WithMessage("Valid PackingVerification Id is required.");
+        RuleFor(x => x.BranchId).GreaterThan(0).WithMessage("Branch is required.");
+        RuleFor(x => x.PlantId).GreaterThan(0).WithMessage("Plant is required.");
+        RuleFor(x => x.UserId).GreaterThan(0).WithMessage("User is required.");
+    }
+}

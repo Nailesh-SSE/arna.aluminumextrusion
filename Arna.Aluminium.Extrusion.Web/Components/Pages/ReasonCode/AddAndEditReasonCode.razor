@@ -1,0 +1,383 @@
+@page "/reasoncode/add"
+@page "/reasoncode/edit/{Id:int}"
+@page "/reason-code/add"
+@page "/reason-code/edit/{Id:int}"
+@rendermode InteractiveServer
+@inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
+@inject IReasonCodeService ReasonCodeService
+@inject IBranchService BranchService
+@inject IPlantService PlantService
+@inject NavigationManager Navigation
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Interfaces.Core
+@using Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>@(Id > 0 ? "Edit Reason Code" : "Add Reason Code") - Arna Aluminium ERP</PageTitle>
+
+@if (!HasAccess || (IsEdit && !CanEditPage) || (!IsEdit && !CanCreatePage))
+{
+    <AccessDenied ReturnUrl="/reasoncode" ButtonText="Back to Reason Codes" />
+}
+else
+{
+    <div class="erp-form-layout-wrapper">
+        <div class="erp-form-header-card">
+            <div class="d-flex align-items-center gap-3">
+                <div class="erp-header-icon-badge">
+                    <i class="bi bi-shield-exclamation"></i>
+                </div>
+                <div>
+                    <h3 class="erp-header-title">@(Id > 0 ? "Edit Reason Code" : "Add New Reason Code")</h3>
+                    <p class="erp-header-subtitle">@(Id > 0 ? "Update reason classification and plant assignment." : "Register an exception reason for scrap, machine downtime, or quality hold.")</p>
+                </div>
+            </div>
+            <button type="button" class="btn-erp-back" @onclick="Back">
+                <i class="bi bi-arrow-left"></i> Back to List
+            </button>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading reason code...</span>
+                </div>
+            </div>
+        }
+        else if (notFound)
+        {
+            <div class="p-4 text-center flex-grow-1">
+                <div class="alert alert-warning d-inline-block shadow-sm">
+                    <h5 class="fw-bold">Reason Code Not Found</h5>
+                    <p class="mb-3">The requested record could not be loaded.</p>
+                    <button type="button" class="btn-modern-primary" @onclick="Back">Back to Reason Codes</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger alert-dismissible fade show mb-2 shadow-xs">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                    <button type="button" class="btn-close" @onclick="@(() => errorMessage = null)"></button>
+                </div>
+            }
+
+            <EditForm Model="@model" OnValidSubmit="SaveAsync" autocomplete="off" class="erp-form-flex-container">
+                <DataAnnotationsValidator />
+
+                <div class="erp-form-scrollable-body">
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center gap-2 mb-3 fw-bold text-dark" style="font-size: 0.9375rem;">
+                            <i class="bi bi-buildings text-dark"></i>
+                            <span>Enterprise & Plant Scope</span>
+                        </div>
+
+                        <div class="row g-3">
+                            @if (ShouldDisplayBranchField)
+                            {
+                                <div class="col-12 col-md-4">
+                                    <label class="form-label">Branch <span class="text-danger">*</span></label>
+                                    <SearchableSelect TValue="int"
+                                                      Value="model.BranchId"
+                                                      ValueChanged="OnBranchChanged"
+                                                      For="@(() => model.BranchId)"
+                                                      Options="@(branchList.Select(c => new SelectOption<int>(c.Id, c.BranchName)))"
+                                                      Placeholder="-- Select Branch --" />
+                                    <div class="text-danger small mt-1">
+                                        <ValidationMessage For="@(() => model.BranchId)" />
+                                    </div>
+                                </div>
+                            }
+
+                            @if (ShouldDisplayPlantField)
+                            {
+                                <div class="col-12 col-md-4">
+                                    <label class="form-label">Plant (Optional)</label>
+                                    <SearchableSelect TValue="int"
+                                                      Value="@(model.PlantId ?? 0)"
+                                                      ValueChanged="OnPlantChanged"
+                                                      Options="@(filteredPlantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))"
+                                                      Placeholder="-- Branch-Wide (All Plants) --" />
+                                </div>
+                            }
+                            else if (UserSessionState.PlantId.HasValue && UserSessionState.PlantId.Value > 0)
+                            {
+                                <div class="col-12 col-md-4">
+                                    <label class="form-label">Plant</label>
+                                    <div class="input-group">
+                                        <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi bi-lock-fill"></i></span>
+                                        <input type="text" class="form-control bg-light border-start-0" value="@CurrentPlantName" disabled />
+                                    </div>
+                                    <span class="text-muted small">Auto-scoped to your assigned plant.</span>
+                                </div>
+                            }
+
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Reason Type <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="string"
+                                                  Value="model.ReasonType"
+                                                  ValueChanged="@((string val) => model.ReasonType = val)"
+                                                  For="@(() => model.ReasonType)"
+                                                  Options="@reasonTypeOptions"
+                                                  Placeholder="-- Select Reason Type --" />
+                                <div class="text-danger small mt-1">
+                                    <ValidationMessage For="@(() => model.ReasonType)" />
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <FormInput Label="Reason Code"
+                                           Required="true"
+                                           IconClass="bi bi-shield-exclamation"
+                                           Placeholder="e.g. DIE_LINE, BLISTER, PWR_CUT"
+                                           Class="font-monospace text-uppercase"
+                                           @bind-Value="model.ReasonCode"
+                                           For="@(() => model.ReasonCode)" FilterMode="InputFilterMode.Code" AutoUpperCase="true" MaxLength="30" />
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <FormInput Label="Reason Name"
+                                           Required="true"
+                                           IconClass="bi bi-card-text"
+                                           Placeholder="e.g. Surface Die Lines, Power Failure"
+                                           @bind-Value="model.ReasonName"
+                                           For="@(() => model.ReasonName)" />
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label">Active Status</label>
+                                <div class="pt-2">
+                                    <FormSwitch @bind-Value="model.IsActive" Label="Enable Reason Code for operational logging" />
+                                </div>
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label">Description / Corrective Guidance <span class="text-muted small fw-normal">(Optional)</span></label>
+                                <textarea class="form-control" rows="3" @bind="model.Description" placeholder="Optional details or instructions..."></textarea>
+                                <div class="text-danger small mt-1">
+                                    <ValidationMessage For="@(() => model.Description)" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="erp-form-footer">
+                    <FormButton Variant="clear" OnClick="Back" IconClass="bi bi-x-circle" Disabled="@isSubmitting">
+                        Cancel
+                    </FormButton>
+                    <FormButton Variant="save" Type="submit" Loading="@isSubmitting" IconClass="bi bi-check-circle">
+                        @(Id > 0 ? "Update Reason Code" : "Save Reason Code")
+                    </FormButton>
+                </div>
+            </EditForm>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    private bool IsEdit => Id > 0;
+
+    private ReasonCodeViewModel model = new();
+    private List<BranchDto> branchList = new();
+    private List<PlantDto> allPlantList = new();
+    private List<PlantDto> filteredPlantList = new();
+
+    private static readonly List<SelectOption<string>> reasonTypeOptions = new()
+    {
+        new("REJECTION", "REJECTION (Quality rejection during inspection)"),
+        new("SCRAP", "SCRAP (Material discarded as scrap)"),
+        new("DELAY", "DELAY (Machine stoppage / downtime delay)"),
+        new("HOLD", "HOLD (Quarantine / quality hold)"),
+        new("CORRECTION", "CORRECTION (Rework or process deviation correction)")
+    };
+
+    private bool isLoading = true;
+    private bool notFound = false;
+    private bool isSubmitting = false;
+    private string? errorMessage;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        await LoadDropdownsAsync();
+
+        if (IsEdit)
+        {
+            await LoadItemAsync();
+        }
+        else
+        {
+            var defaultComp = !ShouldDisplayBranchField && UserSessionState.BranchId > 0
+                ? UserSessionState.BranchId
+                : (UserSessionState.BranchId > 0 ? UserSessionState.BranchId : (branchList.FirstOrDefault()?.Id ?? 1));
+
+            int? defaultPlant = !ShouldDisplayPlantField && UserSessionState.PlantId.HasValue && UserSessionState.PlantId.Value > 0
+                ? UserSessionState.PlantId.Value
+                : null;
+
+            model = new ReasonCodeViewModel
+            {
+                BranchId = defaultComp,
+                PlantId = defaultPlant,
+                ReasonType = "REJECTION",
+                IsActive = true
+            };
+            FilterLookups(defaultComp, defaultPlant);
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadDropdownsAsync()
+    {
+        try
+        {
+            var branchTask = BranchService.GetAllBranchesAsync();
+            var plantTask = PlantService.GetAllPlantsAsync();
+
+            await Task.WhenAll(branchTask, plantTask);
+
+            branchList = (await branchTask) ?? new List<BranchDto>();
+            allPlantList = (await plantTask) ?? new List<PlantDto>();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading lookups: {ex.Message}";
+        }
+    }
+
+    private void FilterLookups(int compId, int? plantId)
+    {
+        if (!ShouldDisplayBranchField && UserSessionState.BranchId > 0)
+        {
+            compId = UserSessionState.BranchId;
+        }
+        filteredPlantList = allPlantList.Where(p => p.BranchId == compId).ToList();
+
+        if (!ShouldDisplayPlantField && UserSessionState.PlantId.HasValue && UserSessionState.PlantId.Value > 0)
+        {
+            plantId = UserSessionState.PlantId.Value;
+        }
+    }
+
+    private async Task LoadItemAsync()
+    {
+        try
+        {
+            isLoading = true;
+            var dto = await ReasonCodeService.GetByIdAsync(Id);
+            if (dto == null)
+            {
+                notFound = true;
+                return;
+            }
+
+            model = new ReasonCodeViewModel
+            {
+                Id = dto.Id,
+                BranchId = dto.BranchId,
+                BranchName = dto.BranchName,
+                PlantId = dto.PlantId,
+                PlantName = dto.PlantName,
+                ReasonType = dto.ReasonType,
+                ReasonCode = dto.ReasonCode,
+                ReasonName = dto.ReasonName,
+                Description = dto.Description,
+                IsActive = dto.IsActive
+            };
+            FilterLookups(dto.BranchId, dto.PlantId);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading reason code: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void OnBranchChanged(int compId)
+    {
+        model.BranchId = compId;
+        model.PlantId = null;
+        FilterLookups(compId, null);
+    }
+
+    private void OnPlantChanged(int plantId)
+    {
+        model.PlantId = plantId > 0 ? plantId : null;
+        FilterLookups(model.BranchId, model.PlantId);
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            isSubmitting = true;
+            errorMessage = null;
+
+            if (!ShouldDisplayBranchField && UserSessionState.BranchId > 0)
+            {
+                model.BranchId = UserSessionState.BranchId;
+            }
+            if (!ShouldDisplayPlantField && UserSessionState.PlantId.HasValue && UserSessionState.PlantId.Value > 0)
+            {
+                model.PlantId = UserSessionState.PlantId.Value;
+            }
+
+            if (IsEdit)
+            {
+                var updateDto = new UpdateReasonCodeDto
+                {
+                    Id = model.Id,
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    ReasonType = model.ReasonType,
+                    ReasonCode = model.ReasonCode,
+                    ReasonName = model.ReasonName,
+                    Description = model.Description,
+                    IsActive = model.IsActive,
+                    UpdatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1
+                };
+
+                var success = await ReasonCodeService.UpdateAsync(updateDto);
+                if (success) Navigation.NavigateTo("/reasoncode");
+                else errorMessage = "Failed to update reason code. Verify uniqueness.";
+            }
+            else
+            {
+                var createDto = new CreateReasonCodeDto
+                {
+                    BranchId = model.BranchId,
+                    PlantId = model.PlantId,
+                    ReasonType = model.ReasonType,
+                    ReasonCode = model.ReasonCode,
+                    ReasonName = model.ReasonName,
+                    Description = model.Description,
+                    IsActive = model.IsActive,
+                    CreatedBy = UserSessionState.UserId > 0 ? UserSessionState.UserId : 1
+                };
+
+                var newId = await ReasonCodeService.CreateAsync(createDto);
+                if (newId > 0) Navigation.NavigateTo("/reasoncode");
+                else errorMessage = "Failed to create reason code. Verify uniqueness.";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error saving reason code: {ex.Message}";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private void Back() => Navigation.NavigateTo("/reasoncode");
+}
