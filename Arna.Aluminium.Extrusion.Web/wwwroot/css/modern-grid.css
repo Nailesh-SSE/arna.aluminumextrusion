@@ -1525,6 +1525,43 @@ main:has(> .matrix-page-wrapper) {
     transform: scale(0);
 }
 
+.matrix-toggle.pending-add {
+    background-color: #f59e0b;
+    border-color: #d97706;
+    color: #ffffff;
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25);
+}
+
+.matrix-toggle.pending-add:hover {
+    border-color: #b45309;
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.3);
+}
+
+.matrix-toggle.pending-remove {
+    background-color: #fca5a5;
+    border-color: #dc2626;
+    color: #991b1b;
+    box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.2);
+}
+
+.matrix-toggle.pending-remove:hover {
+    background-color: #f87171;
+    border-color: #b91c1c;
+    box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.28);
+}
+
+.matrix-chip-pending-add {
+    background-color: #fef3c7;
+    color: #92400e;
+    border-color: #f59e0b !important;
+}
+
+.matrix-chip-pending-remove {
+    background-color: #fecaca;
+    color: #7f1d1d;
+    border-color: #dc2626 !important;
+}
+
 .matrix-null-dash {
     color: #cbd5e1;
     font-weight: 600;

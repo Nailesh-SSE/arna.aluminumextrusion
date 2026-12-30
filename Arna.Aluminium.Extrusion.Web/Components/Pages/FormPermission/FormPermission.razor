@@ -248,9 +248,9 @@ else
                                         <div class="matrix-cell-control">
                                             @if (viewRule != null)
                                             {
-                                                <div class="matrix-toggle @(viewRule.IsAllowed ? "active" : "")"
+                                                <div class="matrix-toggle @GetToggleClass(viewRule)"
                                                      @onclick="() => ToggleRule(viewRule)"
-                                                     title="@($"View {row.FormName}: {(viewRule.IsAllowed ? "Granted" : "Revoked")}")">
+                                                     title="@GetRuleTooltip($"View {row.FormName}", viewRule)">
                                                     <i class="bi bi-check-lg"></i>
                                                 </div>
                                             }
@@ -266,9 +266,9 @@ else
                                         <div class="matrix-cell-control">
                                             @if (addRule != null)
                                             {
-                                                <div class="matrix-toggle @(addRule.IsAllowed ? "active" : "")"
+                                                <div class="matrix-toggle @GetToggleClass(addRule)"
                                                      @onclick="() => ToggleRule(addRule)"
-                                                     title="@($"Add {row.FormName}: {(addRule.IsAllowed ? "Granted" : "Revoked")}")">
+                                                     title="@GetRuleTooltip($"Add {row.FormName}", addRule)">
                                                     <i class="bi bi-check-lg"></i>
                                                 </div>
                                             }
@@ -284,9 +284,9 @@ else
                                         <div class="matrix-cell-control">
                                             @if (editRule != null)
                                             {
-                                                <div class="matrix-toggle @(editRule.IsAllowed ? "active" : "")"
+                                                <div class="matrix-toggle @GetToggleClass(editRule)"
                                                      @onclick="() => ToggleRule(editRule)"
-                                                     title="@($"Edit {row.FormName}: {(editRule.IsAllowed ? "Granted" : "Revoked")}")">
+                                                     title="@GetRuleTooltip($"Edit {row.FormName}", editRule)">
                                                     <i class="bi bi-check-lg"></i>
                                                 </div>
                                             }
@@ -302,9 +302,9 @@ else
                                         <div class="matrix-cell-control">
                                             @if (deleteRule != null)
                                             {
-                                                <div class="matrix-toggle @(deleteRule.IsAllowed ? "active" : "")"
+                                                <div class="matrix-toggle @GetToggleClass(deleteRule)"
                                                      @onclick="() => ToggleRule(deleteRule)"
-                                                     title="@($"Delete {row.FormName}: {(deleteRule.IsAllowed ? "Granted" : "Revoked")}")">
+                                                     title="@GetRuleTooltip($"Delete {row.FormName}", deleteRule)">
                                                 <i class="bi bi-check-lg"></i>
                                             </div>
                                         }
@@ -320,9 +320,9 @@ else
                                         <div class="matrix-cell-control">
                                             @if (menuRule != null)
                                             {
-                                                <div class="matrix-toggle @(menuRule.IsAllowed ? "active" : "")"
+                                                <div class="matrix-toggle @GetToggleClass(menuRule)"
                                                      @onclick="() => ToggleRule(menuRule)"
-                                                     title="@($"Show in Menu {row.FormName}: {(menuRule.IsAllowed ? "Granted" : "Revoked")}")">
+                                                     title="@GetRuleTooltip($"Show in Menu {row.FormName}", menuRule)">
                                                     <i class="bi bi-check-lg"></i>
                                                 </div>
                                             }
@@ -341,11 +341,11 @@ else
                                                 <div class="d-flex flex-wrap gap-1 align-items-center">
                                                     @foreach (var cRule in customRules)
                                                     {
-                                                        <div class="d-inline-flex align-items-center gap-1 px-1.5 py-0.5 rounded-2 border transition @(cRule.IsAllowed ? "bg-primary-subtle text-primary border-primary-subtle" : "bg-light text-muted border")"
+                                                        <div class="d-inline-flex align-items-center gap-1 px-1.5 py-0.5 rounded-2 border transition @GetCustomRuleChipClass(cRule)"
                                                              style="cursor: pointer; font-size: 10.5px; font-weight: 500;"
                                                              @onclick="() => ToggleRule(cRule)"
-                                                             title="@cRule.RuleName">
-                                                            <i class="bi @(cRule.IsAllowed ? "bi-check-square-fill text-primary" : "bi-square text-muted")"></i>
+                                                             title="@GetRuleTooltip(cRule.RuleName, cRule)">
+                                                            <i class="bi @GetCustomRuleIconClass(cRule)"></i>
                                                             <span>@cRule.RuleCode</span>
                                                         </div>
                                                     }
@@ -388,9 +388,23 @@ else
                     {
                         var totalRules = matrixRows.SelectMany(r => r.Rules).Count();
                         var grantedRules = matrixRows.SelectMany(r => r.Rules).Count(r => r.IsAllowed);
+                        var pendingAdded = matrixRows.SelectMany(r => r.Rules).Count(r => r.IsPendingAdd);
+                        var pendingRemoved = matrixRows.SelectMany(r => r.Rules).Count(r => r.IsPendingRemove);
                         <span class="badge @(grantedRules > 0 ? "bg-success-subtle text-success border-success-subtle" : "bg-light text-muted border") px-2.5 py-1" style="font-size: 11px;">
                             <i class="bi bi-shield-check me-1"></i> @grantedRules / @totalRules Rules Granted
                         </span>
+                        @if (pendingAdded > 0)
+                        {
+                            <span class="badge border px-2 py-1" style="font-size: 11px; background-color: #fef3c7; color: #92400e; border-color: #f59e0b !important;">
+                                +@pendingAdded Added (Unsaved)
+                            </span>
+                        }
+                        @if (pendingRemoved > 0)
+                        {
+                            <span class="badge border px-2 py-1" style="font-size: 11px; background-color: #fee2e2; color: #991b1b; border-color: #ef4444 !important;">
+                                -@pendingRemoved Removed (Unsaved)
+                            </span>
+                        }
                     }
                 </div>
                 <div class="d-flex align-items-center gap-2">
@@ -435,6 +449,9 @@ else
         public string RuleName { get; set; } = string.Empty;
         public string RuleCode { get; set; } = string.Empty;
         public bool IsAllowed { get; set; }
+        public bool OriginalIsAllowed { get; set; }
+        public bool IsPendingAdd => !OriginalIsAllowed && IsAllowed;
+        public bool IsPendingRemove => OriginalIsAllowed && !IsAllowed;
     }
 
     [Parameter]
@@ -545,12 +562,17 @@ else
                 {
                     var formRules = allRules
                         .Where(r => r.FormId == f.Id && r.IsActive)
-                        .Select(r => new MatrixRuleModel
+                        .Select(r =>
                         {
-                            FormRulesId = r.Id,
-                            RuleName = r.Rules,
-                            RuleCode = r.RulesCode,
-                            IsAllowed = defaultAll || allowedRuleIds.Contains(r.Id)
+                            bool allowed = defaultAll || allowedRuleIds.Contains(r.Id);
+                            return new MatrixRuleModel
+                            {
+                                FormRulesId = r.Id,
+                                RuleName = r.Rules,
+                                RuleCode = r.RulesCode,
+                                IsAllowed = allowed,
+                                OriginalIsAllowed = allowed
+                            };
                         })
                         .ToList();
 
@@ -620,6 +642,36 @@ else
         rule.IsAllowed = !rule.IsAllowed;
     }
 
+    private string GetToggleClass(MatrixRuleModel rule)
+    {
+        if (rule.IsPendingAdd) return "active pending-add";
+        if (rule.IsPendingRemove) return "pending-remove";
+        return rule.IsAllowed ? "active" : "";
+    }
+
+    private string GetCustomRuleChipClass(MatrixRuleModel rule)
+    {
+        if (rule.IsPendingAdd) return "matrix-chip-pending-add";
+        if (rule.IsPendingRemove) return "matrix-chip-pending-remove";
+        return rule.IsAllowed
+            ? "bg-primary-subtle text-primary border-primary-subtle"
+            : "bg-light text-muted border";
+    }
+
+    private string GetCustomRuleIconClass(MatrixRuleModel rule)
+    {
+        if (rule.IsPendingAdd) return "bi-check-square-fill";
+        if (rule.IsPendingRemove) return "bi-square";
+        return rule.IsAllowed ? "bi-check-square-fill text-primary" : "bi-square text-muted";
+    }
+
+    private string GetRuleTooltip(string label, MatrixRuleModel rule)
+    {
+        if (rule.IsPendingAdd) return $"{label}: Newly added (unsaved)";
+        if (rule.IsPendingRemove) return $"{label}: Marked for removal (unsaved)";
+        return $"{label}: {(rule.IsAllowed ? "Granted" : "Revoked")}";
+    }
+
     private void SetAllRulesInRow(MatrixRowModel row, bool allow)
     {
         foreach (var rule in row.Rules)
@@ -681,6 +733,14 @@ else
             var success = await PermissionService.SavePermissionsAsync(saveDto);
             if (success)
             {
+                foreach (var row in matrixRows)
+                {
+                    foreach (var rule in row.Rules)
+                    {
+                        rule.OriginalIsAllowed = rule.IsAllowed;
+                    }
+                }
+
                 feedbackMessage = $"Permissions successfully saved for {role?.RoleName}.";
                 isSuccessFeedback = true;
 
