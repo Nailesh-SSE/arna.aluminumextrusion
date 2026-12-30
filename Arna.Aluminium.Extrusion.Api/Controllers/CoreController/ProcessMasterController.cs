@@ -18,11 +18,11 @@ public class ProcessMasterController : ControllerBase
     public ProcessMasterController(ISender sender) => _sender = sender;
 
     [HttpGet]
-    public async Task<ActionResult<List<ProcessMasterDto>>> GetAll([FromQuery] int branchId = 0, [FromQuery] string? category = null)
-    {
+    public async Task<ActionResult<List<ProcessMasterDto>>> GetAll([FromQuery] int branchId = 0, [FromQuery] string? category = null, [FromQuery] int companyId = 0) {
         var (effBranchId, _) = Request.ResolveScope(branchId, 0);
         var result = await _sender.Send(new GetAllProcessMastersQuery(effBranchId, category));
-        return Ok(result);
+        var allowedBranchIds = await Request.ResolveCompanyBranchIdsAsync(effBranchId, companyId);
+        return Ok(result.FilterByCompanyBranches(allowedBranchIds, x => x.BranchId));
     }
 
     [HttpGet("{id:int}")]

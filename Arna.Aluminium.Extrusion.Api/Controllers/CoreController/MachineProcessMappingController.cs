@@ -17,11 +17,11 @@ public class MachineProcessMappingController : ControllerBase
     public MachineProcessMappingController(ISender sender) => _sender = sender;
 
     [HttpGet]
-    public async Task<ActionResult<List<MachineProcessMappingDto>>> GetAll([FromQuery] int branchId = 0, [FromQuery] int machineId = 0)
-    {
+    public async Task<ActionResult<List<MachineProcessMappingDto>>> GetAll([FromQuery] int branchId = 0, [FromQuery] int machineId = 0, [FromQuery] int companyId = 0) {
         var (effBranchId, _) = Request.ResolveScope(branchId);
         var result = await _sender.Send(new GetAllMachineProcessMappingsQuery(effBranchId, machineId));
-        return Ok(result);
+        var allowedBranchIds = await Request.ResolveCompanyBranchIdsAsync(effBranchId, companyId);
+        return Ok(result.FilterByCompanyBranches(allowedBranchIds, x => x.BranchId));
     }
 
     [HttpGet("{id:int}")]

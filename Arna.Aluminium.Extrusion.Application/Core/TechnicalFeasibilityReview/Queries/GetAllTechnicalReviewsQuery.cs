@@ -17,7 +17,8 @@ public record GetAllTechnicalReviewsQuery(
     List<int>? AllowedPlantIds = null,
     int? PageNumber = null,
     int? PageSize = null,
-    string? SearchTerm = null) : IRequest<List<TechnicalFeasibilityReviewDto>>;
+    string? SearchTerm = null,
+    IReadOnlyCollection<int>? AllowedBranchIds = null) : IRequest<List<TechnicalFeasibilityReviewDto>>;
 
 public class GetAllTechnicalReviewsQueryHandler : IRequestHandler<GetAllTechnicalReviewsQuery, List<TechnicalFeasibilityReviewDto>>
 {
@@ -38,6 +39,8 @@ public class GetAllTechnicalReviewsQueryHandler : IRequestHandler<GetAllTechnica
 
         if (request.BranchId > 0)
             query = query.Where(r => r.BranchId == request.BranchId);
+        else if (request.AllowedBranchIds != null)
+            query = query.Where(r => request.AllowedBranchIds.Contains(r.BranchId));
 
         if (request.PlantId > 0)
             query = query.Where(r => r.PlantId == request.PlantId);

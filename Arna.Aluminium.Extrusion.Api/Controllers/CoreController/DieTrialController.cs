@@ -23,7 +23,8 @@ public class DieTrialController : ControllerBase
     public async Task<ActionResult<List<DieTrialDto>>> GetAll([FromQuery] int branchId = 0, [FromQuery] int plantId = 0, [FromQuery] int? pageNumber = null, [FromQuery] int? pageSize = null, [FromQuery] string? searchTerm = null)
     {
         var (effBranchId, effPlantId, allowedPlants) = Request.ResolveScopeWithAllowedPlants(branchId, plantId);
-        var result = await _sender.Send(new GetAllDieTrialsQuery(effBranchId, effPlantId, allowedPlants, pageNumber, pageSize, searchTerm));
+        var allowedBranchIds = await Request.ResolveCompanyBranchIdsAsync(effBranchId);
+        var result = await _sender.Send(new GetAllDieTrialsQuery(effBranchId, effPlantId, allowedPlants, pageNumber, pageSize, searchTerm, AllowedBranchIds: allowedBranchIds));
         return Ok(result);
     }
 
@@ -31,7 +32,8 @@ public class DieTrialController : ControllerBase
     public async Task<ActionResult<PagedResult<DieTrialDto>>> GetPaged([FromQuery] int branchId = 0, [FromQuery] int plantId = 0, [FromQuery] int pageNumber = 1, [FromQuery] int pageSize = 50, [FromQuery] string? searchTerm = null, [FromQuery] string? sortBy = null, [FromQuery] bool sortDescending = false)
     {
         var (effBranchId, effPlantId, allowedPlants) = Request.ResolveScopeWithAllowedPlants(branchId, plantId);
-        return Ok(await _sender.Send(new GetPagedDieTrialsQuery(effBranchId, effPlantId, allowedPlants, new PagedQueryRequest(pageNumber, pageSize, searchTerm, sortBy, sortDescending))));
+        var allowedBranchIds = await Request.ResolveCompanyBranchIdsAsync(effBranchId);
+        return Ok(await _sender.Send(new GetPagedDieTrialsQuery(effBranchId, effPlantId, allowedPlants, new PagedQueryRequest(pageNumber, pageSize, searchTerm, sortBy, sortDescending), AllowedBranchIds: allowedBranchIds)));
     }
 
     [HttpGet("{id:int}")]

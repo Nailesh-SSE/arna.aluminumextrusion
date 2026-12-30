@@ -18,7 +18,8 @@ public record GetAllExtrusionRunsQuery(
     int? FilterByUserId = null,
     int? PageNumber = null,
     int? PageSize = null,
-    string? SearchTerm = null) : IRequest<List<ExtrusionRunDto>>;
+    string? SearchTerm = null,
+    IReadOnlyCollection<int>? AllowedBranchIds = null) : IRequest<List<ExtrusionRunDto>>;
 
 public class GetAllExtrusionRunsQueryHandler : IRequestHandler<GetAllExtrusionRunsQuery, List<ExtrusionRunDto>>
 {
@@ -35,6 +36,7 @@ public class GetAllExtrusionRunsQueryHandler : IRequestHandler<GetAllExtrusionRu
     {
         var query = _context.ExtrusionRun.AsNoTracking().Where(e => !e.IsDelete);
         if (request.BranchId > 0) query = query.Where(e => e.BranchId == request.BranchId);
+        else if (request.AllowedBranchIds != null) query = query.Where(e => request.AllowedBranchIds.Contains(e.BranchId));
         if (request.PlantId > 0) query = query.Where(e => e.PlantId == request.PlantId);
         else if (request.AllowedPlantIds != null && request.AllowedPlantIds.Any()) query = query.Where(e => request.AllowedPlantIds.Contains(e.PlantId));
         if (request.FilterByUserId is int uid && uid > 0)

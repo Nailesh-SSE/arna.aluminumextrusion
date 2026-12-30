@@ -1,4 +1,5 @@
 using Arna.Aluminium.Extrusion.Api.Attributes;
+using Arna.Aluminium.Extrusion.Api.Extensions;
 using Arna.Aluminium.Extrusion.Application.AccessControl.Configuration.Commands;
 using Arna.Aluminium.Extrusion.Application.AccessControl.Configuration.Queries;
 using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos;
@@ -18,10 +19,12 @@ public class ConfigurationController : ControllerBase
     public ConfigurationController(ISender sender) => _sender = sender;
 
     [HttpGet]
-    public async Task<ActionResult<List<ConfigurationDto>>> GetAll([FromQuery] int? branchId = null)
+    public async Task<ActionResult<List<ConfigurationDto>>> GetAll([FromQuery] int? branchId = null, [FromQuery] int companyId = 0)
     {
+        int effBranchId = branchId.HasValue && branchId.Value > 0 ? branchId.Value : 0;
+        var allowedBranchIds = await Request.ResolveCompanyBranchIdsAsync(effBranchId, companyId);
         var result = await _sender.Send(new GetAllConfigurationQuery(branchId));
-        return Ok(result);
+        return Ok(result.FilterByCompanyBranches(allowedBranchIds, c => c.BranchId));
     }
 
     [HttpGet("{id:int}")]

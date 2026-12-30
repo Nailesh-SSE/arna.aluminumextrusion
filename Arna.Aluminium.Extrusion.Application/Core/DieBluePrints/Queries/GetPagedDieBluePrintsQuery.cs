@@ -14,7 +14,8 @@ public record GetPagedDieBluePrintsQuery(
     int BranchId = 0,
     int PlantId = 0,
     List<int>? AllowedPlantIds = null,
-    PagedQueryRequest? Paging = null) : IRequest<PagedResult<DieBluePrintsDto>>;
+    PagedQueryRequest? Paging = null,
+    IReadOnlyCollection<int>? AllowedBranchIds = null) : IRequest<PagedResult<DieBluePrintsDto>>;
 
 public class GetPagedDieBluePrintsQueryHandler : IRequestHandler<GetPagedDieBluePrintsQuery, PagedResult<DieBluePrintsDto>>
 {
@@ -36,6 +37,7 @@ public class GetPagedDieBluePrintsQueryHandler : IRequestHandler<GetPagedDieBlue
 
         var countQuery = _context.DieBluePrints.AsNoTracking().Where(d => !d.IsDelete);
         if (request.BranchId > 0) countQuery = countQuery.Where(d => d.BranchId == request.BranchId);
+        else if (request.AllowedBranchIds != null) countQuery = countQuery.Where(d => request.AllowedBranchIds.Contains(d.BranchId));
         if (request.PlantId > 0) countQuery = countQuery.Where(d => d.PlantId == request.PlantId);
         else if (request.AllowedPlantIds != null && request.AllowedPlantIds.Any()) countQuery = countQuery.Where(d => request.AllowedPlantIds.Contains(d.PlantId));
         if (search != null) countQuery = countQuery.Where(d => EF.Functions.Like(d.DevelopmentNo, $"{search}%") || (d.Remarks != null && d.Remarks.Contains(search)));

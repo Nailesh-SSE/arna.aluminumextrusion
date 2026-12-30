@@ -43,6 +43,27 @@ public class CreateUserCommandHandler : IRequestHandler<CreateUserCommand, Resul
         if (userExists)
             return Result<int>.Failure("A user with this username already exists.");
 
+        int branchId = (request.Dto.BranchId.HasValue && request.Dto.BranchId.Value > 0) ? request.Dto.BranchId.Value : 1;
+        int? resolvedCompanyId = request.Dto.IsGlobal
+            ? null
+            : (request.Dto.CompanyId > 0 ? request.Dto.CompanyId : null);
+
+        if (!request.Dto.IsGlobal && request.Dto.BranchId.HasValue && request.Dto.BranchId.Value > 0)
+        {
+            var branchInfo = await _context.Branch.AsNoTracking()
+                .Where(b => b.Id == request.Dto.BranchId.Value && !b.IsDelete)
+                .Select(b => new { b.CompanyId })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (branchInfo != null)
+            {
+                if (resolvedCompanyId.HasValue && branchInfo.CompanyId.HasValue && branchInfo.CompanyId.Value != resolvedCompanyId.Value)
+                    return Result<int>.Failure("Selected branch does not belong to the selected company.");
+
+                resolvedCompanyId ??= branchInfo.CompanyId;
+            }
+        }
+
         var entity = new AccessControlUsers
         {
             FirstName = request.Dto.FirstName.Trim(),
@@ -55,7 +76,7 @@ public class CreateUserCommandHandler : IRequestHandler<CreateUserCommand, Resul
             UserTypeId = request.Dto.RoleId,
             UserType = request.Dto.UserType ?? "User",
             IsGlobal = request.Dto.IsGlobal,
-            CompanyId = request.Dto.CompanyId > 0 ? request.Dto.CompanyId : null,
+            CompanyId = resolvedCompanyId,
             BranchId = request.Dto.BranchId,
             PlantId = null, // resolved below after computing primaryPlantId
             IsActive = request.Dto.IsActive,
@@ -68,8 +89,6 @@ public class CreateUserCommandHandler : IRequestHandler<CreateUserCommand, Resul
 
         _context.Users.Add(entity);
         await _context.SaveChangesAsync(cancellationToken);
-
-        int branchId = (request.Dto.BranchId.HasValue && request.Dto.BranchId.Value > 0) ? request.Dto.BranchId.Value : 1;
 
         // Resolve AccessScope and PlantIds — prefer the explicit multi-plant list from DTO;
         // fall back to the single PlantId for backward compatibility.

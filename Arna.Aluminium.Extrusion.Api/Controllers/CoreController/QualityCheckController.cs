@@ -23,11 +23,11 @@ public class QualityCheckController : ControllerBase
         [FromQuery] int branchId = 0,
         [FromQuery] int plantId = 0,
         [FromQuery] string? checkType = null,
-        [FromQuery] string? statusCode = null)
-    {
+        [FromQuery] string? statusCode = null, [FromQuery] int companyId = 0) {
         var (effBranchId, effPlantId, allowedPlants) = Request.ResolveScopeWithAllowedPlants(branchId, plantId);
         var result = await _sender.Send(new GetAllQualityChecksQuery(effBranchId, effPlantId, checkType, statusCode, allowedPlants));
-        return Ok(result);
+        var allowedBranchIds = await Request.ResolveCompanyBranchIdsAsync(effBranchId, companyId);
+        return Ok(result.FilterByCompanyBranches(allowedBranchIds, x => x.BranchId));
     }
 
     [HttpGet("{id:int}")]

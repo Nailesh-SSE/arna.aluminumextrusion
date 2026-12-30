@@ -22,7 +22,8 @@ public class FinishedGoodsTransactionController(ISender sender) : ControllerBase
         var ho = Request.ResolveCompanyId(companyId);
         var (co, pl, allowedPlants) = Request.ResolveScopeWithAllowedPlants(branchId, plantId);
         if (pl > 0 && allowedPlants != null && allowedPlants.Count > 0 && !allowedPlants.Contains(pl)) return Forbid();
-        return Ok(await sender.Send(new GetAllFinishedGoodsTransactionRecordsQuery(co, pl, ho)));
+        var items = await sender.Send(new GetAllFinishedGoodsTransactionRecordsQuery(co, pl, ho));
+        return Ok(items.FilterByAllowedPlants(pl, allowedPlants, x => x.PlantId));
     }
 
     [HttpGet("{id:int}")]

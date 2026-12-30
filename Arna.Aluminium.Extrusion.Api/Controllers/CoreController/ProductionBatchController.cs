@@ -19,10 +19,11 @@ public class ProductionBatchController : ControllerBase
     public ProductionBatchController(ISender sender) => _sender = sender;
 
     [HttpGet]
-    public async Task<ActionResult<List<ProductionBatchDto>>> GetAll([FromQuery] int branchId = 0, [FromQuery] int plantId = 0)
-    {
+    public async Task<ActionResult<List<ProductionBatchDto>>> GetAll([FromQuery] int branchId = 0, [FromQuery] int plantId = 0, [FromQuery] int companyId = 0) {
         var (effBranchId, effPlantId, allowedPlants) = Request.ResolveScopeWithAllowedPlants(branchId, plantId);
-        return Ok(await _sender.Send(new GetAllProductionBatchesQuery(effBranchId, effPlantId, allowedPlants)));
+        var allowedBranchIds = await Request.ResolveCompanyBranchIdsAsync(effBranchId, companyId);
+        var result = await _sender.Send(new GetAllProductionBatchesQuery(effBranchId, effPlantId, allowedPlants));
+        return Ok(result.FilterByCompanyBranches(allowedBranchIds, x => x.BranchId));
     }
 
     [HttpGet("{id:int}")]

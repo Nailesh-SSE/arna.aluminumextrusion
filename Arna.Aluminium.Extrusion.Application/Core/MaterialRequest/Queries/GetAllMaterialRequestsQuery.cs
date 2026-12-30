@@ -17,7 +17,8 @@ public record GetAllMaterialRequestsQuery(
     IReadOnlyCollection<int>? AllowedPlantIds = null,
     int? PageNumber = null,
     int? PageSize = null,
-    string? SearchTerm = null) : IRequest<List<MaterialRequestDto>>;
+    string? SearchTerm = null,
+    IReadOnlyCollection<int>? AllowedBranchIds = null) : IRequest<List<MaterialRequestDto>>;
 
 public class GetAllMaterialRequestsQueryHandler : IRequestHandler<GetAllMaterialRequestsQuery, List<MaterialRequestDto>>
 {
@@ -38,6 +39,8 @@ public class GetAllMaterialRequestsQueryHandler : IRequestHandler<GetAllMaterial
 
         if (request.BranchId > 0)
             query = query.Where(m => m.BranchId == request.BranchId);
+        else if (request.AllowedBranchIds != null)
+            query = query.Where(m => request.AllowedBranchIds.Contains(m.BranchId));
 
         if (request.PlantId > 0)
             query = query.Where(m => m.PlantId == request.PlantId);

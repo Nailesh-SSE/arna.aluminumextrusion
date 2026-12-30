@@ -22,16 +22,18 @@ public class ProductionOperationController : ControllerBase
     public async Task<ActionResult<List<ProductionOperationDto>>> GetAll([FromQuery] int branchId = 0, [FromQuery] int plantId = 0, [FromQuery] int? pageNumber = null, [FromQuery] int? pageSize = null, [FromQuery] string? searchTerm = null)
     {
         var (effBranchId, effPlantId, allowedPlants) = Request.ResolveScopeWithAllowedPlants(branchId, plantId);
+        var allowedBranchIds = await Request.ResolveCompanyBranchIdsAsync(effBranchId);
         var filterByUserId = await Request.ResolveOperatorFilterUserIdAsync();
-        return Ok(await _sender.Send(new GetAllProductionOperationsQuery(effBranchId, effPlantId, allowedPlants, filterByUserId, pageNumber, pageSize, searchTerm)));
+        return Ok(await _sender.Send(new GetAllProductionOperationsQuery(effBranchId, effPlantId, allowedPlants, filterByUserId, pageNumber, pageSize, searchTerm, AllowedBranchIds: allowedBranchIds)));
     }
 
     [HttpGet("paged")]
     public async Task<ActionResult<PagedResult<ProductionOperationDto>>> GetPaged([FromQuery] int branchId = 0, [FromQuery] int plantId = 0, [FromQuery] int pageNumber = 1, [FromQuery] int pageSize = 50, [FromQuery] string? searchTerm = null, [FromQuery] string? sortBy = null, [FromQuery] bool sortDescending = false)
     {
         var (effBranchId, effPlantId, allowedPlants) = Request.ResolveScopeWithAllowedPlants(branchId, plantId);
+        var allowedBranchIds = await Request.ResolveCompanyBranchIdsAsync(effBranchId);
         var filterByUserId = await Request.ResolveOperatorFilterUserIdAsync();
-        return Ok(await _sender.Send(new GetPagedProductionOperationsQuery(effBranchId, effPlantId, allowedPlants, filterByUserId, new PagedQueryRequest(pageNumber, pageSize, searchTerm, sortBy, sortDescending))));
+        return Ok(await _sender.Send(new GetPagedProductionOperationsQuery(effBranchId, effPlantId, allowedPlants, filterByUserId, new PagedQueryRequest(pageNumber, pageSize, searchTerm, sortBy, sortDescending), AllowedBranchIds: allowedBranchIds)));
     }
 
     [HttpGet("{id:int}")]

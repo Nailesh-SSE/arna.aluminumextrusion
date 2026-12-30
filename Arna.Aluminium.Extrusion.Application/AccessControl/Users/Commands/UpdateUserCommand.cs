@@ -60,7 +60,27 @@ public class UpdateUserCommandHandler : IRequestHandler<UpdateUserCommand, Resul
         entity.UserTypeId = request.Dto.RoleId;
         entity.UserType = request.Dto.UserType ?? "User";
         entity.IsGlobal = request.Dto.IsGlobal;
-        entity.CompanyId = request.Dto.CompanyId > 0 ? request.Dto.CompanyId : null;
+        int? resolvedCompanyId = request.Dto.IsGlobal
+            ? null
+            : (request.Dto.CompanyId > 0 ? request.Dto.CompanyId : null);
+
+        if (!request.Dto.IsGlobal && request.Dto.BranchId.HasValue && request.Dto.BranchId.Value > 0)
+        {
+            var branchInfo = await _context.Branch.AsNoTracking()
+                .Where(b => b.Id == request.Dto.BranchId.Value && !b.IsDelete)
+                .Select(b => new { b.CompanyId })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (branchInfo != null)
+            {
+                if (resolvedCompanyId.HasValue && branchInfo.CompanyId.HasValue && branchInfo.CompanyId.Value != resolvedCompanyId.Value)
+                    return Result.Failure("Selected branch does not belong to the selected company.");
+
+                resolvedCompanyId ??= branchInfo.CompanyId;
+            }
+        }
+
+        entity.CompanyId = resolvedCompanyId;
         entity.BranchId = request.Dto.BranchId;
         // PlantId is computed below after resolving the full plant list
         entity.IsActive = request.Dto.IsActive;

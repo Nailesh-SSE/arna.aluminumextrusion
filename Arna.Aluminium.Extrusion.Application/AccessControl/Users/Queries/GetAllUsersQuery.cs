@@ -32,10 +32,11 @@ public class GetAllUsersQueryHandler : IRequestHandler<GetAllUsersQuery, List<Us
             .Where(r => !r.IsDelete && r.IsActive)
             .ToDictionaryAsync(r => r.Id, r => r.RoleName, cancellationToken);
 
-        var branches = await _context.Branch
+        var branchMap = await _context.Branch
             .AsNoTracking()
             .Where(c => !c.IsDelete && c.IsActive)
-            .ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken);
+            .Select(c => new { c.Id, c.Name, c.CompanyId })
+            .ToDictionaryAsync(c => c.Id, cancellationToken);
 
         var companies = await _context.Company
             .AsNoTracking()
@@ -58,6 +59,12 @@ public class GetAllUsersQueryHandler : IRequestHandler<GetAllUsersQuery, List<Us
             var mapping = usersInRole.FirstOrDefault(ur => ur.UserId == u.Id);
             int roleId = mapping?.RoleId ?? u.UserTypeId;
             int compId = (u.BranchId.HasValue && u.BranchId.Value > 0) ? u.BranchId.Value : (mapping?.BranchId ?? 1);
+            branchMap.TryGetValue(compId, out var branchInfo);
+            int? effectiveCompanyId = (u.CompanyId.HasValue && u.CompanyId.Value > 0)
+                ? u.CompanyId.Value
+                : ((mapping?.CompanyId.HasValue == true && mapping.CompanyId.Value > 0)
+                    ? mapping.CompanyId.Value
+                    : branchInfo?.CompanyId);
 
             if (request.BranchId > 0 && !u.IsGlobal && compId != request.BranchId)
                 continue;
@@ -87,7 +94,7 @@ public class GetAllUsersQueryHandler : IRequestHandler<GetAllUsersQuery, List<Us
             }
             else if (accessScope == AccessScope.Company)
             {
-                plantNamesDisplay = u.CompanyId.HasValue && companies.TryGetValue(u.CompanyId.Value, out var hoDisplay)
+                plantNamesDisplay = effectiveCompanyId.HasValue && companies.TryGetValue(effectiveCompanyId.Value, out var hoDisplay)
                     ? $"Company: {hoDisplay}"
                     : "Company Wide";
             }
@@ -116,13 +123,13 @@ public class GetAllUsersQueryHandler : IRequestHandler<GetAllUsersQuery, List<Us
                 UserTypeId = u.UserTypeId,
                 UserType = u.UserType,
                 IsGlobal = u.IsGlobal,
-                CompanyId = u.CompanyId,
-                CompanyName = u.CompanyId.HasValue && companies.TryGetValue(u.CompanyId.Value, out var hoName) ? hoName : null,
+                CompanyId = effectiveCompanyId,
+                CompanyName = effectiveCompanyId.HasValue && companies.TryGetValue(effectiveCompanyId.Value, out var hoName) ? hoName : null,
                 PlantId = u.PlantId,
                 RoleId = roleId,
                 RoleName = roles.TryGetValue(roleId, out var rName) ? rName : "User",
                 BranchId = compId,
-                BranchName = branches.TryGetValue(compId, out var cName) ? cName : "Default Branch",
+                BranchName = branchInfo?.Name ?? "Default Branch",
                 AccessScope = accessScope,
                 PlantIds = mapping?.PlantIds,
                 SelectedPlantIds = selectedPlantIds,

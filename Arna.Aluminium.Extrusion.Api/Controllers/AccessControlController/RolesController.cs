@@ -35,16 +35,18 @@ public class RolesController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<List<RoleDto>>> GetAll([FromQuery] int roleId = 0, [FromQuery] int branchId = 0)
+    public async Task<ActionResult<List<RoleDto>>> GetAll([FromQuery] int roleId = 0, [FromQuery] int branchId = 0, [FromQuery] int companyId = 0)
     {
         bool isCallerGlobal = await IsCallerGlobalAsync();
         var (effBranchId, _) = Request.ResolveScope(branchId);
+        var allowedBranchIds = await Request.ResolveCompanyBranchIdsAsync(effBranchId, companyId);
         var result = await _sender.Send(new GetAllRoleQuery(roleId, effBranchId));
         if (!isCallerGlobal)
         {
             // Non-global users can never see SuperAdmin (Id == 1) or global scope roles (BranchId == null)
             result = result.Where(r => r.Id != 1 && r.BranchId.HasValue && (effBranchId <= 0 || r.BranchId.Value == effBranchId)).ToList();
         }
+        result = result.FilterByCompanyBranches(allowedBranchIds, r => r.BranchId);
         return Ok(result);
     }
 

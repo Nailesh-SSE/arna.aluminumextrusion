@@ -17,7 +17,8 @@ public record GetAllSalesOrdersQuery(
     List<int>? AllowedPlantIds = null,
     int? PageNumber = null,
     int? PageSize = null,
-    string? SearchTerm = null) : IRequest<List<SalesOrderDto>>;
+    string? SearchTerm = null,
+    IReadOnlyCollection<int>? AllowedBranchIds = null) : IRequest<List<SalesOrderDto>>;
 
 public class GetAllSalesOrdersQueryHandler : IRequestHandler<GetAllSalesOrdersQuery, List<SalesOrderDto>>
 {
@@ -38,6 +39,8 @@ public class GetAllSalesOrdersQueryHandler : IRequestHandler<GetAllSalesOrdersQu
 
         if (request.BranchId > 0)
             query = query.Where(o => o.BranchId == request.BranchId);
+        else if (request.AllowedBranchIds != null)
+            query = query.Where(o => request.AllowedBranchIds.Contains(o.BranchId));
 
         if (request.PlantId > 0)
             query = query.Where(o => o.PlantId == request.PlantId);

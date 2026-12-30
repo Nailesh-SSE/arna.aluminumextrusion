@@ -14,7 +14,8 @@ public record GetPagedTechnicalReviewsQuery(
     int BranchId = 0,
     int PlantId = 0,
     List<int>? AllowedPlantIds = null,
-    PagedQueryRequest? Paging = null) : IRequest<PagedResult<TechnicalFeasibilityReviewDto>>;
+    PagedQueryRequest? Paging = null,
+    IReadOnlyCollection<int>? AllowedBranchIds = null) : IRequest<PagedResult<TechnicalFeasibilityReviewDto>>;
 
 public class GetPagedTechnicalReviewsQueryHandler : IRequestHandler<GetPagedTechnicalReviewsQuery, PagedResult<TechnicalFeasibilityReviewDto>>
 {
@@ -36,6 +37,7 @@ public class GetPagedTechnicalReviewsQueryHandler : IRequestHandler<GetPagedTech
 
         var countQuery = _context.TechnicalFeasibilityReview.AsNoTracking().Where(r => !r.IsDelete);
         if (request.BranchId > 0) countQuery = countQuery.Where(r => r.BranchId == request.BranchId);
+        else if (request.AllowedBranchIds != null) countQuery = countQuery.Where(r => request.AllowedBranchIds.Contains(r.BranchId));
         if (request.PlantId > 0) countQuery = countQuery.Where(r => r.PlantId == request.PlantId);
         else if (request.AllowedPlantIds != null && request.AllowedPlantIds.Any()) countQuery = countQuery.Where(r => request.AllowedPlantIds.Contains(r.PlantId));
         if (search != null) countQuery = countQuery.Where(r => EF.Functions.Like(r.ReviewNo, $"{search}%"));

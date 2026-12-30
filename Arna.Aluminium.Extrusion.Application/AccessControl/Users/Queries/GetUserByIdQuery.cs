@@ -55,10 +55,16 @@ public class GetUserByIdQueryHandler : IRequestHandler<GetUserByIdQuery, UserDto
         // Build PlantNamesDisplay
         string plantNamesDisplay = string.Empty;
         string? companyName = null;
-        if (u.CompanyId.HasValue && u.CompanyId.Value > 0)
+        int? effectiveCompanyId = (u.CompanyId.HasValue && u.CompanyId.Value > 0)
+            ? u.CompanyId.Value
+            : ((mapping?.CompanyId.HasValue == true && mapping.CompanyId.Value > 0)
+                ? mapping.CompanyId.Value
+                : branch?.CompanyId);
+
+        if (effectiveCompanyId.HasValue && effectiveCompanyId.Value > 0)
         {
             companyName = await _context.Company.AsNoTracking()
-                .Where(h => h.Id == u.CompanyId.Value && !h.IsDelete)
+                .Where(h => h.Id == effectiveCompanyId.Value && !h.IsDelete)
                 .Select(h => h.CompanyName)
                 .FirstOrDefaultAsync(cancellationToken);
         }
@@ -101,7 +107,7 @@ public class GetUserByIdQueryHandler : IRequestHandler<GetUserByIdQuery, UserDto
             UserTypeId = u.UserTypeId,
             UserType = u.UserType,
             IsGlobal = u.IsGlobal,
-            CompanyId = u.CompanyId,
+            CompanyId = effectiveCompanyId,
             CompanyName = companyName,
             PlantId = u.PlantId,
             RoleId = mapping?.RoleId ?? u.UserTypeId,

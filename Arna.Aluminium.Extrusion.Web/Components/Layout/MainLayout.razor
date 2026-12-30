@@ -100,12 +100,12 @@
                                 title="Click to switch Company, Branch, or Plant">
                             <i class="bi bi-buildings text-primary"></i>
                             <span class="text-truncate fw-semibold">
-                                @if (!string.IsNullOrWhiteSpace(UserSessionState.CompanyName) && UserSessionState.IsGlobal)
+                                @if (UserSessionState.IsGlobal)
                                 {
-                                    @($"{UserSessionState.CompanyName} / ")
+                                    @($"{(string.IsNullOrWhiteSpace(UserSessionState.CompanyName) ? "All Companies" : UserSessionState.CompanyName)} / ")
                                 }
-                                @UserSessionState.BranchName
-                                @if (!string.IsNullOrWhiteSpace(UserSessionState.PlantName))
+                                @(UserSessionState.BranchId > 0 && !string.IsNullOrWhiteSpace(UserSessionState.BranchName) ? UserSessionState.BranchName : "All Branches")
+                                @if (UserSessionState.PlantId.HasValue && UserSessionState.PlantId.Value > 0 && !string.IsNullOrWhiteSpace(UserSessionState.PlantName))
                                 {
                                     <span class="text-muted fw-normal"> · @UserSessionState.PlantName</span>
                                 }
@@ -248,11 +248,8 @@
                         <label class="form-label fw-semibold small mb-1"><i class="bi bi-building-gear me-1 text-primary"></i>Company</label>
                         @if (UserSessionState.IsGlobal)
                         {
-                            <select class="form-select form-select-sm" value="@modalCompanyId" @onchange="OnModalCompanyChangedAsync" disabled="@(!modalCompanies.Any())">
-                                @if (!modalCompanies.Any())
-                                {
-                                    <option value="0">No companies available</option>
-                                }
+                            <select class="form-select form-select-sm" value="@modalCompanyId" @onchange="OnModalCompanyChangedAsync">
+                                <option value="0">All Companies</option>
                                 @foreach (var ho in modalCompanies)
                                 {
                                     <option value="@ho.Id">@ho.CompanyName (@ho.CompanyCode)</option>
@@ -267,35 +264,41 @@
 
                     <div class="mb-3">
                         <label class="form-label fw-semibold small mb-1"><i class="bi bi-buildings me-1 text-primary"></i>Branch</label>
-                        <select class="form-select form-select-sm" value="@modalBranchId" @onchange="OnModalBranchChangedAsync" disabled="@(!ModalFilteredBranches.Any())">
-                            @if (!ModalFilteredBranches.Any())
+                        <select class="form-select form-select-sm"
+                                value="@modalBranchId"
+                                @onchange="OnModalBranchChangedAsync"
+                                disabled="@(UserSessionState.IsGlobal && modalCompanyId <= 0)">
+                            <option value="0">All Branches</option>
+                            @if (!(UserSessionState.IsGlobal && modalCompanyId <= 0))
                             {
-                                <option value="0">No branches for selected company</option>
-                            }
-                            @foreach (var comp in ModalFilteredBranches)
-                            {
-                                <option value="@comp.Id">@comp.BranchName</option>
+                                @foreach (var comp in ModalFilteredBranches)
+                                {
+                                    <option value="@comp.Id">@comp.BranchName</option>
+                                }
                             }
                         </select>
                     </div>
 
                     <div class="mb-1">
                         <label class="form-label fw-semibold small mb-1"><i class="bi bi-geo-alt me-1 text-primary"></i>Plant</label>
-                        <select class="form-select form-select-sm" value="@modalPlantId" @onchange="OnModalPlantChanged" disabled="@(!modalPlants.Any())">
-                            @if (!modalPlants.Any())
+                        <select class="form-select form-select-sm"
+                                value="@modalPlantId"
+                                @onchange="OnModalPlantChanged"
+                                disabled="@(modalBranchId <= 0)">
+                            <option value="0">All Plants</option>
+                            @if (modalBranchId > 0)
                             {
-                                <option value="0">No plants for selected branch</option>
-                            }
-                            @foreach (var plant in modalPlants)
-                            {
-                                <option value="@plant.Id">@plant.PlantName</option>
+                                @foreach (var plant in modalPlants)
+                                {
+                                    <option value="@plant.Id">@plant.PlantName</option>
+                                }
                             }
                         </select>
                     </div>
                 </div>
                 <div class="modal-footer py-2 px-3 border-top">
                     <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CloseScopeModal" disabled="@isApplyingScope">Cancel</button>
-                    <button type="button" class="btn btn-sm btn-primary" @onclick="ApplyScopeAsync" disabled="@(isApplyingScope || (UserSessionState.IsGlobal && modalCompanyId <= 0) || modalBranchId <= 0 || (modalPlants.Any() && modalPlantId <= 0))">
+                    <button type="button" class="btn btn-sm btn-primary" @onclick="ApplyScopeAsync" disabled="@isApplyingScope">
                         @if (isApplyingScope)
                         {
                             <span class="spinner-border spinner-border-sm me-1"></span>
@@ -695,9 +698,9 @@
             try { modalBranches = (await BranchService.GetBranchesAsync() ?? new()).Where(b => b.IsActive).ToList(); }
             catch { modalBranches = UserSessionState.AvailableBranches.ToList(); }
 
-            if (modalCompanyId <= 0 && modalCompanies.Any())
+            if (modalCompanyId > 0 && !modalCompanies.Any(c => c.Id == modalCompanyId))
             {
-                modalCompanyId = modalCompanies.First().Id;
+                modalCompanyId = 0;
             }
         }
         else if (UserSessionState.IsCompanyScoped && UserSessionState.CompanyId > 0)
@@ -715,16 +718,25 @@
             modalBranches = UserSessionState.AvailableBranches.ToList();
         }
 
-        if (!ModalFilteredBranches.Any(b => b.Id == modalBranchId))
+        if (UserSessionState.IsGlobal && modalCompanyId <= 0)
         {
-            modalBranchId = ModalFilteredBranches.FirstOrDefault()?.Id ?? 0;
+            modalBranchId = 0;
             modalPlantId = 0;
+            modalPlants = new();
         }
-
-        await LoadModalPlantsAsync(modalBranchId);
-        if (modalPlantId <= 0 || !modalPlants.Any(p => p.Id == modalPlantId))
+        else
         {
-            modalPlantId = modalPlants.FirstOrDefault()?.Id ?? 0;
+            if (modalBranchId > 0 && !ModalFilteredBranches.Any(b => b.Id == modalBranchId))
+            {
+                modalBranchId = 0;
+                modalPlantId = 0;
+            }
+
+            await LoadModalPlantsAsync(modalBranchId);
+            if (modalBranchId <= 0 || (modalPlantId > 0 && !modalPlants.Any(p => p.Id == modalPlantId)))
+            {
+                modalPlantId = 0;
+            }
         }
         showScopeModal = true;
     }
@@ -736,10 +748,10 @@
         if (!int.TryParse(e.Value?.ToString(), out modalCompanyId))
             modalCompanyId = 0;
 
-        var filtered = ModalFilteredBranches.ToList();
-        modalBranchId = filtered.FirstOrDefault()?.Id ?? 0;
-        await LoadModalPlantsAsync(modalBranchId);
-        modalPlantId = modalPlants.FirstOrDefault()?.Id ?? 0;
+        modalBranchId = 0;
+        modalPlantId = 0;
+        modalPlants = new();
+        await Task.CompletedTask;
     }
 
     private async Task OnModalBranchChangedAsync(ChangeEventArgs e)
@@ -748,7 +760,7 @@
             modalBranchId = 0;
 
         await LoadModalPlantsAsync(modalBranchId);
-        modalPlantId = modalPlants.FirstOrDefault()?.Id ?? 0;
+        modalPlantId = 0;
     }
 
     private void OnModalPlantChanged(ChangeEventArgs e)
@@ -770,15 +782,21 @@
         try
         {
             var hoName = modalCompanies.FirstOrDefault(h => h.Id == modalCompanyId)?.CompanyName;
+            var companyBranchIds = modalCompanyId > 0
+                ? ModalFilteredBranches.Select(b => b.Id).ToList()
+                : new List<int>();
+
+            // When Global picks All Companies, keep AvailableBranches up to date
             await UserSessionState.ChangeScopeAsync(
                 modalCompanyId > 0 ? modalCompanyId : null,
                 hoName,
-                modalBranchId,
-                modalPlantId,
+                modalCompanyId <= 0 && UserSessionState.IsGlobal ? 0 : modalBranchId,
+                modalBranchId <= 0 ? 0 : modalPlantId,
                 PlantService,
                 FormService,
                 PermissionService,
-                SessionPersistence);
+                SessionPersistence,
+                companyBranchIds);
             await BuildFilteredSidebarAsync();
             showScopeModal = false;
             StateHasChanged();

@@ -18,11 +18,11 @@ public class WarehouseLocationController : ControllerBase
     public WarehouseLocationController(ISender sender) => _sender = sender;
 
     [HttpGet]
-    public async Task<ActionResult<List<WarehouseLocationDto>>> GetAll([FromQuery] int warehouseId = 0, [FromQuery] int plantId = 0)
-    {
-        var (_, effPlantId) = Request.ResolveScope(0, plantId);
+    public async Task<ActionResult<List<WarehouseLocationDto>>> GetAll([FromQuery] int warehouseId = 0, [FromQuery] int plantId = 0, [FromQuery] int companyId = 0) {
+        var (effBranchId, effPlantId) = Request.ResolveScope(0, plantId);
         var result = await _sender.Send(new GetAllWarehouseLocationsQuery(warehouseId, effPlantId));
-        return Ok(result);
+        var allowedBranchIds = await Request.ResolveCompanyBranchIdsAsync(effBranchId, companyId);
+        return Ok(result.FilterByCompanyBranches(allowedBranchIds, x => x.BranchId));
     }
 
     [HttpGet("{id:int}")]

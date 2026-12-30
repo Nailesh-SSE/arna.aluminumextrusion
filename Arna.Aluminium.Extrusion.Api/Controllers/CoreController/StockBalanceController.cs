@@ -23,11 +23,11 @@ public class StockBalanceController : ControllerBase
         [FromQuery] int branchId = 0,
         [FromQuery] int plantId = 0,
         [FromQuery] int warehouseId = 0,
-        [FromQuery] int itemId = 0)
-    {
+        [FromQuery] int itemId = 0, [FromQuery] int companyId = 0) {
         var (effBranchId, effPlantId, allowedPlants) = Request.ResolveScopeWithAllowedPlants(branchId, plantId);
         var result = await _sender.Send(new GetStockBalancesQuery(effBranchId, effPlantId, warehouseId, itemId, allowedPlants));
-        return Ok(result);
+        var allowedBranchIds = await Request.ResolveCompanyBranchIdsAsync(effBranchId, companyId);
+        return Ok(result.FilterByCompanyBranches(allowedBranchIds, x => x.BranchId));
     }
 
     [HttpPost("adjust")]

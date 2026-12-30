@@ -17,7 +17,8 @@ public record GetAllProductionOutputsQuery(
     int? FilterByUserId = null,
     int? PageNumber = null,
     int? PageSize = null,
-    string? SearchTerm = null) : IRequest<List<ProductionOutputDto>>;
+    string? SearchTerm = null,
+    IReadOnlyCollection<int>? AllowedBranchIds = null) : IRequest<List<ProductionOutputDto>>;
 
 public class GetAllProductionOutputsQueryHandler : IRequestHandler<GetAllProductionOutputsQuery, List<ProductionOutputDto>>
 {
@@ -29,6 +30,7 @@ public class GetAllProductionOutputsQueryHandler : IRequestHandler<GetAllProduct
     {
         var query = _context.ProductionOutput.AsNoTracking().Where(e => !e.IsDelete);
         if (request.BranchId > 0) query = query.Where(e => e.BranchId == request.BranchId);
+        else if (request.AllowedBranchIds != null) query = query.Where(e => request.AllowedBranchIds.Contains(e.BranchId));
         if (request.PlantId > 0) query = query.Where(e => e.PlantId == request.PlantId);
         else if (request.AllowedPlantIds != null && request.AllowedPlantIds.Any()) query = query.Where(e => request.AllowedPlantIds.Contains(e.PlantId));
         if (request.FilterByUserId is int uid && uid > 0)

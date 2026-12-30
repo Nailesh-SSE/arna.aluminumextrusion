@@ -14,7 +14,8 @@ public record GetPagedProductionOrdersQuery(
     int BranchId = 0,
     int PlantId = 0,
     IReadOnlyCollection<int>? AllowedPlantIds = null,
-    PagedQueryRequest? Paging = null) : IRequest<PagedResult<ProductionOrderDto>>;
+    PagedQueryRequest? Paging = null,
+    IReadOnlyCollection<int>? AllowedBranchIds = null) : IRequest<PagedResult<ProductionOrderDto>>;
 
 public class GetPagedProductionOrdersQueryHandler : IRequestHandler<GetPagedProductionOrdersQuery, PagedResult<ProductionOrderDto>>
 {
@@ -36,6 +37,7 @@ public class GetPagedProductionOrdersQueryHandler : IRequestHandler<GetPagedProd
 
         var countQuery = _context.ProductionOrder.AsNoTracking().Where(p => !p.IsDelete);
         if (request.BranchId > 0) countQuery = countQuery.Where(p => p.BranchId == request.BranchId);
+        else if (request.AllowedBranchIds != null) countQuery = countQuery.Where(p => request.AllowedBranchIds.Contains(p.BranchId));
         if (request.PlantId > 0) countQuery = countQuery.Where(p => p.PlantId == request.PlantId);
         if (request.AllowedPlantIds != null && request.AllowedPlantIds.Any()) countQuery = countQuery.Where(p => request.AllowedPlantIds.Contains(p.PlantId));
         if (search != null) countQuery = countQuery.Where(p => EF.Functions.Like(p.ProductionOrderNo, $"{search}%") || (p.OrderType != null && p.OrderType.Contains(search)));

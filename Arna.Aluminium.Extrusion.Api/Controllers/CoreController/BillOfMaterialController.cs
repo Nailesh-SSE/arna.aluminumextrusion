@@ -20,11 +20,11 @@ public class BillOfMaterialController : ControllerBase
     public BillOfMaterialController(ISender sender) => _sender = sender;
 
     [HttpGet]
-    public async Task<ActionResult<List<BillOfMaterialDto>>> GetAll([FromQuery] int branchId = 0, [FromQuery] int plantId = 0)
-    {
+    public async Task<ActionResult<List<BillOfMaterialDto>>> GetAll([FromQuery] int branchId = 0, [FromQuery] int plantId = 0, [FromQuery] int companyId = 0) {
         var (effBranchId, effPlantId, allowedPlants) = Request.ResolveScopeWithAllowedPlants(branchId, plantId);
         var result = await _sender.Send(new GetAllBOMsQuery(effBranchId, effPlantId, allowedPlants));
-        return Ok(result);
+        var allowedBranchIds = await Request.ResolveCompanyBranchIdsAsync(effBranchId, companyId);
+        return Ok(result.FilterByCompanyBranches(allowedBranchIds, x => x.BranchId));
     }
 
     [HttpGet("{id:int}")]

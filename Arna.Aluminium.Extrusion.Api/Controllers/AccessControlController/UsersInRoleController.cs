@@ -1,4 +1,5 @@
 using Arna.Aluminium.Extrusion.Api.Attributes;
+using Arna.Aluminium.Extrusion.Api.Extensions;
 using Arna.Aluminium.Extrusion.Application.AccessControl.UsersInRole.Commands;
 using Arna.Aluminium.Extrusion.Application.AccessControl.UsersInRole.Queries;
 using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos;
@@ -18,10 +19,11 @@ public class UsersInRoleController : ControllerBase
     public UsersInRoleController(ISender sender) => _sender = sender;
 
     [HttpGet]
-    public async Task<ActionResult<List<UsersInRoleDto>>> GetAll([FromQuery] int branchId = 0)
+    public async Task<ActionResult<List<UsersInRoleDto>>> GetAll([FromQuery] int branchId = 0, [FromQuery] int companyId = 0)
     {
+        var allowedBranchIds = await Request.ResolveCompanyBranchIdsAsync(branchId, companyId);
         var result = await _sender.Send(new GetAllUsersInRoleQuery(branchId));
-        return Ok(result);
+        return Ok(result.FilterByCompanyBranches(allowedBranchIds, u => u.BranchId));
     }
 
     [HttpGet("{id:int}")]

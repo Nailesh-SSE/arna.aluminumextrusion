@@ -18,11 +18,11 @@ public class StatusMasterController : ControllerBase
     public StatusMasterController(ISender sender) => _sender = sender;
 
     [HttpGet]
-    public async Task<ActionResult<List<StatusMasterDto>>> GetAll([FromQuery] int branchId = 0, [FromQuery] string? group = null)
-    {
+    public async Task<ActionResult<List<StatusMasterDto>>> GetAll([FromQuery] int branchId = 0, [FromQuery] string? group = null, [FromQuery] int companyId = 0) {
         var (effBranchId, _) = Request.ResolveScope(branchId, 0);
         var result = await _sender.Send(new GetAllStatusMastersQuery(effBranchId, group));
-        return Ok(result);
+        var allowedBranchIds = await Request.ResolveCompanyBranchIdsAsync(effBranchId, companyId);
+        return Ok(result.FilterByCompanyBranches(allowedBranchIds, x => x.BranchId));
     }
 
     [HttpGet("{id:int}")]

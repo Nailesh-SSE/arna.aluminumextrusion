@@ -38,26 +38,25 @@ public class UsersController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<List<UserDto>>> GetAll([FromQuery] int branchId = 0)
+    public async Task<ActionResult<List<UserDto>>> GetAll([FromQuery] int branchId = 0, [FromQuery] int companyId = 0)
     {
         bool isGlobalCaller = await IsCallerGlobalAsync();
-        
-        // If a Global user explicitly queries all branches (branchId == 0), do not force-scope to header branch
-        int targetBranchId;
-        if (isGlobalCaller && branchId == 0)
-        {
-            targetBranchId = 0;
-        }
-        else
-        {
-            var (effBranchId, _) = Request.ResolveScope(branchId);
-            targetBranchId = effBranchId;
-        }
+        var (effBranchId, _) = Request.ResolveScope(branchId);
+        int targetBranchId = (isGlobalCaller && branchId == 0) ? 0 : effBranchId;
+        var allowedBranchIds = await Request.ResolveCompanyBranchIdsAsync(targetBranchId, companyId);
+        int effCompanyId = Request.ResolveCompanyId(companyId);
 
         var result = await _sender.Send(new GetAllUsersQuery(targetBranchId, IncludeGlobal: isGlobalCaller));
         if (!isGlobalCaller)
         {
             result = result.Where(u => !u.IsGlobal && (targetBranchId <= 0 || u.BranchId == targetBranchId)).ToList();
+        }
+        if (allowedBranchIds != null)
+        {
+            var set = allowedBranchIds.ToHashSet();
+            result = result.Where(u =>
+                (effCompanyId > 0 && u.CompanyId == effCompanyId) ||
+                set.Contains(u.BranchId)).ToList();
         }
         return Ok(result);
     }

@@ -17,7 +17,8 @@ public record GetAllDieTrialsQuery(
     List<int>? AllowedPlantIds = null,
     int? PageNumber = null,
     int? PageSize = null,
-    string? SearchTerm = null) : IRequest<List<DieTrialDto>>;
+    string? SearchTerm = null,
+    IReadOnlyCollection<int>? AllowedBranchIds = null) : IRequest<List<DieTrialDto>>;
 
 public class GetAllDieTrialsQueryHandler : IRequestHandler<GetAllDieTrialsQuery, List<DieTrialDto>>
 {
@@ -39,6 +40,8 @@ public class GetAllDieTrialsQueryHandler : IRequestHandler<GetAllDieTrialsQuery,
 
         if (request.BranchId > 0)
             query = query.Where(d => d.BranchId == request.BranchId);
+        else if (request.AllowedBranchIds != null)
+            query = query.Where(d => request.AllowedBranchIds.Contains(d.BranchId));
 
         if (request.PlantId > 0)
             query = query.Where(d => d.PlantId == request.PlantId);

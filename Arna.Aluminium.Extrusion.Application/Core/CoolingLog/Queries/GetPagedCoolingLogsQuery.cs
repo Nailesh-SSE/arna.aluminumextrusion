@@ -15,7 +15,8 @@ public record GetPagedCoolingLogsQuery(
     int PlantId = 0,
     List<int>? AllowedPlantIds = null,
     int? FilterByUserId = null,
-    PagedQueryRequest? Paging = null) : IRequest<PagedResult<CoolingLogDto>>;
+    PagedQueryRequest? Paging = null,
+    IReadOnlyCollection<int>? AllowedBranchIds = null) : IRequest<PagedResult<CoolingLogDto>>;
 
 public class GetPagedCoolingLogsQueryHandler : IRequestHandler<GetPagedCoolingLogsQuery, PagedResult<CoolingLogDto>>
 {
@@ -37,6 +38,7 @@ public class GetPagedCoolingLogsQueryHandler : IRequestHandler<GetPagedCoolingLo
 
         var countQuery = _context.CoolingLog.AsNoTracking().Where(e => !e.IsDelete);
         if (request.BranchId > 0) countQuery = countQuery.Where(e => e.BranchId == request.BranchId);
+        else if (request.AllowedBranchIds != null) countQuery = countQuery.Where(e => request.AllowedBranchIds.Contains(e.BranchId));
         if (request.PlantId > 0) countQuery = countQuery.Where(e => e.PlantId == request.PlantId);
         else if (request.AllowedPlantIds != null && request.AllowedPlantIds.Any()) countQuery = countQuery.Where(e => request.AllowedPlantIds.Contains(e.PlantId));
         if (request.FilterByUserId is int uid && uid > 0)

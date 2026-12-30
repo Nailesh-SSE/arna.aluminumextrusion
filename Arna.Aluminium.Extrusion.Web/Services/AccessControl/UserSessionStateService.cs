@@ -326,6 +326,7 @@ public class UserSessionStateService
 
     /// <summary>
     /// Atomically updates Company (Global only), Branch, and Plant scope from the centered scope-selector modal.
+    /// Supports 0 / null for "All Companies", "All Branches", and "All Plants" within the caller's authorised scope.
     /// </summary>
     public async Task ChangeScopeAsync(
         int? newCompanyId,
@@ -335,20 +336,29 @@ public class UserSessionStateService
         IPlantService plantService,
         IFormService formService,
         IPermissionService permissionService,
-        SessionPersistenceService sessionPersistence)
+        SessionPersistenceService sessionPersistence,
+        IReadOnlyCollection<int>? companyBranchIds = null)
     {
-        if (!IsGlobal && !(IsCompanyScoped && AllowedBranchIds.Contains(newBranchId)))
+        if (!IsGlobal && !(IsCompanyScoped && (newBranchId <= 0 || AllowedBranchIds.Contains(newBranchId))))
             return;
+
+        bool branchChanged = BranchId != newBranchId;
 
         if (IsGlobal)
         {
             CompanyId = newCompanyId > 0 ? newCompanyId : null;
             CompanyName = newCompanyId > 0 ? (newCompanyName ?? string.Empty) : string.Empty;
+            AllowedBranchIds = newCompanyId > 0 && companyBranchIds != null
+                ? companyBranchIds.Where(id => id > 0).Distinct().ToList()
+                : new List<int>();
+        }
+        else if (IsCompanyScoped && companyBranchIds != null && companyBranchIds.Any())
+        {
+            AllowedBranchIds = companyBranchIds.Where(id => id > 0).Distinct().ToList();
         }
 
         if (newBranchId > 0)
         {
-            bool branchChanged = BranchId != newBranchId;
             var targetBranch = AvailableBranches.FirstOrDefault(c => c.Id == newBranchId);
             BranchId = newBranchId;
             BranchName = targetBranch?.BranchName ?? BranchName;
@@ -373,11 +383,41 @@ public class UserSessionStateService
                 PlantName = string.Empty;
                 PlantNamesDisplay = plants.Any() ? "All Plants" : "No Plants Assigned";
             }
+        }
+        else
+        {
+            // All Branches selected (within selected Company for Global/Company user, or All Companies for Global user)
+            BranchId = 0;
+            BranchName = "All Branches";
+            PlantId = null;
+            PlantCode = string.Empty;
+            PlantName = string.Empty;
+            PlantNamesDisplay = "All Plants";
 
-            if (branchChanged)
+            if (IsGlobal)
             {
-                await RefreshMenuFormsAsync(formService, permissionService, sessionPersistence);
+                UserPlants = new List<PlantDto>();
+                AllowedPlantIds = new List<int>();
+                AllowedPlantNames = new List<string>();
             }
+            else if (IsCompanyScoped && AllowedBranchIds.Any())
+            {
+                // Populate all authorised plants across the company's branches so AllowedPlantIds never stays pinned to the previous branch
+                var allPlants = new List<PlantDto>();
+                foreach (var bid in AllowedBranchIds)
+                {
+                    var bp = await plantService.GetPlantsByBranchAsync(bid) ?? new List<PlantDto>();
+                    allPlants.AddRange(bp);
+                }
+                UserPlants = allPlants.GroupBy(p => p.Id).Select(g => g.First()).OrderBy(p => p.PlantName).ToList();
+                AllowedPlantIds = UserPlants.Select(p => p.Id).ToList();
+                AllowedPlantNames = UserPlants.Select(p => p.PlantName).ToList();
+            }
+        }
+
+        if (branchChanged)
+        {
+            await RefreshMenuFormsAsync(formService, permissionService, sessionPersistence);
         }
 
         await sessionPersistence.SaveAsync(ToSnapshot());
@@ -385,11 +425,23 @@ public class UserSessionStateService
     }
 
     /// <summary>
-    /// Dynamically switches the active plant context.
+    /// Dynamically switches the active plant context. Passing 0 selects "All Plants" for multi-plant / branch-wide users.
     /// </summary>
     public async Task ChangePlantAsync(int newPlantId, SessionPersistenceService sessionPersistence)
     {
-        if (newPlantId <= 0) return;
+        if (newPlantId <= 0)
+        {
+            if (AllowedPlantIds.Count == 1 && !IsGlobal && !IsCompanyScoped && !IsBranchSuperAdmin)
+                return;
+
+            PlantId = null;
+            PlantCode = string.Empty;
+            PlantName = string.Empty;
+            PlantNamesDisplay = "All Plants";
+            await sessionPersistence.SaveAsync(ToSnapshot());
+            NotifyStateChanged();
+            return;
+        }
 
         var plant = UserPlants.FirstOrDefault(p => p.Id == newPlantId);
         if (plant == null) return;

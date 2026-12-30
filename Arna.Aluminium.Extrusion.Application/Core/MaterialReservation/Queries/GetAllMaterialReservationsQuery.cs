@@ -17,7 +17,8 @@ public record GetAllMaterialReservationsQuery(
     IReadOnlyCollection<int>? AllowedPlantIds = null,
     int? PageNumber = null,
     int? PageSize = null,
-    string? SearchTerm = null) : IRequest<List<MaterialReservationDto>>;
+    string? SearchTerm = null,
+    IReadOnlyCollection<int>? AllowedBranchIds = null) : IRequest<List<MaterialReservationDto>>;
 
 public class GetAllMaterialReservationsQueryHandler : IRequestHandler<GetAllMaterialReservationsQuery, List<MaterialReservationDto>>
 {
@@ -38,6 +39,8 @@ public class GetAllMaterialReservationsQueryHandler : IRequestHandler<GetAllMate
 
         if (request.BranchId > 0)
             query = query.Where(r => r.BranchId == request.BranchId);
+        else if (request.AllowedBranchIds != null)
+            query = query.Where(r => request.AllowedBranchIds.Contains(r.BranchId));
 
         if (request.PlantId > 0)
             query = query.Where(r => r.PlantId == request.PlantId);

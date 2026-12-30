@@ -17,7 +17,8 @@ public record GetAllDieBluePrintsQuery(
     List<int>? AllowedPlantIds = null,
     int? PageNumber = null,
     int? PageSize = null,
-    string? SearchTerm = null) : IRequest<List<DieBluePrintsDto>>;
+    string? SearchTerm = null,
+    IReadOnlyCollection<int>? AllowedBranchIds = null) : IRequest<List<DieBluePrintsDto>>;
 
 public class GetAllDieBluePrintsQueryHandler : IRequestHandler<GetAllDieBluePrintsQuery, List<DieBluePrintsDto>>
 {
@@ -39,6 +40,8 @@ public class GetAllDieBluePrintsQueryHandler : IRequestHandler<GetAllDieBluePrin
 
         if (request.BranchId > 0)
             query = query.Where(d => d.BranchId == request.BranchId);
+        else if (request.AllowedBranchIds != null)
+            query = query.Where(d => request.AllowedBranchIds.Contains(d.BranchId));
 
         if (request.PlantId > 0)
             query = query.Where(d => d.PlantId == request.PlantId);

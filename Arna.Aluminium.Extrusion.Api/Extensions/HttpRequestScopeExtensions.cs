@@ -1,3 +1,4 @@
+using Arna.Aluminium.Extrusion.Application.AccessControl.Branch.Queries;
 using Arna.Aluminium.Extrusion.Application.AccessControl.Roles.Queries;
 using Arna.Aluminium.Extrusion.Application.Common.Interfaces;
 using Arna.Aluminium.Extrusion.Infrastructure.DB_Connection;
@@ -46,8 +47,8 @@ public static class HttpRequestScopeExtensions
         var allowedPlants = request.ResolveAllowedPlantIdsInternal();
 
         // Effective Branch:
-        // Global Admins can query any branch explicitly or fallback to their header-selected branch.
-        // Company users can switch only among branches in their authorised AllowedBranchIds.
+        // Global Admins can query any branch explicitly or fallback to their header-selected branch (0 = All Branches).
+        // Company users can switch only among branches in their authorised AllowedBranchIds (0 = All Branches of their Company).
         // Branch/Plant users are strictly pinned to their header BranchId (never trust queryBranchId).
         int effectiveBranchId;
         if (isGlobal)
@@ -62,7 +63,7 @@ public static class HttpRequestScopeExtensions
             else if (headerBranchId > 0 && (!allowedBranches.Any() || allowedBranches.Contains(headerBranchId)))
                 effectiveBranchId = headerBranchId;
             else
-                effectiveBranchId = allowedBranches.FirstOrDefault();
+                effectiveBranchId = 0;
         }
         else
         {
@@ -70,8 +71,9 @@ public static class HttpRequestScopeExtensions
         }
 
         // Effective Plant:
-        // Global Admins can query any plant explicitly or fallback to their header-selected plant.
-        // Non-global users may ONLY select a queryPlantId if it is inside their authorised AllowedPlantIds.
+        // Global Admins can query any plant explicitly or fallback to their header-selected plant (0 = All Plants).
+        // Company users and multi-plant users may choose a specific authorised plant OR 0 for All Plants within their scope.
+        // Single-plant users remain pinned to their sole authorised plant.
         int effectivePlantId;
         if (isGlobal)
         {
@@ -83,16 +85,102 @@ public static class HttpRequestScopeExtensions
                 effectivePlantId = queryPlantId;
             else if (headerPlantId > 0 && allowedPlants.Contains(headerPlantId))
                 effectivePlantId = headerPlantId;
+            else if (allowedPlants.Count == 1 && !isCompany)
+                effectivePlantId = allowedPlants[0];
             else
-                effectivePlantId = allowedPlants.First();
+                effectivePlantId = 0;
         }
         else
         {
-            // No explicit plant allow-list header: pin strictly to header plant (never trust arbitrary queryPlantId)
+            // No explicit plant allow-list header: pin strictly to header plant (0 allowed when Branch-wide All Plants)
             effectivePlantId = headerPlantId;
         }
 
         return (effectiveBranchId, effectivePlantId);
+    }
+
+    /// <summary>
+    /// Resolves the set of Branch IDs belonging to the effective Company when querying across "All Branches" (effectiveBranchId == 0).
+    /// Returns <c>null</c> when no extra company-level branch filter is needed (already pinned to one branch, or Global "All Companies").
+    /// Returns an empty set (never <c>null</c>) when a specific Company has no branches or a Company-scoped user lacks valid scope.
+    /// </summary>
+    public static async Task<List<int>?> ResolveCompanyBranchIdsAsync(
+        this HttpRequest request,
+        int effectiveBranchId,
+        int queryCompanyId = 0,
+        CancellationToken cancellationToken = default)
+    {
+        if (effectiveBranchId > 0)
+            return null;
+
+        bool isGlobal = request.Headers["X-Is-Global"].ToString().Equals("true", StringComparison.OrdinalIgnoreCase);
+        bool isCompany = request.IsCompanyScoped();
+
+        if (!isGlobal && !isCompany)
+            return null;
+
+        int effCompanyId = request.ResolveCompanyId(queryCompanyId);
+        if (isGlobal && effCompanyId <= 0)
+            return null;
+
+        if (effCompanyId <= 0)
+        {
+            var headerAllowed = request.ResolveAllowedBranchIds();
+            return headerAllowed.Count > 0 ? headerAllowed : new List<int>();
+        }
+
+        var sender = request.HttpContext?.RequestServices.GetService<ISender>();
+        if (sender != null)
+        {
+            return await sender.Send(new GetBranchIdsByCompanyQuery(effCompanyId), cancellationToken);
+        }
+
+        var db = request.HttpContext?.RequestServices.GetService<IApplicationDbContext>()
+                 ?? request.HttpContext?.RequestServices.GetService<ApplicationDbContext>();
+        if (db != null)
+        {
+            return await new GetBranchIdsByCompanyQueryHandler(db)
+                .Handle(new GetBranchIdsByCompanyQuery(effCompanyId), cancellationToken);
+        }
+
+        return isCompany ? request.ResolveAllowedBranchIds() : new List<int>();
+    }
+
+    public static List<T> FilterByCompanyBranches<T>(
+        this List<T> items,
+        IReadOnlyCollection<int>? allowedBranchIds,
+        Func<T, int> branchIdSelector)
+    {
+        if (allowedBranchIds == null)
+            return items;
+
+        var set = allowedBranchIds as HashSet<int> ?? allowedBranchIds.ToHashSet();
+        return items.Where(x => set.Contains(branchIdSelector(x))).ToList();
+    }
+
+    public static List<T> FilterByCompanyBranches<T>(
+        this List<T> items,
+        IReadOnlyCollection<int>? allowedBranchIds,
+        Func<T, int?> branchIdSelector)
+    {
+        if (allowedBranchIds == null)
+            return items;
+
+        var set = allowedBranchIds as HashSet<int> ?? allowedBranchIds.ToHashSet();
+        return items.Where(x => branchIdSelector(x) is int bid && set.Contains(bid)).ToList();
+    }
+
+    public static List<T> FilterByAllowedPlants<T>(
+        this List<T> items,
+        int effectivePlantId,
+        IReadOnlyCollection<int>? allowedPlantIds,
+        Func<T, int> plantIdSelector)
+    {
+        if (effectivePlantId > 0 || allowedPlantIds == null || allowedPlantIds.Count == 0)
+            return items;
+
+        var set = allowedPlantIds as HashSet<int> ?? allowedPlantIds.ToHashSet();
+        return items.Where(x => set.Contains(plantIdSelector(x))).ToList();
     }
 
     private static List<int>? ResolveAllowedPlantIdsInternal(this HttpRequest request)

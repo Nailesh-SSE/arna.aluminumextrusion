@@ -14,7 +14,8 @@ public record GetPagedMaterialRequestsQuery(
     int BranchId = 0,
     int PlantId = 0,
     IReadOnlyCollection<int>? AllowedPlantIds = null,
-    PagedQueryRequest? Paging = null) : IRequest<PagedResult<MaterialRequestDto>>;
+    PagedQueryRequest? Paging = null,
+    IReadOnlyCollection<int>? AllowedBranchIds = null) : IRequest<PagedResult<MaterialRequestDto>>;
 
 public class GetPagedMaterialRequestsQueryHandler : IRequestHandler<GetPagedMaterialRequestsQuery, PagedResult<MaterialRequestDto>>
 {
@@ -36,6 +37,7 @@ public class GetPagedMaterialRequestsQueryHandler : IRequestHandler<GetPagedMate
 
         var countQuery = _context.MaterialRequest.AsNoTracking().Where(m => !m.IsDelete);
         if (request.BranchId > 0) countQuery = countQuery.Where(m => m.BranchId == request.BranchId);
+        else if (request.AllowedBranchIds != null) countQuery = countQuery.Where(m => request.AllowedBranchIds.Contains(m.BranchId));
         if (request.PlantId > 0) countQuery = countQuery.Where(m => m.PlantId == request.PlantId);
         if (request.AllowedPlantIds != null && request.AllowedPlantIds.Any()) countQuery = countQuery.Where(m => request.AllowedPlantIds.Contains(m.PlantId));
         if (search != null) countQuery = countQuery.Where(m => EF.Functions.Like(m.RequestNo, $"{search}%"));

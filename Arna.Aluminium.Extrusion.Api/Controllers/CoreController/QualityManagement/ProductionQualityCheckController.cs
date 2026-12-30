@@ -26,7 +26,8 @@ public class ProductionQualityCheckController(ISender sender) : ControllerBase
         var ho = Request.ResolveCompanyId(companyId);
         var (co, pl, allowedPlants) = Request.ResolveScopeWithAllowedPlants(branchId, plantId);
         if (!IsPlantAllowed(pl, allowedPlants)) return Forbid();
-        return Ok(await sender.Send(new GetAllProductionQualityChecksQuery(co, pl, ho, subjectType)));
+        var items = await sender.Send(new GetAllProductionQualityChecksQuery(co, pl, ho, subjectType));
+        return Ok(items.FilterByAllowedPlants(pl, allowedPlants, x => x.PlantId));
     }
 
     [HttpGet("{id:int}")]

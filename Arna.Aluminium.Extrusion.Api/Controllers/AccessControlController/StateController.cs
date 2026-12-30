@@ -1,3 +1,4 @@
+using Arna.Aluminium.Extrusion.Api.Extensions;
 using Arna.Aluminium.Extrusion.Application.AccessControl.State.Commands;
 using Arna.Aluminium.Extrusion.Application.AccessControl.State.Queries;
 using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos;
@@ -16,10 +17,12 @@ public class StateController : ControllerBase
     public StateController(ISender sender) => _sender = sender;
 
     [HttpGet]
-    public async Task<ActionResult<List<StateDto>>> GetAll([FromQuery] int branchId = 0)
+    public async Task<ActionResult<List<StateDto>>> GetAll([FromQuery] int branchId = 0, [FromQuery] int companyId = 0)
     {
-        var result = await _sender.Send(new GetAllStatesQuery(branchId));
-        return Ok(result);
+        var (effBranchId, _) = Request.ResolveScope(branchId);
+        var allowedBranchIds = await Request.ResolveCompanyBranchIdsAsync(effBranchId, companyId);
+        var result = await _sender.Send(new GetAllStatesQuery(effBranchId));
+        return Ok(result.FilterByCompanyBranches(allowedBranchIds, s => s.BranchId));
     }
 
     [HttpGet("{id:int}")]

@@ -19,11 +19,11 @@ public class SupplierController : ControllerBase
     public SupplierController(ISender sender) => _sender = sender;
 
     [HttpGet]
-    public async Task<ActionResult<List<SupplierDto>>> GetAll([FromQuery] int branchId = 0)
-    {
+    public async Task<ActionResult<List<SupplierDto>>> GetAll([FromQuery] int branchId = 0, [FromQuery] int companyId = 0) {
         var (effBranchId, _) = Request.ResolveScope(branchId, 0);
         var result = await _sender.Send(new GetAllSuppliersQuery(effBranchId));
-        return Ok(result);
+        var allowedBranchIds = await Request.ResolveCompanyBranchIdsAsync(effBranchId, companyId);
+        return Ok(result.FilterByCompanyBranches(allowedBranchIds, x => x.BranchId));
     }
 
     [HttpGet("{id:int}")]

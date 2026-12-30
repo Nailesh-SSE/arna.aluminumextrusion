@@ -14,7 +14,8 @@ public record GetPagedSalesOrdersQuery(
     int BranchId = 0,
     int PlantId = 0,
     List<int>? AllowedPlantIds = null,
-    PagedQueryRequest? Paging = null) : IRequest<PagedResult<SalesOrderDto>>;
+    PagedQueryRequest? Paging = null,
+    IReadOnlyCollection<int>? AllowedBranchIds = null) : IRequest<PagedResult<SalesOrderDto>>;
 
 public class GetPagedSalesOrdersQueryHandler : IRequestHandler<GetPagedSalesOrdersQuery, PagedResult<SalesOrderDto>>
 {
@@ -36,6 +37,7 @@ public class GetPagedSalesOrdersQueryHandler : IRequestHandler<GetPagedSalesOrde
 
         var countQuery = _context.SalesOrder.AsNoTracking().Where(o => !o.IsDelete);
         if (request.BranchId > 0) countQuery = countQuery.Where(o => o.BranchId == request.BranchId);
+        else if (request.AllowedBranchIds != null) countQuery = countQuery.Where(o => request.AllowedBranchIds.Contains(o.BranchId));
         if (request.PlantId > 0) countQuery = countQuery.Where(o => o.PlantId == request.PlantId);
         else if (request.AllowedPlantIds != null && request.AllowedPlantIds.Any()) countQuery = countQuery.Where(o => request.AllowedPlantIds.Contains(o.PlantId));
         if (search != null)

@@ -14,7 +14,8 @@ public record GetPagedDiePreparationsQuery(
     int BranchId = 0,
     int PlantId = 0,
     List<int>? AllowedPlantIds = null,
-    PagedQueryRequest? Paging = null) : IRequest<PagedResult<DiePreparationDto>>;
+    PagedQueryRequest? Paging = null,
+    IReadOnlyCollection<int>? AllowedBranchIds = null) : IRequest<PagedResult<DiePreparationDto>>;
 
 public class GetPagedDiePreparationsQueryHandler : IRequestHandler<GetPagedDiePreparationsQuery, PagedResult<DiePreparationDto>>
 {
@@ -36,6 +37,7 @@ public class GetPagedDiePreparationsQueryHandler : IRequestHandler<GetPagedDiePr
 
         var countQuery = _context.DiePreparation.AsNoTracking().Where(d => !d.IsDelete);
         if (request.BranchId > 0) countQuery = countQuery.Where(d => d.BranchId == request.BranchId);
+        else if (request.AllowedBranchIds != null) countQuery = countQuery.Where(d => request.AllowedBranchIds.Contains(d.BranchId));
         if (request.PlantId > 0) countQuery = countQuery.Where(d => d.PlantId == request.PlantId);
         else if (request.AllowedPlantIds != null && request.AllowedPlantIds.Any()) countQuery = countQuery.Where(d => request.AllowedPlantIds.Contains(d.PlantId));
         if (search != null)

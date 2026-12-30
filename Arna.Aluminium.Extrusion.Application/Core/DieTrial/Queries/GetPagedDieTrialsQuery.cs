@@ -14,7 +14,8 @@ public record GetPagedDieTrialsQuery(
     int BranchId = 0,
     int PlantId = 0,
     List<int>? AllowedPlantIds = null,
-    PagedQueryRequest? Paging = null) : IRequest<PagedResult<DieTrialDto>>;
+    PagedQueryRequest? Paging = null,
+    IReadOnlyCollection<int>? AllowedBranchIds = null) : IRequest<PagedResult<DieTrialDto>>;
 
 public class GetPagedDieTrialsQueryHandler : IRequestHandler<GetPagedDieTrialsQuery, PagedResult<DieTrialDto>>
 {
@@ -36,6 +37,7 @@ public class GetPagedDieTrialsQueryHandler : IRequestHandler<GetPagedDieTrialsQu
 
         var countQuery = _context.DieTrial.AsNoTracking().Where(d => !d.IsDelete);
         if (request.BranchId > 0) countQuery = countQuery.Where(d => d.BranchId == request.BranchId);
+        else if (request.AllowedBranchIds != null) countQuery = countQuery.Where(d => request.AllowedBranchIds.Contains(d.BranchId));
         if (request.PlantId > 0) countQuery = countQuery.Where(d => d.PlantId == request.PlantId);
         else if (request.AllowedPlantIds != null && request.AllowedPlantIds.Any()) countQuery = countQuery.Where(d => request.AllowedPlantIds.Contains(d.PlantId));
         if (search != null) countQuery = countQuery.Where(d => EF.Functions.Like(d.TrialNo, $"{search}%") || (d.Remarks != null && d.Remarks.Contains(search)));
