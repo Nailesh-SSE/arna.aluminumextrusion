@@ -35,6 +35,13 @@ public class UpdatePlantCommandHandler : IRequestHandler<UpdatePlantCommand, Res
         if (exists)
             return Result.Failure("A Plant with this code already exists for the branch.");
 
+        var branchCompanyId = await _context.Branch
+            .AsNoTracking()
+            .Where(b => b.Id == request.Dto.BranchId && !b.IsDelete)
+            .Select(b => b.CompanyId)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        entity.CompanyId = branchCompanyId;
         entity.BranchId = request.Dto.BranchId;
         entity.PlantCode = request.Dto.PlantCode.Trim();
         entity.PlantName = request.Dto.PlantName.Trim();

@@ -31,8 +31,15 @@ public class CreatePlantCommandHandler : IRequestHandler<CreatePlantCommand, Res
         if (exists)
             return Result<int>.Failure("A Plant with this code already exists for the branch.");
 
+        var branchCompanyId = await _context.Branch
+            .AsNoTracking()
+            .Where(b => b.Id == request.Dto.BranchId && !b.IsDelete)
+            .Select(b => b.CompanyId)
+            .FirstOrDefaultAsync(cancellationToken);
+
         var entity = new AccessControlPlant
         {
+            CompanyId = branchCompanyId,
             BranchId = request.Dto.BranchId,
             PlantCode = request.Dto.PlantCode.Trim(),
             PlantName = request.Dto.PlantName.Trim(),

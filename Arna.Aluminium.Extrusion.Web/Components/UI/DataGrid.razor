@@ -149,12 +149,12 @@
                             <nav aria-label="Table pagination">
                                 <ul class="pagination pagination-sm m-0 gap-1">
                                     <li class="page-item @(CurrentPage <= 1 ? "disabled" : "")">
-                                        <button class="page-link rounded-1" @onclick="() => GoToPage(1)" title="First Page">
+                                        <button type="button" class="page-link rounded-1" @onclick="() => GoToPage(1)" title="First Page">
                                             <i class="bi bi-chevron-double-left" style="font-size: 10px;"></i>
                                         </button>
                                     </li>
                                     <li class="page-item @(CurrentPage <= 1 ? "disabled" : "")">
-                                        <button class="page-link rounded-1" @onclick="() => GoToPage(CurrentPage - 1)" title="Previous Page">
+                                        <button type="button" class="page-link rounded-1" @onclick="() => GoToPage(CurrentPage - 1)" title="Previous Page">
                                             <i class="bi bi-chevron-left" style="font-size: 10px;"></i>
                                         </button>
                                     </li>
@@ -168,7 +168,7 @@
                                         else
                                         {
                                             <li class="page-item @(CurrentPage == pageNum ? "active" : "")">
-                                                <button class="page-link rounded-1" @onclick="() => GoToPage(pageNum)">
+                                                <button type="button" class="page-link rounded-1" @onclick="() => GoToPage(pageNum)">
                                                     @pageNum
                                                 </button>
                                             </li>
@@ -176,12 +176,12 @@
                                     }
 
                                     <li class="page-item @(CurrentPage >= TotalPages ? "disabled" : "")">
-                                        <button class="page-link rounded-1" @onclick="() => GoToPage(CurrentPage + 1)" title="Next Page">
+                                        <button type="button" class="page-link rounded-1" @onclick="() => GoToPage(CurrentPage + 1)" title="Next Page">
                                             <i class="bi bi-chevron-right" style="font-size: 10px;"></i>
                                         </button>
                                     </li>
                                     <li class="page-item @(CurrentPage >= TotalPages ? "disabled" : "")">
-                                        <button class="page-link rounded-1" @onclick="() => GoToPage(TotalPages)" title="Last Page">
+                                        <button type="button" class="page-link rounded-1" @onclick="() => GoToPage(TotalPages)" title="Last Page">
                                             <i class="bi bi-chevron-double-right" style="font-size: 10px;"></i>
                                         </button>
                                     </li>

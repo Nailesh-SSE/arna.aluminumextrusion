@@ -4,6 +4,7 @@ namespace Arna.Aluminium.Extrusion.Domain.Entities.Core;
 
 public class ProcessMaster : BaseEntity
 {
+    public int? CompanyId { get; set; }
     public int BranchId { get; set; }
     public string ProcessCode { get; set; } = string.Empty;
     public string ProcessName { get; set; } = string.Empty;

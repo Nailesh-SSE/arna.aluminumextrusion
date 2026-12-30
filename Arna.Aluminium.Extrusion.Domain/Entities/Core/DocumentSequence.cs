@@ -5,6 +5,7 @@ namespace Arna.Aluminium.Extrusion.Domain.Entities.Core;
 public class DocumentSequence
 {
     public int Id { get; set; }
+    public int? CompanyId { get; set; }
     public int BranchId { get; set; }
     public int PlantId { get; set; }
 

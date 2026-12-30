@@ -28,62 +28,62 @@ public class ReleaseProductionOrderCommandHandler : IRequestHandler<ReleaseProdu
 
     public async Task<Result> Handle(ReleaseProductionOrderCommand request, CancellationToken cancellationToken)
     {
-        var order = await _context.ProductionOrder
-            .FirstOrDefaultAsync(p => p.Id == request.Id && !p.IsDelete, cancellationToken);
-
-        if (order == null)
-            return Result.Failure("Production order not found.");
-
-        var orderStatuses = await _context.StatusMaster.AsNoTracking()
-            .Where(s => !s.IsDelete && s.IsActive &&
-                        ((s.StatusGroup == "PRODUCTION_ORDER" && (s.Id == order.StatusId || s.StatusCode == "RELEASED")) ||
-                         (s.StatusGroup == "MATERIAL_REQUEST" && s.StatusCode == "SUBMITTED") ||
-                         (s.StatusGroup == "PRODUCTION_OPERATION" && s.StatusCode == "NOT_STARTED") ||
-                         (s.StatusGroup == "JOB_CARD" && s.StatusCode == "DRAFT")))
-            .ToListAsync(cancellationToken);
-
-        var currentOrderStatus = orderStatuses.FirstOrDefault(s => s.Id == order.StatusId);
-        if (currentOrderStatus?.StatusCode is "RELEASED" or "COMPLETED" or "CANCELLED")
-            return Result.Failure($"Production order #{order.ProductionOrderNo} cannot be released because its status is '{currentOrderStatus.StatusName}'.");
-
-        var releaseStatus = orderStatuses.FirstOrDefault(s => s.StatusGroup == "PRODUCTION_ORDER" && s.StatusCode == "RELEASED");
-        if (releaseStatus != null)
-            order.StatusId = releaseStatus.Id;
-
-        await using var tx = await _context.Database.BeginTransactionAsync(cancellationToken);
-
-        order.ReleasedByUserId = request.ReleasedByUserId > 0 ? request.ReleasedByUserId : 1;
-        order.ReleasedOn = DateTime.UtcNow;
-        order.UpdatedBy = order.ReleasedByUserId;
-        order.UpdatedOn = DateTime.Now;
-
-        // Auto-generation / reuse: Material Request & Pending MaterialReservation (no duplicates)
-        string message = $"Production order #{order.ProductionOrderNo} released successfully.";
-
-        var poItems = await _context.ProductionOrderItem.AsNoTracking()
-            .Where(i => i.ProductionOrderId == order.Id && !i.IsDelete && i.IsActive)
-            .OrderBy(i => i.LineNo)
-            .ToListAsync(cancellationToken);
-
-        await _context.SaveChangesAsync(cancellationToken);
-
-        var (matReq, createdNewReq) = await ProductionOrderMaterialHelper.EnsurePendingMaterialRequestAndReservationAsync(
-            _context, _statusLookup, order, order.ReleasedByUserId ?? 1, cancellationToken, _docNoGenerator);
-
-        if (createdNewReq && matReq != null)
+        return await _context.ExecuteInTransactionAsync(async ct =>
         {
-            message = $"Production order #{order.ProductionOrderNo} released successfully. Material Indent #{matReq.RequestNo} queued for reservation.";
-        }
+            var order = await _context.ProductionOrder
+                .FirstOrDefaultAsync(p => p.Id == request.Id && !p.IsDelete, ct);
 
-        var opNotStartedStatus = orderStatuses.FirstOrDefault(s => s.StatusGroup == "PRODUCTION_OPERATION" && s.StatusCode == "NOT_STARTED");
-        var jcDraftStatus = orderStatuses.FirstOrDefault(s => s.StatusGroup == "JOB_CARD" && s.StatusCode == "DRAFT");
+            if (order == null)
+                return Result.Failure("Production order not found.");
 
-        var autoExecMsg = await AutoGenerateOperationsAndJobCardAsync(order, poItems, opNotStartedStatus?.Id, jcDraftStatus?.Id, cancellationToken);
-        if (!string.IsNullOrWhiteSpace(autoExecMsg))
-            message = $"{message} {autoExecMsg}";
+            var orderStatuses = await _context.StatusMaster.AsNoTracking()
+                .Where(s => !s.IsDelete && s.IsActive &&
+                            ((s.StatusGroup == "PRODUCTION_ORDER" && (s.Id == order.StatusId || s.StatusCode == "RELEASED")) ||
+                             (s.StatusGroup == "MATERIAL_REQUEST" && s.StatusCode == "SUBMITTED") ||
+                             (s.StatusGroup == "PRODUCTION_OPERATION" && s.StatusCode == "NOT_STARTED") ||
+                             (s.StatusGroup == "JOB_CARD" && s.StatusCode == "DRAFT")))
+                .ToListAsync(ct);
 
-        await tx.CommitAsync(cancellationToken);
-        return Result.Success(message);
+            var currentOrderStatus = orderStatuses.FirstOrDefault(s => s.Id == order.StatusId);
+            if (currentOrderStatus?.StatusCode is "RELEASED" or "COMPLETED" or "CANCELLED")
+                return Result.Failure($"Production order #{order.ProductionOrderNo} cannot be released because its status is '{currentOrderStatus.StatusName}'.");
+
+            var releaseStatus = orderStatuses.FirstOrDefault(s => s.StatusGroup == "PRODUCTION_ORDER" && s.StatusCode == "RELEASED");
+            if (releaseStatus != null)
+                order.StatusId = releaseStatus.Id;
+
+            order.ReleasedByUserId = request.ReleasedByUserId > 0 ? request.ReleasedByUserId : 1;
+            order.ReleasedOn = DateTime.UtcNow;
+            order.UpdatedBy = order.ReleasedByUserId;
+            order.UpdatedOn = DateTime.Now;
+
+            // Auto-generation / reuse: Material Request & Pending MaterialReservation (no duplicates)
+            string message = $"Production order #{order.ProductionOrderNo} released successfully.";
+
+            var poItems = await _context.ProductionOrderItem.AsNoTracking()
+                .Where(i => i.ProductionOrderId == order.Id && !i.IsDelete && i.IsActive)
+                .OrderBy(i => i.LineNo)
+                .ToListAsync(ct);
+
+            await _context.SaveChangesAsync(ct);
+
+            var (matReq, createdNewReq) = await ProductionOrderMaterialHelper.EnsurePendingMaterialRequestAndReservationAsync(
+                _context, _statusLookup, order, order.ReleasedByUserId ?? 1, ct, _docNoGenerator);
+
+            if (createdNewReq && matReq != null)
+            {
+                message = $"Production order #{order.ProductionOrderNo} released successfully. Material Indent #{matReq.RequestNo} queued for reservation.";
+            }
+
+            var opNotStartedStatus = orderStatuses.FirstOrDefault(s => s.StatusGroup == "PRODUCTION_OPERATION" && s.StatusCode == "NOT_STARTED");
+            var jcDraftStatus = orderStatuses.FirstOrDefault(s => s.StatusGroup == "JOB_CARD" && s.StatusCode == "DRAFT");
+
+            var autoExecMsg = await AutoGenerateOperationsAndJobCardAsync(order, poItems, opNotStartedStatus?.Id, jcDraftStatus?.Id, ct);
+            if (!string.IsNullOrWhiteSpace(autoExecMsg))
+                message = $"{message} {autoExecMsg}";
+
+            return Result.Success(message);
+        }, cancellationToken);
     }
 
     private async Task<string> AutoGenerateOperationsAndJobCardAsync(

@@ -45,13 +45,12 @@ else
             <div class="erp-form-scrollable-body">
                 <div class="erp-section-card">
                     <div class="row g-3">
-                        @if (ShouldDisplayPlantField)
-                        {
-                            <div class="col-md-4">
-                                <label class="form-label fw-semibold">Plant <span class="text-danger">*</span></label>
-                                <SearchableSelect TValue="int" @bind-Value="model.PlantId" Options="@(plantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))" Placeholder="-- Plant --" Disabled="@IsViewMode" />
-                            </div>
-                        }
+                        <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                          @bind-BranchId="model.BranchId"
+                                          @bind-PlantId="model.PlantId"
+                                          OnScopeChanged="OnOrgScopeChangedAsync"
+                                          Disabled="@IsViewMode"
+                                          ColumnClass="col-md-4" />
                         <div class="col-md-4">
                             <label class="form-label fw-semibold">Production Operation <span class="text-danger">*</span></label>
                             <SearchableSelect TValue="int" Value="model.ProductionOperationId" ValueChanged="OnOperationChanged" Options="@(opList.Select(o => new SelectOption<int>(o.Id, $"{o.ProductionOrderNo} | Seq #{o.SequenceNo} - {o.ProcessName}")))" Placeholder="-- Select Operation --" Disabled="@IsViewMode" />
@@ -212,6 +211,7 @@ else
     private bool IsViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
 
     private CreateCuttingLogDto model = new() { IsActive = true };
+    private int selectedCompanyId;
     private List<UomDto> uomList = new();
     private List<StatusMasterDto> outputStatusList = new();
     private List<ReasonCodeDto> reasonList = new();
@@ -237,6 +237,28 @@ else
     private bool isSubmitting;
     private string? errorMessage;
     private byte[]? rowVersion;
+
+    private async Task OnOrgScopeChangedAsync()
+    {
+        int cid = model.BranchId;
+        int pid = model.PlantId;
+        var tOp = OperationService.GetAllAsync(cid, pid);
+        var tBatch = BatchService.GetAllAsync(cid, pid);
+        var tMach = MachineService.GetAllAsync(cid, pid);
+        var tUser = UserService.GetUsersAsync(cid);
+        var tUom = UomService.GetAllAsync(cid);
+        var tOutStatus = StatusService.GetByGroupAsync("PRODUCTION_OUTPUT", cid);
+        var tReason = ReasonCodeService.GetAllAsync(cid);
+        await Task.WhenAll(tOp, tBatch, tMach, tUser, tUom, tOutStatus, tReason);
+        opList = await tOp ?? new();
+        batchList = await tBatch ?? new();
+        machineList = await tMach ?? new();
+        userList = await tUser ?? new();
+        uomList = await tUom ?? new();
+        outputStatusList = await tOutStatus ?? new();
+        reasonList = await tReason ?? new();
+        StateHasChanged();
+    }
 
     private async Task OnOperationChanged(int opId)
     {

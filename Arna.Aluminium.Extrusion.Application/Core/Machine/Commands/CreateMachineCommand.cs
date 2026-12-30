@@ -23,6 +23,11 @@ public class CreateMachineCommandHandler : IRequestHandler<CreateMachineCommand,
 
     public async Task<Result<int>> Handle(CreateMachineCommand request, CancellationToken cancellationToken)
     {
+        var plant = await _context.Plant.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == request.Dto.PlantId && !p.IsDelete, cancellationToken);
+        if (plant == null || plant.BranchId != request.Dto.BranchId)
+            return Result<int>.Failure("Selected plant does not belong to the selected branch.");
+
         var exists = await _context.Machine
             .AnyAsync(m => m.PlantId == request.Dto.PlantId &&
                            m.MachineCode.ToLower() == request.Dto.MachineCode.Trim().ToLower() &&

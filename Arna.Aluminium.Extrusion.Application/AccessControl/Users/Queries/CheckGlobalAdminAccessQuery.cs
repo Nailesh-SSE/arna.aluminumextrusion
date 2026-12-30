@@ -35,13 +35,11 @@ public class CheckGlobalAdminAccessQueryHandler : IRequestHandler<CheckGlobalAdm
         var userRole = await (from ur in _context.UsersInRole.AsNoTracking()
                               join r in _context.Role.AsNoTracking() on ur.RoleId equals r.Id
                               where ur.UserId == request.UserId && ur.IsActive && !ur.IsDelete && r.IsActive && !r.IsDelete
-                              select new { r.Id, r.RoleName, r.RoleLevel })
+                              select new { r.Id, r.RoleName, r.BranchId })
             .FirstOrDefaultAsync(cancellationToken);
 
         return userRole != null &&
                (userRole.Id == 1 ||
-                string.Equals(userRole.RoleName, "SuperAdmin", StringComparison.OrdinalIgnoreCase) ||
-                userRole.RoleLevel == 2 ||
-                string.Equals(userRole.RoleName, "Branch SuperAdmin", StringComparison.OrdinalIgnoreCase));
+                (!userRole.BranchId.HasValue && string.Equals(userRole.RoleName, "SuperAdmin", StringComparison.OrdinalIgnoreCase)));
     }
 }

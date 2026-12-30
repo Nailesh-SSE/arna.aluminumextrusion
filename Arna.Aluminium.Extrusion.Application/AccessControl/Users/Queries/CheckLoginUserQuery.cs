@@ -31,9 +31,19 @@ public class CheckLoginUserQueryHandler : IRequestHandler<CheckLoginUserQuery, L
             .AsNoTracking()
             .FirstOrDefaultAsync(ur => ur.UserId == user.Id && !ur.IsDelete && ur.IsActive, cancellationToken);
 
-        int roleId = mapping?.RoleId ?? (user.UserTypeId > 0 ? user.UserTypeId : 1);
+        int roleId = mapping?.RoleId ?? (user.UserTypeId > 0 ? user.UserTypeId : 0);
+        if (roleId <= 0 && !user.IsGlobal)
+            return null;
+
         var rawAccessScope = mapping?.AccessScope ?? Domain.Enums.AccessScope.Branch;
-        bool isGlobal = user.IsGlobal || (await _context.Role.AsNoTracking().AnyAsync(r => r.Id == roleId && !r.IsDelete && r.IsActive && (r.Id == 1 || r.RoleName == "SuperAdmin"), cancellationToken));
+        var role = roleId > 0
+            ? await _context.Role.AsNoTracking().FirstOrDefaultAsync(r => r.Id == roleId && !r.IsDelete && r.IsActive, cancellationToken)
+            : null;
+
+        if (role == null && !user.IsGlobal)
+            return null;
+
+        bool isGlobal = user.IsGlobal || (role != null && (role.Id == 1 || string.Equals(role.RoleName, "SuperAdmin", StringComparison.OrdinalIgnoreCase)));
 
         int? companyId = user.CompanyId > 0 ? user.CompanyId : null;
         string companyName = string.Empty;
@@ -54,13 +64,22 @@ public class CheckLoginUserQueryHandler : IRequestHandler<CheckLoginUserQuery, L
             allowedBranchIds = companyBranches.Select(c => c.Id).ToList();
         }
 
-        int branchId = user.BranchId ?? mapping?.BranchId ?? 1;
+        int branchId = user.BranchId ?? mapping?.BranchId ?? 0;
+        if (!isGlobal && branchId <= 0 && !companyBranches.Any())
+            return null;
+        if (branchId <= 0 && isGlobal)
+        {
+            branchId = await _context.Branch.AsNoTracking()
+                .Where(c => !c.IsDelete && c.IsActive)
+                .OrderBy(c => c.Id)
+                .Select(c => c.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
         if (companyBranches.Any() && !allowedBranchIds.Contains(branchId))
         {
             branchId = companyBranches.First().Id;
         }
 
-        var role = await _context.Role.AsNoTracking().FirstOrDefaultAsync(r => r.Id == roleId && !r.IsDelete && r.IsActive, cancellationToken);
         var branch = companyBranches.FirstOrDefault(c => c.Id == branchId)
             ?? await _context.Branch.AsNoTracking().FirstOrDefaultAsync(c => c.Id == branchId && !c.IsDelete && c.IsActive, cancellationToken);
 
@@ -71,6 +90,15 @@ public class CheckLoginUserQueryHandler : IRequestHandler<CheckLoginUserQuery, L
                 .Where(h => h.Id == companyId.Value && !h.IsDelete)
                 .Select(h => h.CompanyName)
                 .FirstOrDefaultAsync(cancellationToken) ?? string.Empty;
+
+            if (!isGlobal && rawAccessScope == Domain.Enums.AccessScope.Company && !companyBranches.Any())
+            {
+                companyBranches = await _context.Branch.AsNoTracking()
+                    .Where(c => c.CompanyId == companyId.Value && !c.IsDelete && c.IsActive)
+                    .OrderBy(c => c.Name)
+                    .ToListAsync(cancellationToken);
+                allowedBranchIds = companyBranches.Select(c => c.Id).ToList();
+            }
         }
 
         var accessScope = rawAccessScope;
@@ -283,7 +311,7 @@ public class CheckLoginUserQueryHandler : IRequestHandler<CheckLoginUserQuery, L
             FirstName = user.FirstName,
             LastName = user.LastName,
             RoleId = roleId,
-            RoleName = role?.RoleName ?? "SuperAdmin",
+            RoleName = role?.RoleName ?? (isGlobal ? "SuperAdmin" : "User"),
             BranchId = branchId,
             BranchName = branch?.Name ?? "Arna Aluminium Extrusion Pvt Ltd",
             IsLoginAllowed = user.IsLoginAllowed,

@@ -13,6 +13,9 @@ namespace Arna.Aluminium.Extrusion.Api.Controllers.CoreController;
 [Route("api/heat-treatment")]
 public class HeatTreatmentAndAgeingController(ISender sender) : ControllerBase
 {
+    private static bool IsPlantAllowed(int plantId, List<int>? allowed)
+        => plantId <= 0 || allowed == null || allowed.Count == 0 || allowed.Contains(plantId);
+
     [HttpGet("plans")]
     public async Task<ActionResult<List<AgeingPlanDto>>> GetPlans(
         [FromQuery] int companyId = 0,
@@ -20,7 +23,8 @@ public class HeatTreatmentAndAgeingController(ISender sender) : ControllerBase
         [FromQuery] int plantId = 0)
     {
         var ho = Request.ResolveCompanyId(companyId);
-        var (co, pl, _) = Request.ResolveScopeWithAllowedPlants(branchId, plantId);
+        var (co, pl, allowedPlants) = Request.ResolveScopeWithAllowedPlants(branchId, plantId);
+        if (!IsPlantAllowed(pl, allowedPlants)) return Forbid();
         return Ok(await sender.Send(new GetAllAgeingPlansQuery(co, pl, ho)));
     }
 
@@ -31,14 +35,16 @@ public class HeatTreatmentAndAgeingController(ISender sender) : ControllerBase
         [FromQuery] int plantId = 0)
     {
         var ho = Request.ResolveCompanyId(companyId);
-        var (co, pl, _) = Request.ResolveScopeWithAllowedPlants(branchId, plantId);
+        var (co, pl, allowedPlants) = Request.ResolveScopeWithAllowedPlants(branchId, plantId);
+        if (!IsPlantAllowed(pl, allowedPlants)) return Forbid();
         return Ok(await sender.Send(new GetAllAgeingBatchesQuery(co, pl, ho)));
     }
 
     [HttpPost("plans")]
     public async Task<ActionResult<Result<int>>> CreatePlan([FromBody] CreateAgeingPlanDto dto)
     {
-        var (co, pl, _) = Request.ResolveScopeWithAllowedPlants();
+        var (co, pl, allowedPlants) = Request.ResolveScopeWithAllowedPlants();
+        if (!IsPlantAllowed(pl, allowedPlants)) return Forbid();
         var userId = Request.ResolveUserId();
         var result = await sender.Send(new CreateAgeingPlanCommand(dto, co, pl, userId));
         return result.IsSuccess ? Ok(result) : BadRequest(result);
@@ -47,7 +53,8 @@ public class HeatTreatmentAndAgeingController(ISender sender) : ControllerBase
     [HttpPost("batches")]
     public async Task<ActionResult<Result<int>>> CreateBatch([FromBody] CreateAgeingBatchDto dto)
     {
-        var (co, pl, _) = Request.ResolveScopeWithAllowedPlants();
+        var (co, pl, allowedPlants) = Request.ResolveScopeWithAllowedPlants();
+        if (!IsPlantAllowed(pl, allowedPlants)) return Forbid();
         var userId = Request.ResolveUserId();
         var result = await sender.Send(new CreateAgeingBatchCommand(dto, co, pl, userId));
         return result.IsSuccess ? Ok(result) : BadRequest(result);
@@ -56,7 +63,8 @@ public class HeatTreatmentAndAgeingController(ISender sender) : ControllerBase
     [HttpPost("batches/complete")]
     public async Task<ActionResult<Result<int>>> CompleteBatch([FromBody] CompleteAgeingBatchDto dto)
     {
-        var (co, pl, _) = Request.ResolveScopeWithAllowedPlants();
+        var (co, pl, allowedPlants) = Request.ResolveScopeWithAllowedPlants();
+        if (!IsPlantAllowed(pl, allowedPlants)) return Forbid();
         var userId = Request.ResolveUserId();
         var result = await sender.Send(new CompleteAgeingBatchCommand(dto, co, pl, userId));
         return result.IsSuccess ? Ok(result) : BadRequest(result);

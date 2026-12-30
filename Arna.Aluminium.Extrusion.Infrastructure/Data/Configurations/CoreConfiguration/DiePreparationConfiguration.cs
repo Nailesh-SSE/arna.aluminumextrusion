@@ -14,7 +14,13 @@ public class DiePreparationConfiguration : IEntityTypeConfiguration<DiePreparati
         builder.HasKey(d => d.Id).HasName("PK_DiePreparation");
         builder.Property(d => d.Id).ValueGeneratedOnAdd();
 
-        builder.Property(d => d.BranchId).IsRequired();
+                builder.Property(d => d.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(d => d.CompanyId)
+            .HasConstraintName("FK_DiePreparation_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(d => d.BranchId).IsRequired();
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(d => d.BranchId)

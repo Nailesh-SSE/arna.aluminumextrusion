@@ -88,6 +88,7 @@ else
                         </div>
 
                         <div class="row g-3">
+                            <OrgScopeSelector @bind-CompanyId="model.CompanyId" @bind-BranchId="model.BranchId" @bind-PlantId="model.PlantId" Disabled="@IsViewMode" />
                             <div class="col-12 col-md-6">
                                 <label class="form-label">Plan No</label>
                                 <input type="text" class="form-control" @bind="model.PlanNo" disabled="@IsViewMode" />
@@ -175,6 +176,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        await base.OnInitializedAsync();
         if (Id > 0)
         {
             isLoading = true;

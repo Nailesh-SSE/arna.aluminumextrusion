@@ -129,7 +129,13 @@ public class FileUploadHelper : IFileUploadHelper
             }
 
             var webRoot = _env.WebRootPath ?? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot");
-            var fullPath = Path.Combine(webRoot, cleaned.Replace('/', Path.DirectorySeparatorChar));
+            var uploadRoot = Path.GetFullPath(Path.Combine(webRoot, "upload"))
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            var fullPath = Path.GetFullPath(Path.Combine(webRoot, cleaned.TrimStart('/', '\\').Replace('/', Path.DirectorySeparatorChar)));
+
+            // Prevent path traversal outside the upload directory
+            if (!fullPath.StartsWith(uploadRoot, StringComparison.OrdinalIgnoreCase))
+                return false;
 
             if (File.Exists(fullPath))
             {

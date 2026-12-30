@@ -133,11 +133,15 @@ public sealed class HttpService
         {
             using var request = BuildJsonRequest(HttpMethod.Put, url, body);
             using var response = await _httpClient.SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode)
+                await ThrowErrorAsync(response, ct);
+
             var payload = await response.Content.ReadFromJsonAsync<Result<T>>(_jsonOptions, ct);
-            if (payload != null) return payload;
-            return response.IsSuccessStatusCode
-                ? Result<T>.Success(default!)
-                : Result<T>.Failure($"Request failed ({(int)response.StatusCode}).");
+            return payload ?? Result<T>.Success(default!);
+        }
+        catch (HttpApiException ex)
+        {
+            return Result<T>.Failure(ex.Message, ex.ErrorCode);
         }
         catch (Exception ex)
         {
@@ -161,11 +165,15 @@ public sealed class HttpService
         {
             using var request = BuildRequest(HttpMethod.Delete, url);
             using var response = await _httpClient.SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode)
+                await ThrowErrorAsync(response, ct);
+
             var payload = await response.Content.ReadFromJsonAsync<Result<T>>(_jsonOptions, ct);
-            if (payload != null) return payload;
-            return response.IsSuccessStatusCode
-                ? Result<T>.Success(default!)
-                : Result<T>.Failure($"Request failed ({(int)response.StatusCode}).");
+            return payload ?? Result<T>.Success(default!);
+        }
+        catch (HttpApiException ex)
+        {
+            return Result<T>.Failure(ex.Message, ex.ErrorCode);
         }
         catch (Exception ex)
         {

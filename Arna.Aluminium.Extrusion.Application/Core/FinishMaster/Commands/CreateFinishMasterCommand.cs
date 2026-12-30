@@ -27,66 +27,65 @@ public class CreateFinishMasterCommandHandler : IRequestHandler<CreateFinishMast
 
     public async Task<Result<int>> Handle(CreateFinishMasterCommand request, CancellationToken cancellationToken)
     {
-        var plant = await _context.Plant.AsNoTracking()
-            .FirstOrDefaultAsync(p => p.Id == request.Dto.PlantId && !p.IsDelete, cancellationToken);
-        if (plant == null || plant.BranchId != request.Dto.BranchId)
-            return Result<int>.Failure("Selected plant does not belong to the selected branch.");
-
-        var exists = await _context.FinishMaster
-            .AnyAsync(f => f.BranchId == request.Dto.BranchId &&
-                           f.FinishCode.ToLower() == request.Dto.FinishCode.Trim().ToLower() &&
-                           !f.IsDelete, cancellationToken);
-
-        if (exists)
-            return Result<int>.Failure("A finish with this code already exists for the branch.");
-
-        // Validate Treatment Steps
-        if (request.Dto.TreatmentSteps != null && request.Dto.TreatmentSteps.Any())
+        return await _context.ExecuteInTransactionAsync(async ct =>
         {
-            var invalidSeq = request.Dto.TreatmentSteps.Any(s => s.SequenceNo <= 0);
-            if (invalidSeq)
-                return Result<int>.Failure("All treatment step sequence numbers must be greater than zero.");
+            var plant = await _context.Plant.AsNoTracking()
+                .FirstOrDefaultAsync(p => p.Id == request.Dto.PlantId && !p.IsDelete, ct);
+            if (plant == null || plant.BranchId != request.Dto.BranchId)
+                return Result<int>.Failure("Selected plant does not belong to the selected branch.");
 
-            var duplicateSeq = request.Dto.TreatmentSteps
-                .GroupBy(s => s.SequenceNo)
-                .Where(g => g.Count() > 1)
-                .Select(g => g.Key)
-                .ToList();
+            var exists = await _context.FinishMaster
+                .AnyAsync(f => f.BranchId == request.Dto.BranchId &&
+                               f.FinishCode.ToLower() == request.Dto.FinishCode.Trim().ToLower() &&
+                               !f.IsDelete, ct);
 
-            if (duplicateSeq.Any())
-                return Result<int>.Failure($"Duplicate treatment sequence number {duplicateSeq.First()} found. Sequence numbers must be unique within a finish.");
+            if (exists)
+                return Result<int>.Failure("A finish with this code already exists for the branch.");
 
-            var treatmentIds = request.Dto.TreatmentSteps.Select(s => s.TreatmentMasterId).Distinct().ToList();
-            var validTreatments = await _context.TreatmentMaster.AsNoTracking()
-                .Where(t => treatmentIds.Contains(t.Id) && t.BranchId == request.Dto.BranchId && !t.IsDelete)
-                .Select(t => t.Id)
-                .ToListAsync(cancellationToken);
+            // Validate Treatment Steps
+            if (request.Dto.TreatmentSteps != null && request.Dto.TreatmentSteps.Any())
+            {
+                var invalidSeq = request.Dto.TreatmentSteps.Any(s => s.SequenceNo <= 0);
+                if (invalidSeq)
+                    return Result<int>.Failure("All treatment step sequence numbers must be greater than zero.");
 
-            if (validTreatments.Count != treatmentIds.Count)
-                return Result<int>.Failure("One or more selected surface treatments do not exist or belong to another branch.");
-        }
+                var duplicateSeq = request.Dto.TreatmentSteps
+                    .GroupBy(s => s.SequenceNo)
+                    .Where(g => g.Count() > 1)
+                    .Select(g => g.Key)
+                    .ToList();
 
-        var entity = new Domain.Entities.Core.FinishMaster
-        {
-            BranchId = request.Dto.BranchId,
-            PlantId = request.Dto.PlantId,
-            FinishCode = request.Dto.FinishCode.Trim().ToUpper(),
-            FinishName = request.Dto.FinishName.Trim(),
-            FinishCategory = request.Dto.FinishCategory.Trim(),
-            Description = request.Dto.Description?.Trim(),
-            IsActive = request.Dto.IsActive,
-            IsDelete = false,
-            CreatedBy = request.Dto.CreatedBy > 0 ? request.Dto.CreatedBy : 1,
-            CreatedOn = DateTime.Now,
-            UpdatedBy = request.Dto.CreatedBy > 0 ? request.Dto.CreatedBy : 1,
-            UpdatedOn = DateTime.Now
-        };
+                if (duplicateSeq.Any())
+                    return Result<int>.Failure($"Duplicate treatment sequence number {duplicateSeq.First()} found. Sequence numbers must be unique within a finish.");
 
-        using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
-        try
-        {
+                var treatmentIds = request.Dto.TreatmentSteps.Select(s => s.TreatmentMasterId).Distinct().ToList();
+                var validTreatments = await _context.TreatmentMaster.AsNoTracking()
+                    .Where(t => treatmentIds.Contains(t.Id) && t.BranchId == request.Dto.BranchId && !t.IsDelete)
+                    .Select(t => t.Id)
+                    .ToListAsync(ct);
+
+                if (validTreatments.Count != treatmentIds.Count)
+                    return Result<int>.Failure("One or more selected surface treatments do not exist or belong to another branch.");
+            }
+
+            var entity = new Domain.Entities.Core.FinishMaster
+            {
+                BranchId = request.Dto.BranchId,
+                PlantId = request.Dto.PlantId,
+                FinishCode = request.Dto.FinishCode.Trim().ToUpper(),
+                FinishName = request.Dto.FinishName.Trim(),
+                FinishCategory = request.Dto.FinishCategory.Trim(),
+                Description = request.Dto.Description?.Trim(),
+                IsActive = request.Dto.IsActive,
+                IsDelete = false,
+                CreatedBy = request.Dto.CreatedBy > 0 ? request.Dto.CreatedBy : 1,
+                CreatedOn = DateTime.Now,
+                UpdatedBy = request.Dto.CreatedBy > 0 ? request.Dto.CreatedBy : 1,
+                UpdatedOn = DateTime.Now
+            };
+
             _context.FinishMaster.Add(entity);
-            await _context.SaveChangesAsync(cancellationToken);
+            await _context.SaveChangesAsync(ct);
 
             if (request.Dto.TreatmentSteps != null && request.Dto.TreatmentSteps.Any())
             {
@@ -105,16 +104,10 @@ public class CreateFinishMasterCommandHandler : IRequestHandler<CreateFinishMast
                 }).ToList();
 
                 _context.FinishTreatmentMapping.AddRange(steps);
-                await _context.SaveChangesAsync(cancellationToken);
+                await _context.SaveChangesAsync(ct);
             }
 
-            await transaction.CommitAsync(cancellationToken);
             return Result<int>.Success(entity.Id, "Finish created successfully with treatment steps.");
-        }
-        catch (Exception ex)
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            return Result<int>.Failure($"Failed to create finish: {ex.Message}");
-        }
+        }, cancellationToken);
     }
 }

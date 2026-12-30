@@ -29,17 +29,12 @@ public class UsersController : ControllerBase
     private async Task<bool> IsCallerGlobalAsync()
     {
         int.TryParse(Request.Headers["X-User-Id"].FirstOrDefault(), out int callerId);
-        if (callerId > 0)
-        {
-            var isGlobal = await _context.Users.AsNoTracking()
-                .Where(u => u.Id == callerId && !u.IsDelete && u.IsActive)
-                .Select(u => u.IsGlobal)
-                .FirstOrDefaultAsync();
+        if (callerId <= 0) return false;
 
-            if (isGlobal) return true;
-        }
-
-        return string.Equals(Request.Headers["X-Is-Global"].FirstOrDefault(), "true", StringComparison.OrdinalIgnoreCase);
+        return await _context.Users.AsNoTracking()
+            .Where(u => u.Id == callerId && !u.IsDelete && u.IsActive)
+            .Select(u => u.IsGlobal)
+            .FirstOrDefaultAsync();
     }
 
     [HttpGet]

@@ -101,10 +101,20 @@ public class CreateUserCommandHandler : IRequestHandler<CreateUserCommand, Resul
         // Assign Role and Branch mapping
         if (request.Dto.RoleId > 0)
         {
+            int? mappingCompanyId = entity.CompanyId;
+            if (!mappingCompanyId.HasValue && branchId > 0)
+            {
+                mappingCompanyId = await _context.Branch.AsNoTracking()
+                    .Where(b => b.Id == branchId && !b.IsDelete)
+                    .Select(b => b.CompanyId)
+                    .FirstOrDefaultAsync(cancellationToken);
+            }
+
             _context.UsersInRole.Add(new AccessControlUsersInRole
             {
                 UserId = entity.Id,
                 RoleId = request.Dto.RoleId,
+                CompanyId = mappingCompanyId,
                 BranchId = branchId,
                 AccessScope = accessScope,
                 PlantIds = plantIdsJson,

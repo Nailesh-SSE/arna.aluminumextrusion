@@ -7,6 +7,7 @@ namespace Arna.Aluminium.Extrusion.Domain.Entities.Core;
 /// </summary>
 public class JobCardWorker : BaseEntity
 {
+    public int? CompanyId { get; set; }
     public int BranchId { get; set; }
     public int PlantId { get; set; }
     public int JobCardId { get; set; }

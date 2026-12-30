@@ -43,14 +43,13 @@ else
             <div class="erp-form-scrollable-body">
                 <div class="erp-section-card">
                     <div class="row g-3">
+                        <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                          @bind-BranchId="model.BranchId"
+                                          @bind-PlantId="model.PlantId"
+                                          OnScopeChanged="OnOrgScopeChangedAsync"
+                                          Disabled="@IsViewMode"
+                                          ColumnClass="col-md-4" />
                         <div class="col-md-4"><FormInput Label="Batch No" Required="true" AutoUpperCase="true" MaxLength="50" @bind-Value="model.BatchNo" Disabled="@IsViewMode" /></div>
-                        @if (ShouldDisplayPlantField)
-                        {
-                            <div class="col-md-4">
-                                <label class="form-label fw-semibold">Plant <span class="text-danger">*</span></label>
-                                <SearchableSelect TValue="int" @bind-Value="model.PlantId" Options="@(plantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))" Placeholder="-- Select Plant --" Disabled="@IsViewMode" />
-                            </div>
-                        }
                         <div class="col-md-4">
                             <label class="form-label fw-semibold">Production Order <span class="text-danger">*</span></label>
                             <SearchableSelect TValue="int" Value="selectedPoId" ValueChanged="OnPoChanged" Options="@(poList.Select(p => new SelectOption<int>(p.Id, p.ProductionOrderNo)))" Placeholder="-- Select PO --" Disabled="@IsViewMode" />
@@ -110,6 +109,7 @@ else
     private bool IsViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
 
     private CreateProductionBatchDto model = new() { IsActive = true };
+    private int selectedCompanyId;
     private int selectedPoId;
     private List<PlantDto> plantList = new();
     private List<ProductionOrderDto> poList = new();
@@ -172,6 +172,28 @@ else
         {
             model.BatchNo = $"BATCH-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(100, 999)}";
         }
+    }
+
+    private async Task OnOrgScopeChangedAsync()
+    {
+        int cid = model.BranchId;
+        int pid = model.PlantId;
+        var tPo = ProductionOrderService.GetAllAsync(cid, pid);
+        var tItem = ItemService.GetAllAsync(cid);
+        var tPrf = ProfileService.GetAllAsync(cid);
+        var tAlloy = AlloyService.GetAllAsync(cid);
+        var tTemper = TemperService.GetAllAsync(cid);
+        var tUom = UomService.GetAllAsync(cid);
+        var tStatus = StatusService.GetByGroupAsync("PRODUCTION_BATCH", cid);
+        await Task.WhenAll(tPo, tItem, tPrf, tAlloy, tTemper, tUom, tStatus);
+        poList = await tPo ?? new();
+        itemList = await tItem ?? new();
+        profileList = await tPrf ?? new();
+        alloyList = await tAlloy ?? new();
+        temperList = await tTemper ?? new();
+        uomList = await tUom ?? new();
+        statusList = await tStatus ?? new();
+        StateHasChanged();
     }
 
     private async Task OnPoChanged(int poId)

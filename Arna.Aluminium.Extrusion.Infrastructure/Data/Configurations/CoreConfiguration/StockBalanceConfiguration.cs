@@ -14,7 +14,13 @@ public class StockBalanceConfiguration : IEntityTypeConfiguration<StockBalance>
         builder.HasKey(s => s.Id).HasName("PK_StockBalance");
         builder.Property(s => s.Id).ValueGeneratedOnAdd();
 
-        builder.Property(s => s.BranchId).IsRequired();
+                builder.Property(s => s.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(s => s.CompanyId)
+            .HasConstraintName("FK_StockBalance_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(s => s.BranchId).IsRequired();
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(s => s.BranchId)

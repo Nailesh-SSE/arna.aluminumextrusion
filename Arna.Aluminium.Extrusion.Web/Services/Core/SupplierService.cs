@@ -15,7 +15,7 @@ public class SupplierService : ISupplierService
     private readonly HttpService _http;
     private const string BaseUrl = "api/supplier";
 
-    private static readonly ConcurrentDictionary<string, (List<SupplierDto> Data, DateTime Expiry)> _cache = new();
+    private readonly ConcurrentDictionary<string, (List<SupplierDto> Data, DateTime Expiry)> _cache = new();
     private static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(5);
 
     public SupplierService(HttpService http) => _http = http;
@@ -56,6 +56,6 @@ public class SupplierService : ISupplierService
         return res?.IsSuccess ?? false;
     }
 
-    private static void InvalidateCache() => _cache.Clear();
+    private void InvalidateCache() => _cache.Clear();
 }
 

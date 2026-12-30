@@ -41,13 +41,12 @@ else
             <div class="erp-form-scrollable-body">
                 <div class="erp-section-card">
                     <div class="row g-3">
-                        @if (ShouldDisplayPlantField)
-                        {
-                            <div class="col-md-4">
-                                <label class="form-label fw-semibold">Plant <span class="text-danger">*</span></label>
-                                <SearchableSelect TValue="int" @bind-Value="model.PlantId" Options="@(plantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))" Placeholder="-- Select Plant --" Disabled="@IsViewMode" />
-                            </div>
-                        }
+                        <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                          @bind-BranchId="model.BranchId"
+                                          @bind-PlantId="model.PlantId"
+                                          OnScopeChanged="OnOrgScopeChangedAsync"
+                                          Disabled="@IsViewMode"
+                                          ColumnClass="col-md-4" />
                         <div class="col-md-4">
                             <label class="form-label fw-semibold">Extrusion Run <span class="text-danger">*</span></label>
                             <SearchableSelect TValue="int" Value="model.ExtrusionRunId" ValueChanged="OnRunChanged" Options="@(runList.Select(r => new SelectOption<int>(r.Id, $"{r.RunNo} ({r.DieCode})")))" Placeholder="-- Select Run --" Disabled="@IsViewMode" />
@@ -115,6 +114,7 @@ else
     private bool IsViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
 
     private CreateStretchingLogDto model = new() { IsActive = true };
+    private int selectedCompanyId;
     private List<PlantDto> plantList = new();
     private List<ExtrusionRunDto> runList = new();
     private List<ProductionOperationDto> opList = new();
@@ -166,6 +166,22 @@ else
         {
             await OnRunChanged(RunIdFromQuery.Value);
         }
+    }
+
+    private async Task OnOrgScopeChangedAsync()
+    {
+        int cid = model.BranchId;
+        int pid = model.PlantId;
+        var tRun = RunService.GetAllAsync(cid, pid);
+        var tOp = OperationService.GetAllAsync(cid, pid);
+        var tMach = MachineService.GetAllAsync(cid, pid);
+        var tUser = UserService.GetUsersAsync(cid);
+        await Task.WhenAll(tRun, tOp, tMach, tUser);
+        runList = await tRun ?? new();
+        opList = await tOp ?? new();
+        machineList = await tMach ?? new();
+        userList = await tUser ?? new();
+        StateHasChanged();
     }
 
     private async Task OnRunChanged(int runId)

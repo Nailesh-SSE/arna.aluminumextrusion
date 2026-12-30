@@ -20,7 +20,8 @@ public class ProductionBatchRawMaterialController(ISender sender) : ControllerBa
         [FromQuery] int plantId = 0)
     {
         var ho = Request.ResolveCompanyId(companyId);
-        var (co, pl, _) = Request.ResolveScopeWithAllowedPlants(branchId, plantId);
+        var (co, pl, allowedPlants) = Request.ResolveScopeWithAllowedPlants(branchId, plantId);
+        if (pl > 0 && allowedPlants != null && allowedPlants.Count > 0 && !allowedPlants.Contains(pl)) return Forbid();
         return Ok(await sender.Send(new GetAllProductionBatchRawMaterialRecordsQuery(co, pl, ho)));
     }
 
@@ -28,7 +29,8 @@ public class ProductionBatchRawMaterialController(ISender sender) : ControllerBa
     public async Task<ActionResult<Result<ProductionBatchRawMaterialRecordDto>>> GetById(int id)
     {
         var ho = Request.ResolveCompanyId();
-        var (co, pl, _) = Request.ResolveScopeWithAllowedPlants();
+        var (co, pl, allowedPlants) = Request.ResolveScopeWithAllowedPlants();
+        if (pl > 0 && allowedPlants != null && allowedPlants.Count > 0 && !allowedPlants.Contains(pl)) return Forbid();
         var result = await sender.Send(new GetProductionBatchRawMaterialByIdQuery(id, co, pl, ho));
         return result.IsSuccess ? Ok(result) : NotFound(result);
     }
@@ -36,7 +38,8 @@ public class ProductionBatchRawMaterialController(ISender sender) : ControllerBa
     [HttpPost]
     public async Task<ActionResult<Result<int>>> Create([FromBody] ProductionBatchRawMaterialRecordDto dto)
     {
-        var (co, pl, _) = Request.ResolveScopeWithAllowedPlants();
+        var (co, pl, allowedPlants) = Request.ResolveScopeWithAllowedPlants(dto.BranchId, dto.PlantId);
+        if (pl > 0 && allowedPlants != null && allowedPlants.Count > 0 && !allowedPlants.Contains(pl)) return Forbid();
         var userId = Request.ResolveUserId();
         var result = await sender.Send(new CreateProductionBatchRawMaterialCommand(dto, co, pl, userId));
         return result.IsSuccess ? Ok(result) : BadRequest(result);
@@ -46,7 +49,8 @@ public class ProductionBatchRawMaterialController(ISender sender) : ControllerBa
     public async Task<ActionResult<Result<int>>> Update(int id, [FromBody] ProductionBatchRawMaterialRecordDto dto)
     {
         dto.Id = id;
-        var (co, pl, _) = Request.ResolveScopeWithAllowedPlants();
+        var (co, pl, allowedPlants) = Request.ResolveScopeWithAllowedPlants(dto.BranchId, dto.PlantId);
+        if (pl > 0 && allowedPlants != null && allowedPlants.Count > 0 && !allowedPlants.Contains(pl)) return Forbid();
         var userId = Request.ResolveUserId();
         var result = await sender.Send(new UpdateProductionBatchRawMaterialCommand(dto, co, pl, userId));
         return result.IsSuccess ? Ok(result) : BadRequest(result);
@@ -55,7 +59,8 @@ public class ProductionBatchRawMaterialController(ISender sender) : ControllerBa
     [HttpDelete("{id:int}")]
     public async Task<ActionResult<Result<int>>> Delete(int id)
     {
-        var (co, pl, _) = Request.ResolveScopeWithAllowedPlants();
+        var (co, pl, allowedPlants) = Request.ResolveScopeWithAllowedPlants();
+        if (pl > 0 && allowedPlants != null && allowedPlants.Count > 0 && !allowedPlants.Contains(pl)) return Forbid();
         var userId = Request.ResolveUserId();
         var result = await sender.Send(new DeleteProductionBatchRawMaterialCommand(id, co, pl, userId));
         return result.IsSuccess ? Ok(result) : BadRequest(result);

@@ -1,0 +1,326 @@
+@namespace Arna.Aluminium.Extrusion.Web.Components.Common
+@using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
+@using Arna.Aluminium.Extrusion.Web.Services.AccessControl
+@inject ICompanyService CompanyService
+@inject IBranchService BranchService
+@inject IPlantService PlantService
+@inject UserSessionStateService UserSessionState
+
+@if (ShowCompanyDropdown)
+{
+    <div class="@EffectiveColumnClass">
+        <label class="form-label">@CompanyLabel @if (Required) { <span class="text-danger">*</span> }</label>
+        @if (UserSessionState.IsGlobal && !Disabled)
+        {
+            <SearchableSelect TValue="int"
+                              Value="@CompanyId"
+                              ValueChanged="OnCompanySelectedAsync"
+                              Options="@companyOptions"
+                              Placeholder="-- Select Company --" />
+        }
+        else
+        {
+            <input type="text"
+                   class="form-control bg-light"
+                   value="@SelectedCompanyName"
+                   readonly
+                   disabled />
+        }
+    </div>
+}
+
+@if (ShowBranchDropdown)
+{
+    <div class="@EffectiveColumnClass">
+        <label class="form-label">@BranchLabel @if (Required) { <span class="text-danger">*</span> }</label>
+        @if (CanEditBranch && !Disabled)
+        {
+            <SearchableSelect TValue="int"
+                              Value="@BranchId"
+                              ValueChanged="OnBranchSelectedAsync"
+                              Options="@filteredBranchOptions"
+                              Placeholder="@(filteredBranches.Any() ? "-- Select Branch --" : "No branches for selected company")" />
+        }
+        else
+        {
+            <input type="text"
+                   class="form-control bg-light"
+                   value="@SelectedBranchName"
+                   readonly
+                   disabled />
+        }
+    </div>
+}
+
+@if (ShowPlant && ShowPlantDropdown)
+{
+    <div class="@EffectiveColumnClass">
+        <label class="form-label">@PlantLabel @if (Required && PlantRequired) { <span class="text-danger">*</span> }</label>
+        @if (CanEditPlant && !Disabled)
+        {
+            <SearchableSelect TValue="int"
+                              Value="@PlantId"
+                              ValueChanged="OnPlantSelectedAsync"
+                              Options="@plantOptions"
+                              AllowClear="@AllowClearPlant"
+                              Placeholder="@(plants.Any() ? (AllowClearPlant ? "-- Branch-Wide (Optional) --" : "-- Select Plant --") : "No plants for selected branch")" />
+        }
+        else
+        {
+            <input type="text"
+                   class="form-control bg-light"
+                   value="@SelectedPlantName"
+                   readonly
+                   disabled />
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int CompanyId { get; set; }
+    [Parameter] public EventCallback<int> CompanyIdChanged { get; set; }
+
+    [Parameter] public int BranchId { get; set; }
+    [Parameter] public EventCallback<int> BranchIdChanged { get; set; }
+
+    [Parameter] public int PlantId { get; set; }
+    [Parameter] public EventCallback<int> PlantIdChanged { get; set; }
+
+    [Parameter] public EventCallback OnScopeChanged { get; set; }
+
+    [Parameter] public bool ShowPlant { get; set; } = true;
+    [Parameter] public bool Required { get; set; } = true;
+    [Parameter] public bool PlantRequired { get; set; } = true;
+    [Parameter] public bool AllowClearPlant { get; set; } = false;
+    [Parameter] public bool Disabled { get; set; } = false;
+    [Parameter] public bool CompactMode { get; set; } = false;
+    [Parameter] public string CompanyLabel { get; set; } = "Company";
+    [Parameter] public string BranchLabel { get; set; } = "Branch";
+    [Parameter] public string PlantLabel { get; set; } = "Plant";
+    [Parameter] public string? ColumnClass { get; set; }
+
+    private List<CompanyDto> companies = new();
+    private List<BranchDto> allBranches = new();
+    private List<PlantDto> plants = new();
+    private int _loadedPlantsForBranchId = -1;
+
+    private bool ShowCompanyDropdown => UserSessionState.IsGlobal || UserSessionState.IsCompanyScoped;
+    private bool ShowBranchDropdown => UserSessionState.IsGlobal || UserSessionState.IsCompanyScoped;
+    private bool ShowPlantDropdown => UserSessionState.ShouldDisplayPlantField;
+
+    private bool CanEditBranch => UserSessionState.IsGlobal || UserSessionState.IsCompanyScoped;
+    private bool CanEditPlant => UserSessionState.IsGlobal || UserSessionState.IsCompanyScoped || UserSessionState.IsBranchSuperAdmin || UserSessionState.CanManageMultiplePlants;
+
+    private string EffectiveColumnClass =>
+        !string.IsNullOrWhiteSpace(ColumnClass)
+            ? ColumnClass!
+            : (ShowPlant && ShowPlantDropdown ? "col-12 col-md-4" : "col-12 col-md-6");
+
+    private IEnumerable<BranchDto> filteredBranches =>
+        CompanyId > 0
+            ? allBranches.Where(b => b.CompanyId == CompanyId)
+            : allBranches;
+
+    private IEnumerable<SelectOption<int>> companyOptions =>
+        companies.Select(c => new SelectOption<int>(c.Id, $"{c.CompanyName} ({c.CompanyCode})"));
+
+    private IEnumerable<SelectOption<int>> filteredBranchOptions =>
+        filteredBranches.Select(b => new SelectOption<int>(b.Id, b.BranchName));
+
+    private IEnumerable<SelectOption<int>> plantOptions =>
+        plants.Select(p => new SelectOption<int>(p.Id, p.PlantName));
+
+    private string SelectedCompanyName =>
+        companies.FirstOrDefault(c => c.Id == CompanyId)?.CompanyName
+        ?? (!string.IsNullOrWhiteSpace(UserSessionState.CompanyName) ? UserSessionState.CompanyName : "Assigned Company");
+
+    private string SelectedBranchName =>
+        allBranches.FirstOrDefault(b => b.Id == BranchId)?.BranchName
+        ?? (!string.IsNullOrWhiteSpace(UserSessionState.BranchName) ? UserSessionState.BranchName : "Assigned Branch");
+
+    private string SelectedPlantName =>
+        plants.FirstOrDefault(p => p.Id == PlantId)?.PlantName
+        ?? (AllowClearPlant && PlantId <= 0 ? "Branch-Wide" : (!string.IsNullOrWhiteSpace(UserSessionState.PlantName) ? UserSessionState.PlantName : "Assigned Plant"));
+
+    protected override async Task OnInitializedAsync()
+    {
+        var origCompanyId = CompanyId;
+        var origBranchId = BranchId;
+        var origPlantId = PlantId;
+
+        await LoadMasterListsAsync();
+        SyncDefaultsFromSessionAndExistingValues();
+        if (CompanyIdChanged.HasDelegate && CompanyId != origCompanyId && CompanyId > 0)
+            await CompanyIdChanged.InvokeAsync(CompanyId);
+        if (BranchIdChanged.HasDelegate && BranchId != origBranchId && BranchId > 0)
+            await BranchIdChanged.InvokeAsync(BranchId);
+        if (ShowPlant && BranchId > 0)
+        {
+            await LoadPlantsAsync(BranchId);
+            if (!AllowClearPlant && PlantId <= 0 && plants.Any())
+            {
+                PlantId = plants.First().Id;
+            }
+            if (PlantIdChanged.HasDelegate && PlantId != origPlantId && PlantId > 0)
+                await PlantIdChanged.InvokeAsync(PlantId);
+        }
+        else if (PlantIdChanged.HasDelegate && PlantId != origPlantId && PlantId > 0)
+        {
+            await PlantIdChanged.InvokeAsync(PlantId);
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // When an edit form populates BranchId asynchronously after initial render, infer CompanyId & reload plants
+        if (CompanyId <= 0 && BranchId > 0 && allBranches.Any())
+        {
+            var matchedBranch = allBranches.FirstOrDefault(b => b.Id == BranchId);
+            if (matchedBranch?.CompanyId > 0)
+            {
+                CompanyId = matchedBranch.CompanyId.Value;
+                if (CompanyIdChanged.HasDelegate)
+                    await CompanyIdChanged.InvokeAsync(CompanyId);
+            }
+        }
+
+        if (ShowPlant && BranchId > 0 && _loadedPlantsForBranchId != BranchId && allBranches.Any())
+        {
+            await LoadPlantsAsync(BranchId);
+        }
+    }
+
+    private async Task LoadMasterListsAsync()
+    {
+        try
+        {
+            if (UserSessionState.IsGlobal)
+            {
+                companies = (await CompanyService.GetAllAsync() ?? new()).Where(c => c.IsActive).ToList();
+            }
+
+            var branches = await BranchService.GetBranchesAsync() ?? new();
+            allBranches = branches.Where(b => b.IsActive).ToList();
+            if (!UserSessionState.IsGlobal && UserSessionState.IsCompanyScoped && UserSessionState.CompanyId > 0)
+            {
+                allBranches = allBranches.Where(b => b.CompanyId == UserSessionState.CompanyId.Value).ToList();
+            }
+        }
+        catch
+        {
+            companies ??= new();
+            allBranches ??= new();
+        }
+    }
+
+    private void SyncDefaultsFromSessionAndExistingValues()
+    {
+        if (!UserSessionState.IsGlobal)
+        {
+            if (CompanyId <= 0 && UserSessionState.CompanyId > 0)
+                CompanyId = UserSessionState.CompanyId.Value;
+            if (BranchId <= 0 && UserSessionState.BranchId > 0)
+                BranchId = UserSessionState.BranchId;
+            if (ShowPlant && !AllowClearPlant && PlantId <= 0 && UserSessionState.PlantId > 0)
+                PlantId = UserSessionState.PlantId.Value;
+            return;
+        }
+
+        // Global user: infer CompanyId from BranchId when editing an existing record
+        if (CompanyId <= 0 && BranchId > 0)
+        {
+            CompanyId = allBranches.FirstOrDefault(b => b.Id == BranchId)?.CompanyId ?? 0;
+        }
+        else if (CompanyId <= 0 && UserSessionState.CompanyId > 0)
+        {
+            CompanyId = UserSessionState.CompanyId.Value;
+        }
+
+        if (BranchId <= 0 && UserSessionState.BranchId > 0 && (CompanyId <= 0 || filteredBranches.Any(b => b.Id == UserSessionState.BranchId)))
+        {
+            BranchId = UserSessionState.BranchId;
+        }
+
+        if (ShowPlant && !AllowClearPlant && PlantId <= 0 && UserSessionState.PlantId > 0)
+        {
+            PlantId = UserSessionState.PlantId.Value;
+        }
+    }
+
+    private async Task OnCompanySelectedAsync(int newCompanyId)
+    {
+        CompanyId = newCompanyId;
+        await CompanyIdChanged.InvokeAsync(CompanyId);
+
+        var matchingBranches = filteredBranches.ToList();
+        BranchId = matchingBranches.FirstOrDefault()?.Id ?? 0;
+        await BranchIdChanged.InvokeAsync(BranchId);
+
+        PlantId = 0;
+        await LoadPlantsAsync(BranchId);
+        if (ShowPlant)
+        {
+            PlantId = AllowClearPlant ? 0 : (plants.FirstOrDefault()?.Id ?? 0);
+            await PlantIdChanged.InvokeAsync(PlantId);
+        }
+
+        if (OnScopeChanged.HasDelegate)
+            await OnScopeChanged.InvokeAsync();
+    }
+
+    private async Task OnBranchSelectedAsync(int newBranchId)
+    {
+        BranchId = newBranchId;
+        await BranchIdChanged.InvokeAsync(BranchId);
+
+        PlantId = 0;
+        await LoadPlantsAsync(BranchId);
+        if (ShowPlant)
+        {
+            PlantId = AllowClearPlant ? 0 : (plants.FirstOrDefault()?.Id ?? 0);
+            await PlantIdChanged.InvokeAsync(PlantId);
+        }
+
+        if (OnScopeChanged.HasDelegate)
+            await OnScopeChanged.InvokeAsync();
+    }
+
+    private async Task OnPlantSelectedAsync(int newPlantId)
+    {
+        PlantId = newPlantId;
+        await PlantIdChanged.InvokeAsync(PlantId);
+
+        if (OnScopeChanged.HasDelegate)
+            await OnScopeChanged.InvokeAsync();
+    }
+
+    private async Task LoadPlantsAsync(int branchId)
+    {
+        if (!ShowPlant || branchId <= 0)
+        {
+            plants = new();
+            _loadedPlantsForBranchId = branchId;
+            return;
+        }
+
+        try
+        {
+            var loaded = (await PlantService.GetPlantsByBranchAsync(branchId) ?? new())
+                .Where(p => p.IsActive)
+                .ToList();
+
+            if (!UserSessionState.IsGlobal && !UserSessionState.IsCompanyScoped && !UserSessionState.IsBranchSuperAdmin && UserSessionState.AllowedPlantIds.Count > 0)
+            {
+                loaded = loaded.Where(p => UserSessionState.AllowedPlantIds.Contains(p.Id)).ToList();
+            }
+
+            plants = loaded;
+            _loadedPlantsForBranchId = branchId;
+        }
+        catch
+        {
+            plants = new();
+        }
+    }
+}

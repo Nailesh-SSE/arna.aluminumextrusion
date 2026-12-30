@@ -112,6 +112,12 @@ else
                         </div>
 
                         <div class="row g-3">
+                            <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                              @bind-BranchId="model.BranchId"
+                                              @bind-PlantId="model.PlantId"
+                                              OnScopeChanged="OnOrgScopeChangedAsync"
+                                              Disabled="@IsViewMode"
+                                              ColumnClass="col-12 col-md-4" />
                             <div class="col-12 col-md-4">
                                 <label class="form-label fw-semibold">Trial Number <span class="text-danger">*</span></label>
                                 <InputText class="form-control" @bind-Value="model.TrialNo" disabled="@IsViewMode" placeholder="e.g. TRL-2026-0001" />
@@ -169,20 +175,6 @@ else
                                                   Disabled="@IsViewMode" />
                                 <ValidationMessage For="@(() => model.PerformedByUserId)" class="text-danger small" />
                             </div>
-
-                            @if (ShouldDisplayPlantField)
-                            {
-                                <div class="col-12 col-md-4">
-                                    <label class="form-label fw-semibold">Press Plant <span class="text-danger">*</span></label>
-                                    <SearchableSelect TValue="int"
-                                                      @bind-Value="model.PlantId"
-                                                      For="@(() => model.PlantId)"
-                                                      Options="@(plantList.Select(pl => new SelectOption<int>(pl.Id, pl.PlantName)))"
-                                                      Placeholder="-- Select Plant --"
-                                                      Disabled="@IsViewMode" />
-                                    <ValidationMessage For="@(() => model.PlantId)" class="text-danger small" />
-                                </div>
-                            }
 
                             <div class="col-12 col-md-4">
                                 <label class="form-label fw-semibold">Result Outcome <span class="text-danger">*</span></label>
@@ -354,6 +346,7 @@ else
     private bool IsCreate => !Id.HasValue || Id.Value <= 0;
 
     private DieTrialViewModel model = new();
+    private int selectedCompanyId;
     private DieTrialViewModel originalModel = new();
     private List<PlantDto> plantList = new();
     private List<DieMasterDto> dieList = new();
@@ -631,9 +624,37 @@ else
         }
     }
 
+    private async Task OnOrgScopeChangedAsync()
+    {
+        var branchId = model.BranchId;
+        var plantId = model.PlantId;
+        var dieTask = DieService.GetAllAsync(branchId, plantId);
+        var prepTask = PreparationService.GetAllAsync(branchId, plantId);
+        var reviewTask = TechReviewService.GetAllAsync(branchId, plantId);
+        var statusTask = StatusService.GetByGroupAsync("DIE_TRIAL", branchId);
+        var reasonTask = ReasonCodeService.GetAllAsync(branchId, plantId);
+        var priorTrialTask = TrialService.GetAllAsync(branchId, plantId);
+        var userTask = UserService.GetUsersAsync(branchId);
+        var locationTask = LocationService.GetAllAsync(plantId: plantId);
+        await Task.WhenAll(dieTask, prepTask, reviewTask, statusTask, reasonTask, priorTrialTask, userTask, locationTask);
+        dieList = dieTask.Result ?? new();
+        preparationList = prepTask.Result ?? new();
+        reviewList = reviewTask.Result ?? new();
+        var dieTrialStatuses = statusTask.Result ?? new();
+        if (!dieTrialStatuses.Any())
+            dieTrialStatuses = await StatusService.GetByGroupAsync("TECHNICAL_REVIEW", branchId) ?? new();
+        statusList = dieTrialStatuses.Where(s => s.StatusCode is "PASS" or "FAIL" or "CONDITIONAL" or "PENDING" or "RETEST_REQUIRED").ToList();
+        reasonList = reasonTask.Result ?? new();
+        priorTrialList = priorTrialTask.Result ?? new();
+        userList = userTask.Result ?? new();
+        locationList = locationTask.Result ?? new();
+        StateHasChanged();
+    }
+
     private bool HasFormChanged()
     {
         return model.TrialNo != originalModel.TrialNo ||
+               model.BranchId != originalModel.BranchId ||
                model.DieId != originalModel.DieId ||
                model.DiePreparationId != originalModel.DiePreparationId ||
                model.TechnicalFeasibilityReviewId != originalModel.TechnicalFeasibilityReviewId ||

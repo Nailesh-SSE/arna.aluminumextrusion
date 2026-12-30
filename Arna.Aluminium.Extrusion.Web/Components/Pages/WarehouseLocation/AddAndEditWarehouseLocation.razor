@@ -75,6 +75,12 @@ else
                         </div>
 
                         <div class="row g-3">
+                            <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                              @bind-BranchId="selectedBranchId"
+                                              @bind-PlantId="selectedPlantId"
+                                              OnScopeChanged="FilterWarehouses"
+                                              ColumnClass="col-12 col-md-4" />
+
                             <div class="col-12 col-md-6">
                                 <label class="form-label">Parent Warehouse <span class="text-danger">*</span></label>
                                 <SearchableSelect TValue="int"
@@ -145,6 +151,10 @@ else
     private bool IsEdit => Id > 0;
 
     private WarehouseLocationViewModel model = new();
+    private int selectedCompanyId;
+    private int selectedBranchId;
+    private int selectedPlantId;
+    private List<WarehouseDto> allWarehouses = new();
     private List<WarehouseDto> warehouseList = new();
 
     private static readonly List<SelectOption<string>> locationTypeOptions = new()
@@ -196,12 +206,31 @@ else
             {
                 all = all.Where(w => w.PlantId == UserSessionState.PlantId.Value).ToList();
             }
+            allWarehouses = all;
             warehouseList = all;
+            if (!IsEdit)
+            {
+                selectedBranchId = UserSessionState.BranchId > 0 ? UserSessionState.BranchId : 0;
+                selectedPlantId = UserSessionState.PlantId ?? 0;
+                FilterWarehouses();
+            }
         }
         catch (Exception ex)
         {
             errorMessage = $"Error loading warehouses: {ex.Message}";
         }
+    }
+
+    private void FilterWarehouses()
+    {
+        var query = allWarehouses.AsEnumerable();
+        if (selectedBranchId > 0)
+            query = query.Where(w => w.BranchId == selectedBranchId);
+        if (selectedPlantId > 0)
+            query = query.Where(w => w.PlantId == selectedPlantId);
+        warehouseList = query.ToList();
+        if (!warehouseList.Any(w => w.Id == model.WarehouseId))
+            model.WarehouseId = warehouseList.FirstOrDefault()?.Id ?? 0;
     }
 
     private async Task LoadItemAsync()
@@ -231,6 +260,9 @@ else
                 LocationType = dto.LocationType,
                 IsActive = dto.IsActive
             };
+            selectedBranchId = dto.BranchId;
+            selectedPlantId = dto.PlantId;
+            FilterWarehouses();
         }
         catch (Exception ex)
         {

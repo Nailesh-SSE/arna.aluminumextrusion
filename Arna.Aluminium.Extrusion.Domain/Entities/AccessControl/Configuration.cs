@@ -8,6 +8,7 @@ public class Configuration : BaseEntity
     public string? ConfigName { get; set; }
     public string? ConfigValue { get; set; }
     public string? Description { get; set; }
+    public int? CompanyId { get; set; }
     public int? BranchId { get; set; }
 }
 

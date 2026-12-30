@@ -42,54 +42,54 @@ public class DocumentNumberGenerator : IDocumentNumberGenerator
 
         if (_context.Database.IsRelational())
         {
-            var conn = _context.Database.GetDbConnection();
-            bool shouldClose = conn.State != ConnectionState.Open;
-            if (shouldClose)
-                await conn.OpenAsync(cancellationToken);
-
             var currentTx = _context.Database.CurrentTransaction;
-            IDbContextTransaction? ownedTx = currentTx == null
-                ? await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
-                : null;
-            try
+            if (currentTx != null)
             {
-                await using var cmd = conn.CreateCommand();
-                cmd.Transaction = (currentTx ?? ownedTx!).GetDbTransaction();
-                cmd.CommandText = @"
-MERGE dbo.DocumentSequence WITH (HOLDLOCK, UPDLOCK) AS target
-USING (SELECT @BranchId AS BranchId, @PlantId AS PlantId, @Prefix AS Prefix, @PeriodKey AS PeriodKey) AS src
-   ON target.BranchId = src.BranchId AND target.PlantId = src.PlantId AND target.Prefix = src.Prefix AND target.PeriodKey = src.PeriodKey
-WHEN MATCHED THEN
-    UPDATE SET LastNumber = target.LastNumber + 1
-WHEN NOT MATCHED THEN
-    INSERT (BranchId, PlantId, Prefix, PeriodKey, LastNumber)
-    VALUES (src.BranchId, src.PlantId, src.Prefix, src.PeriodKey, 1)
-OUTPUT inserted.LastNumber;";
-                cmd.Parameters.Add(new SqlParameter("@BranchId", branchId));
-                cmd.Parameters.Add(new SqlParameter("@PlantId", plantId));
-                cmd.Parameters.Add(new SqlParameter("@Prefix", normalizedPrefix));
-                cmd.Parameters.Add(new SqlParameter("@PeriodKey", resolvedPeriod));
-
-                var scalar = await cmd.ExecuteScalarAsync(cancellationToken);
-                int next = Convert.ToInt32(scalar);
-                if (ownedTx != null)
-                    await ownedTx.CommitAsync(cancellationToken);
-
-                return $"{normalizedPrefix}-{resolvedPeriod}-{next.ToString($"D{Math.Max(1, padding)}")}";
+                return await ExecuteMergeAsync(
+                    _context.Database.GetDbConnection(),
+                    currentTx.GetDbTransaction(),
+                    branchId,
+                    plantId,
+                    normalizedPrefix,
+                    resolvedPeriod,
+                    padding,
+                    cancellationToken);
             }
-            catch
+
+            var strategy = _context.Database.CreateExecutionStrategy();
+            return await strategy.ExecuteAsync(async () =>
             {
-                if (ownedTx != null)
-                    await ownedTx.RollbackAsync(cancellationToken);
-                throw;
-            }
-            finally
-            {
-                if (ownedTx != null)
-                    await ownedTx.DisposeAsync();
+                var conn = _context.Database.GetDbConnection();
+                bool shouldClose = conn.State != ConnectionState.Open;
                 if (shouldClose)
-                    await conn.CloseAsync();
-            }
+                    await conn.OpenAsync(cancellationToken);
+
+                await using var ownedTx = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+                try
+                {
+                    var docNo = await ExecuteMergeAsync(
+                        conn,
+                        ownedTx.GetDbTransaction(),
+                        branchId,
+                        plantId,
+                        normalizedPrefix,
+                        resolvedPeriod,
+                        padding,
+                        cancellationToken);
+                    await ownedTx.CommitAsync(cancellationToken);
+                    return docNo;
+                }
+                catch
+                {
+                    await ownedTx.RollbackAsync(cancellationToken);
+                    throw;
+                }
+                finally
+                {
+                    if (shouldClose)
+                        await conn.CloseAsync();
+                }
+            });
         }
 
         // InMemory / non-relational provider (unit tests): serialize per sequence key
@@ -126,5 +126,37 @@ OUTPUT inserted.LastNumber;";
         {
             gate.Release();
         }
+    }
+
+    private static async Task<string> ExecuteMergeAsync(
+        System.Data.Common.DbConnection conn,
+        System.Data.Common.DbTransaction transaction,
+        int branchId,
+        int plantId,
+        string normalizedPrefix,
+        string resolvedPeriod,
+        int padding,
+        CancellationToken cancellationToken)
+    {
+        await using var cmd = conn.CreateCommand();
+        cmd.Transaction = transaction;
+        cmd.CommandText = @"
+MERGE dbo.DocumentSequence WITH (HOLDLOCK, UPDLOCK) AS target
+USING (SELECT @BranchId AS BranchId, @PlantId AS PlantId, @Prefix AS Prefix, @PeriodKey AS PeriodKey) AS src
+   ON target.BranchId = src.BranchId AND target.PlantId = src.PlantId AND target.Prefix = src.Prefix AND target.PeriodKey = src.PeriodKey
+WHEN MATCHED THEN
+    UPDATE SET LastNumber = target.LastNumber + 1
+WHEN NOT MATCHED THEN
+    INSERT (BranchId, PlantId, Prefix, PeriodKey, LastNumber)
+    VALUES (src.BranchId, src.PlantId, src.Prefix, src.PeriodKey, 1)
+OUTPUT inserted.LastNumber;";
+        cmd.Parameters.Add(new SqlParameter("@BranchId", branchId));
+        cmd.Parameters.Add(new SqlParameter("@PlantId", plantId));
+        cmd.Parameters.Add(new SqlParameter("@Prefix", normalizedPrefix));
+        cmd.Parameters.Add(new SqlParameter("@PeriodKey", resolvedPeriod));
+
+        var scalar = await cmd.ExecuteScalarAsync(cancellationToken);
+        int next = Convert.ToInt32(scalar);
+        return $"{normalizedPrefix}-{resolvedPeriod}-{next.ToString($"D{Math.Max(1, padding)}")}";
     }
 }

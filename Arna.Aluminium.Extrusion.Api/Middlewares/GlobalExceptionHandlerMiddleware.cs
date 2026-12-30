@@ -1,5 +1,6 @@
 using Arna.Aluminium.Extrusion.Share.Models;
 using FluentValidation;
+using Microsoft.EntityFrameworkCore;
 using System.Net;
 using System.Text.Json;
 
@@ -31,6 +32,11 @@ public class GlobalExceptionHandlerMiddleware
 
     private static async Task HandleExceptionAsync(HttpContext context, Exception exception)
     {
+        if (context.Response.HasStarted)
+        {
+            return;
+        }
+
         context.Response.ContentType = "application/json";
 
         var (statusCode, result) = exception switch
@@ -38,6 +44,18 @@ public class GlobalExceptionHandlerMiddleware
             ValidationException validationEx => (
                 (int)HttpStatusCode.BadRequest,
                 Result.Failure(validationEx.Errors.Select(e => e.ErrorMessage).ToList(), "Validation failed.")
+            ),
+            JsonException => (
+                (int)HttpStatusCode.BadRequest,
+                Result.Failure("Invalid JSON request payload.")
+            ),
+            DbUpdateConcurrencyException => (
+                (int)HttpStatusCode.Conflict,
+                Result.Failure("The record was modified by another user. Please refresh and try again.")
+            ),
+            OperationCanceledException => (
+                499,
+                Result.Failure("The request was canceled.")
             ),
             KeyNotFoundException notFoundEx => (
                 (int)HttpStatusCode.NotFound,

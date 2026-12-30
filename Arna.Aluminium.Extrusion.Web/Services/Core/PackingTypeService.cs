@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos;
 using Arna.Aluminium.Extrusion.Share.Models;
 using Arna.Aluminium.Extrusion.Web.Interfaces.Core;
@@ -10,7 +10,7 @@ public class PackingTypeService : IPackingTypeService
 {
     private readonly HttpService _http;
     private const string BaseUrl = "api/packingtype";
-    private static readonly ConcurrentDictionary<string, (DateTime Expiry, List<PackingTypeDto> Data)> _cache = new();
+    private readonly ConcurrentDictionary<string, (DateTime Expiry, List<PackingTypeDto> Data)> _cache = new();
 
     public PackingTypeService(HttpService http) => _http = http;
 

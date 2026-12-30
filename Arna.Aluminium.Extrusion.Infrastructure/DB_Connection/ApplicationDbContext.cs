@@ -24,9 +24,47 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
     public async Task<IDbContextTransaction?> BeginTransactionIfRelationalAsync(CancellationToken cancellationToken = default)
         => Database.IsRelational() && Database.CurrentTransaction == null ? await Database.BeginTransactionAsync(cancellationToken) : null;
 
-    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    public async Task<T> ExecuteInTransactionAsync<T>(
+        Func<CancellationToken, Task<T>> operation,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Database.IsRelational() || Database.CurrentTransaction != null)
+            return await operation(cancellationToken);
+
+        var strategy = Database.CreateExecutionStrategy();
+        var attempt = 0;
+        return await strategy.ExecuteAsync(async () =>
+        {
+            if (attempt++ > 0)
+                ChangeTracker.Clear();
+
+            await using var tx = await Database.BeginTransactionAsync(cancellationToken);
+            try
+            {
+                var result = await operation(cancellationToken);
+                if (result is Arna.Aluminium.Extrusion.Share.Models.Result r && !r.IsSuccess)
+                {
+                    await tx.RollbackAsync(cancellationToken);
+                    return result;
+                }
+
+                await tx.CommitAsync(cancellationToken);
+                return result;
+            }
+            catch
+            {
+                await tx.RollbackAsync(cancellationToken);
+                throw;
+            }
+        });
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, (System.Reflection.PropertyInfo? CompanyProp, System.Reflection.PropertyInfo? BranchProp)> ScopePropertyCache = new();
+
+    public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         var utcNow = DateTime.UtcNow;
+        var pendingCompanyBackfill = new List<(object Entity, System.Reflection.PropertyInfo CompanyProp, int BranchId)>();
 
         foreach (var entry in ChangeTracker.Entries<BaseEntity>())
         {
@@ -60,9 +98,75 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
                     entry.Entity.UpdatedOn = utcNow;
                 }
             }
+
+            if (entry.State is EntityState.Added or EntityState.Modified)
+            {
+                // BaseEntity audit stamping complete; CompanyId backfill runs across all entities below.
+            }
         }
 
-        return base.SaveChangesAsync(cancellationToken);
+        foreach (var entry in ChangeTracker.Entries())
+        {
+            if (entry.State is EntityState.Added or EntityState.Modified)
+            {
+                var entityType = entry.Entity.GetType();
+                var (companyProp, branchProp) = ScopePropertyCache.GetOrAdd(entityType, t =>
+                {
+                    var cp = t.GetProperty("CompanyId");
+                    var bp = t.GetProperty("BranchId");
+                    var validCompany = cp != null && (cp.PropertyType == typeof(int?) || cp.PropertyType == typeof(int)) && cp.CanRead && cp.CanWrite;
+                    var validBranch = bp != null && (bp.PropertyType == typeof(int) || bp.PropertyType == typeof(int?)) && bp.CanRead;
+                    return (validCompany ? cp : null, validBranch ? bp : null);
+                });
+
+                if (companyProp != null && branchProp != null)
+                {
+                    var currentCompany = companyProp.GetValue(entry.Entity) as int? ?? (companyProp.PropertyType == typeof(int) ? (int)companyProp.GetValue(entry.Entity)! : 0);
+                    var branchVal = branchProp.GetValue(entry.Entity) as int? ?? (branchProp.PropertyType == typeof(int) ? (int)branchProp.GetValue(entry.Entity)! : 0);
+                    bool branchModified = entry.State == EntityState.Modified && entry.Property("BranchId").IsModified;
+
+                    if (branchVal > 0 && (currentCompany <= 0 || branchModified))
+                    {
+                        pendingCompanyBackfill.Add((entry.Entity, companyProp, branchVal));
+                    }
+                }
+            }
+        }
+
+        if (pendingCompanyBackfill.Count > 0)
+        {
+            var neededBranchIds = pendingCompanyBackfill.Select(x => x.BranchId).Distinct().ToList();
+            var branchCompanyMap = new Dictionary<int, int?>();
+
+            foreach (var localBranch in Branch.Local.Where(b => neededBranchIds.Contains(b.Id)))
+            {
+                branchCompanyMap[localBranch.Id] = localBranch.CompanyId;
+            }
+
+            var missingIds = neededBranchIds.Where(id => !branchCompanyMap.ContainsKey(id)).ToList();
+            if (missingIds.Count > 0)
+            {
+                var dbMap = await Branch.AsNoTracking()
+                    .Where(b => missingIds.Contains(b.Id))
+                    .Select(b => new { b.Id, b.CompanyId })
+                    .ToListAsync(cancellationToken);
+
+                foreach (var row in dbMap)
+                {
+                    branchCompanyMap[row.Id] = row.CompanyId;
+                }
+            }
+
+            foreach (var (entity, companyProp, branchId) in pendingCompanyBackfill)
+            {
+                if (branchCompanyMap.TryGetValue(branchId, out var resolvedCompanyId) && resolvedCompanyId.HasValue && resolvedCompanyId.Value > 0)
+                {
+                    companyProp.SetValue(entity, companyProp.PropertyType == typeof(int?) ? resolvedCompanyId : resolvedCompanyId.Value);
+                }
+            }
+        }
+
+        return await base.SaveChangesAsync(cancellationToken);
     }
 
     // Access Control Masters

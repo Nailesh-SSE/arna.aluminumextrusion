@@ -28,6 +28,11 @@ public class UpdateProcessRouteStepCommandHandler : IRequestHandler<UpdateProces
         if (entity == null)
             return Result.Failure("Route Step not found.");
 
+        var routeExists = await _context.ProcessRouteMaster.AsNoTracking()
+            .AnyAsync(r => r.Id == request.Dto.ProcessRouteMasterId && !r.IsDelete, cancellationToken);
+        if (!routeExists)
+            return Result.Failure("Selected parent process route does not exist.");
+
         var exists = await _context.ProcessRouteStep
             .AnyAsync(s => s.ProcessRouteMasterId == request.Dto.ProcessRouteMasterId &&
                            s.SequenceNo == request.Dto.SequenceNo &&

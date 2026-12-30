@@ -14,7 +14,13 @@ public class RawMaterialLotConfiguration : IEntityTypeConfiguration<RawMaterialL
         builder.HasKey(r => r.Id).HasName("PK_RawMaterialLot");
         builder.Property(r => r.Id).ValueGeneratedOnAdd();
 
-        builder.Property(r => r.BranchId).IsRequired();
+                builder.Property(r => r.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(r => r.CompanyId)
+            .HasConstraintName("FK_RawMaterialLot_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(r => r.BranchId).IsRequired();
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(r => r.BranchId)

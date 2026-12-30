@@ -16,7 +16,13 @@ public class StateConfiguration : IEntityTypeConfiguration<State>
         builder.Property(s => s.Id)
             .ValueGeneratedOnAdd();
 
-        builder.Property(s => s.BranchId)
+                builder.Property(s => s.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(s => s.CompanyId)
+            .HasConstraintName("FK_State_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(s => s.BranchId)
             .IsRequired();
 
         builder.HasOne<Branch>()

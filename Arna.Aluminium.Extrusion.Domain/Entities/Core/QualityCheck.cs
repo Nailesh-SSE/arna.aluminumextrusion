@@ -10,6 +10,7 @@ namespace Arna.Aluminium.Extrusion.Domain.Entities.Core;
 /// </summary>
 public class QualityCheck : BaseEntity
 {
+    public int? CompanyId { get; set; }
     public int BranchId { get; set; }
     public int PlantId { get; set; }
     public string CheckNo { get; set; } = string.Empty;

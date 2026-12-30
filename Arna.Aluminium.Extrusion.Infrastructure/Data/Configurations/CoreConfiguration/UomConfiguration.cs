@@ -14,7 +14,13 @@ public class UomConfiguration : IEntityTypeConfiguration<Uom>
         builder.HasKey(u => u.Id).HasName("PK_Uom");
         builder.Property(u => u.Id).ValueGeneratedOnAdd();
 
-        builder.Property(u => u.BranchId).IsRequired();
+                builder.Property(u => u.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(u => u.CompanyId)
+            .HasConstraintName("FK_Uom_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(u => u.BranchId).IsRequired();
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(u => u.BranchId)

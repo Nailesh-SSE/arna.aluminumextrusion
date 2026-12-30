@@ -27,95 +27,94 @@ public class CreateBillOfMaterialCommandHandler : IRequestHandler<CreateBillOfMa
 
     public async Task<Result<int>> Handle(CreateBillOfMaterialCommand request, CancellationToken cancellationToken)
     {
-        var plant = await _context.Plant.AsNoTracking()
-            .FirstOrDefaultAsync(p => p.Id == request.Dto.PlantId && !p.IsDelete, cancellationToken);
-        if (plant == null || plant.BranchId != request.Dto.BranchId)
-            return Result<int>.Failure("Selected plant does not belong to the selected branch.");
-
-        var parentItem = await _context.ItemMaster.AsNoTracking()
-            .FirstOrDefaultAsync(i => i.Id == request.Dto.ParentItemId && !i.IsDelete, cancellationToken);
-        if (parentItem == null || parentItem.BranchId != request.Dto.BranchId)
-            return Result<int>.Failure("Parent item does not belong to the selected branch.");
-
-        if (request.Dto.ProfileId.HasValue && request.Dto.ProfileId.Value > 0)
+        return await _context.ExecuteInTransactionAsync(async ct =>
         {
-            var profile = await _context.ProfileMaster.AsNoTracking()
-                .FirstOrDefaultAsync(p => p.Id == request.Dto.ProfileId.Value && !p.IsDelete, cancellationToken);
-            if (profile == null || profile.BranchId != request.Dto.BranchId)
-                return Result<int>.Failure("Selected profile does not belong to the selected branch.");
-        }
+            var plant = await _context.Plant.AsNoTracking()
+                .FirstOrDefaultAsync(p => p.Id == request.Dto.PlantId && !p.IsDelete, ct);
+            if (plant == null || plant.BranchId != request.Dto.BranchId)
+                return Result<int>.Failure("Selected plant does not belong to the selected branch.");
 
-        if (request.Dto.EffectiveTo.HasValue && request.Dto.EffectiveTo.Value < request.Dto.EffectiveFrom)
-            return Result<int>.Failure("Effective End Date cannot be before Effective Start Date.");
+            var parentItem = await _context.ItemMaster.AsNoTracking()
+                .FirstOrDefaultAsync(i => i.Id == request.Dto.ParentItemId && !i.IsDelete, ct);
+            if (parentItem == null || parentItem.BranchId != request.Dto.BranchId)
+                return Result<int>.Failure("Parent item does not belong to the selected branch.");
 
-        if (request.Dto.BaseQuantity <= 0)
-            return Result<int>.Failure("Base quantity must be greater than zero.");
-
-        var versionExists = await _context.BillOfMaterial
-            .AnyAsync(b => b.BranchId == request.Dto.BranchId &&
-                           b.BOMCode.ToLower() == request.Dto.BOMCode.Trim().ToLower() &&
-                           b.VersionNo == request.Dto.VersionNo &&
-                           !b.IsDelete, cancellationToken);
-        if (versionExists)
-            return Result<int>.Failure($"Version {request.Dto.VersionNo} of BOM '{request.Dto.BOMCode}' already exists for this branch.");
-
-        // If marked as default, unset other default BOMs for the same plant and parent item/profile
-        if (request.Dto.IsDefault)
-        {
-            var otherDefaults = await _context.BillOfMaterial
-                .Where(b => b.PlantId == request.Dto.PlantId &&
-                            b.ParentItemId == request.Dto.ParentItemId &&
-                            b.ProfileId == (request.Dto.ProfileId > 0 ? request.Dto.ProfileId : null) &&
-                            b.IsDefault &&
-                            !b.IsDelete)
-                .ToListAsync(cancellationToken);
-
-            foreach (var od in otherDefaults)
+            if (request.Dto.ProfileId.HasValue && request.Dto.ProfileId.Value > 0)
             {
-                od.IsDefault = false;
-                od.UpdatedOn = DateTime.Now;
+                var profile = await _context.ProfileMaster.AsNoTracking()
+                    .FirstOrDefaultAsync(p => p.Id == request.Dto.ProfileId.Value && !p.IsDelete, ct);
+                if (profile == null || profile.BranchId != request.Dto.BranchId)
+                    return Result<int>.Failure("Selected profile does not belong to the selected branch.");
             }
-        }
 
-        var statusId = request.Dto.StatusId;
-        if (statusId <= 0)
-        {
-            var defaultStatus = await _context.StatusMaster.AsNoTracking()
-                .FirstOrDefaultAsync(s => s.StatusGroup == "BOM_STATUS" && s.StatusCode == "BOM_DRAFT" && !s.IsDelete, cancellationToken)
-                ?? await _context.StatusMaster.AsNoTracking()
-                .FirstOrDefaultAsync(s => s.StatusGroup == "BOM_STATUS" && !s.IsDelete, cancellationToken);
-            if (defaultStatus != null) statusId = defaultStatus.Id;
-        }
+            if (request.Dto.EffectiveTo.HasValue && request.Dto.EffectiveTo.Value < request.Dto.EffectiveFrom)
+                return Result<int>.Failure("Effective End Date cannot be before Effective Start Date.");
 
-        var bom = new Domain.Entities.Core.BillOfMaterial
-        {
-            BranchId = request.Dto.BranchId,
-            PlantId = request.Dto.PlantId,
-            BOMCode = request.Dto.BOMCode.Trim().ToUpper(),
-            BOMName = request.Dto.BOMName.Trim(),
-            ParentItemId = request.Dto.ParentItemId,
-            ProfileId = request.Dto.ProfileId > 0 ? request.Dto.ProfileId : null,
-            VersionNo = request.Dto.VersionNo > 0 ? request.Dto.VersionNo : 1,
-            BaseQuantity = request.Dto.BaseQuantity,
-            BaseUomId = request.Dto.BaseUomId,
-            ProcessRouteId = request.Dto.ProcessRouteId > 0 ? request.Dto.ProcessRouteId : null,
-            EffectiveFrom = request.Dto.EffectiveFrom,
-            EffectiveTo = request.Dto.EffectiveTo,
-            StatusId = statusId,
-            IsDefault = request.Dto.IsDefault,
-            IsActive = request.Dto.IsActive,
-            IsDelete = false,
-            CreatedBy = request.Dto.CreatedBy > 0 ? request.Dto.CreatedBy : 1,
-            CreatedOn = DateTime.Now,
-            UpdatedBy = request.Dto.CreatedBy > 0 ? request.Dto.CreatedBy : 1,
-            UpdatedOn = DateTime.Now
-        };
+            if (request.Dto.BaseQuantity <= 0)
+                return Result<int>.Failure("Base quantity must be greater than zero.");
 
-        using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
-        try
-        {
+            var versionExists = await _context.BillOfMaterial
+                .AnyAsync(b => b.BranchId == request.Dto.BranchId &&
+                               b.BOMCode.ToLower() == request.Dto.BOMCode.Trim().ToLower() &&
+                               b.VersionNo == request.Dto.VersionNo &&
+                               !b.IsDelete, ct);
+            if (versionExists)
+                return Result<int>.Failure($"Version {request.Dto.VersionNo} of BOM '{request.Dto.BOMCode}' already exists for this branch.");
+
+            // If marked as default, unset other default BOMs for the same plant and parent item/profile
+            if (request.Dto.IsDefault)
+            {
+                var otherDefaults = await _context.BillOfMaterial
+                    .Where(b => b.PlantId == request.Dto.PlantId &&
+                                b.ParentItemId == request.Dto.ParentItemId &&
+                                b.ProfileId == (request.Dto.ProfileId > 0 ? request.Dto.ProfileId : null) &&
+                                b.IsDefault &&
+                                !b.IsDelete)
+                    .ToListAsync(ct);
+
+                foreach (var od in otherDefaults)
+                {
+                    od.IsDefault = false;
+                    od.UpdatedOn = DateTime.Now;
+                }
+            }
+
+            var statusId = request.Dto.StatusId;
+            if (statusId <= 0)
+            {
+                var defaultStatus = await _context.StatusMaster.AsNoTracking()
+                    .FirstOrDefaultAsync(s => s.StatusGroup == "BOM_STATUS" && s.StatusCode == "BOM_DRAFT" && !s.IsDelete, ct)
+                    ?? await _context.StatusMaster.AsNoTracking()
+                    .FirstOrDefaultAsync(s => s.StatusGroup == "BOM_STATUS" && !s.IsDelete, ct);
+                if (defaultStatus != null) statusId = defaultStatus.Id;
+            }
+
+            var bom = new Domain.Entities.Core.BillOfMaterial
+            {
+                BranchId = request.Dto.BranchId,
+                PlantId = request.Dto.PlantId,
+                BOMCode = request.Dto.BOMCode.Trim().ToUpper(),
+                BOMName = request.Dto.BOMName.Trim(),
+                ParentItemId = request.Dto.ParentItemId,
+                ProfileId = request.Dto.ProfileId > 0 ? request.Dto.ProfileId : null,
+                VersionNo = request.Dto.VersionNo > 0 ? request.Dto.VersionNo : 1,
+                BaseQuantity = request.Dto.BaseQuantity,
+                BaseUomId = request.Dto.BaseUomId,
+                ProcessRouteId = request.Dto.ProcessRouteId > 0 ? request.Dto.ProcessRouteId : null,
+                EffectiveFrom = request.Dto.EffectiveFrom,
+                EffectiveTo = request.Dto.EffectiveTo,
+                StatusId = statusId,
+                IsDefault = request.Dto.IsDefault,
+                IsActive = request.Dto.IsActive,
+                IsDelete = false,
+                CreatedBy = request.Dto.CreatedBy > 0 ? request.Dto.CreatedBy : 1,
+                CreatedOn = DateTime.Now,
+                UpdatedBy = request.Dto.CreatedBy > 0 ? request.Dto.CreatedBy : 1,
+                UpdatedOn = DateTime.Now
+            };
+
             _context.BillOfMaterial.Add(bom);
-            await _context.SaveChangesAsync(cancellationToken);
+            await _context.SaveChangesAsync(ct);
 
             // Add BOM items if provided
             if (request.Dto.Items != null && request.Dto.Items.Any())
@@ -163,7 +162,7 @@ public class CreateBillOfMaterialCommandHandler : IRequestHandler<CreateBillOfMa
                 var validDies = await _context.DieMaster.AsNoTracking()
                     .Where(d => dieIds.Contains(d.Id) && d.BranchId == request.Dto.BranchId && !d.IsDelete)
                     .Select(d => d.Id)
-                    .ToListAsync(cancellationToken);
+                    .ToListAsync(ct);
 
                 if (validDies.Count != dieIds.Count)
                     return Result<int>.Failure("One or more assigned dies do not belong to the selected branch.");
@@ -189,15 +188,8 @@ public class CreateBillOfMaterialCommandHandler : IRequestHandler<CreateBillOfMa
                 }
             }
 
-            await _context.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-
+            await _context.SaveChangesAsync(ct);
             return Result<int>.Success(bom.Id, "Bill of Material created successfully.");
-        }
-        catch (Exception ex)
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            return Result<int>.Failure($"Failed to create Bill of Material: {ex.Message}");
-        }
+        }, cancellationToken);
     }
 }

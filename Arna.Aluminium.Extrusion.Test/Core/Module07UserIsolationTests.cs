@@ -140,8 +140,16 @@ public class Module07UserIsolationTests
     {
         using var db = await TestDbContextFactory.CreateAsync();
         db.Role.AddRange(
-            new Role { Id = 20, RoleName = "Admin", RoleLevel = 2, CreatedBy = 1, CreatedOn = DateTime.UtcNow },
-            new Role { Id = 21, RoleName = "User", RoleLevel = 4, CreatedBy = 1, CreatedOn = DateTime.UtcNow }
+            new Role { Id = 20, RoleName = "Admin", RoleLevel = 2, IsActive = true, CreatedBy = 1, CreatedOn = DateTime.UtcNow },
+            new Role { Id = 21, RoleName = "User", RoleLevel = 4, IsActive = true, CreatedBy = 1, CreatedOn = DateTime.UtcNow }
+        );
+        db.Users.AddRange(
+            new Users { Id = 101, BranchId = 1, FirstName = "Admin", LastName = "One", IsActive = true, CreatedBy = 1, CreatedOn = DateTime.UtcNow },
+            new Users { Id = 102, BranchId = 1, FirstName = "Regular", LastName = "Two", IsActive = true, CreatedBy = 1, CreatedOn = DateTime.UtcNow }
+        );
+        db.UsersInRole.AddRange(
+            new UsersInRole { Id = 201, UserId = 101, RoleId = 20, BranchId = 1, IsActive = true, CreatedBy = 1, CreatedOn = DateTime.UtcNow },
+            new UsersInRole { Id = 202, UserId = 102, RoleId = 21, BranchId = 1, IsActive = true, CreatedBy = 1, CreatedOn = DateTime.UtcNow }
         );
         await db.SaveChangesAsync();
 
@@ -153,12 +161,18 @@ public class Module07UserIsolationTests
         Assert.Null(await adminCtx.Request.ResolveOperatorFilterUserIdAsync());
 
         var userCtx = new DefaultHttpContext { RequestServices = services };
-        userCtx.Request.Headers["X-User-Id"] = "101";
+        userCtx.Request.Headers["X-User-Id"] = "102";
         userCtx.Request.Headers["X-User-Role-Id"] = "21";
-        Assert.Equal(101, await userCtx.Request.ResolveOperatorFilterUserIdAsync());
+        Assert.Equal(102, await userCtx.Request.ResolveOperatorFilterUserIdAsync());
+
+        // Spoofed admin role header for a regular user must still be filtered to that user
+        var spoofCtx = new DefaultHttpContext { RequestServices = services };
+        spoofCtx.Request.Headers["X-User-Id"] = "102";
+        spoofCtx.Request.Headers["X-User-Role-Id"] = "20";
+        Assert.Equal(102, await spoofCtx.Request.ResolveOperatorFilterUserIdAsync());
 
         var globalCtx = new DefaultHttpContext { RequestServices = services };
-        globalCtx.Request.Headers["X-User-Id"] = "101";
+        globalCtx.Request.Headers["X-User-Id"] = "102";
         globalCtx.Request.Headers["X-User-Role-Id"] = "21";
         globalCtx.Request.Headers["X-Is-Global"] = "true";
         Assert.Null(await globalCtx.Request.ResolveOperatorFilterUserIdAsync());

@@ -14,7 +14,13 @@ public class ItemMasterConfiguration : IEntityTypeConfiguration<ItemMaster>
         builder.HasKey(i => i.Id).HasName("PK_ItemMaster");
         builder.Property(i => i.Id).ValueGeneratedOnAdd();
 
-        builder.Property(i => i.BranchId).IsRequired();
+                builder.Property(i => i.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(i => i.CompanyId)
+            .HasConstraintName("FK_ItemMaster_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(i => i.BranchId).IsRequired();
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(i => i.BranchId)

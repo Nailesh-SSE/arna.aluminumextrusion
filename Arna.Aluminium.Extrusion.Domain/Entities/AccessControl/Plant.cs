@@ -4,6 +4,7 @@ namespace Arna.Aluminium.Extrusion.Domain.Entities.AccessControl;
 
 public class Plant : BaseEntity
 {
+    public int? CompanyId { get; set; }
     public int BranchId { get; set; }
     public string PlantCode { get; set; } = string.Empty;
     public string PlantName { get; set; } = string.Empty;

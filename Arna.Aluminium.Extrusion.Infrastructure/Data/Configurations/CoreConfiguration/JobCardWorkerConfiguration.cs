@@ -13,7 +13,13 @@ public class JobCardWorkerConfiguration : IEntityTypeConfiguration<JobCardWorker
         builder.HasKey(e => e.Id).HasName("PK_JobCardWorker");
         builder.Property(e => e.Id).ValueGeneratedOnAdd();
 
-        builder.Property(e => e.BranchId).IsRequired();
+                builder.Property(e => e.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(e => e.CompanyId)
+            .HasConstraintName("FK_JobCardWorker_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(e => e.BranchId).IsRequired();
         builder.HasOne<Branch>().WithMany().HasForeignKey(e => e.BranchId).HasConstraintName("FK_JobCardWorker_Branch").OnDelete(DeleteBehavior.Restrict);
 
         builder.Property(e => e.PlantId).IsRequired();

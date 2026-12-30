@@ -1,6 +1,7 @@
 using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos;
 using Arna.Aluminium.Extrusion.Share.Enums;
 using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl;
+using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage;
 using Microsoft.JSInterop;
 using System.Text.Json;
 
@@ -58,7 +59,7 @@ public class UserSessionStateService
     {
         if (!IsLoggedIn) return false;
         if (IsGlobal) return true;
-        if (IsBranchScoped) return true;
+        if (plantId <= 0) return false;
         return AllowedPlantIds.Contains(plantId);
     }
 
@@ -104,11 +105,15 @@ public class UserSessionStateService
             IsSuperAdmin ||
             IsBranchSuperAdmin ||
             IsAdminRole ||
-            CanView("/technicalreview") ||
             CanCreate("/technicalreview") ||
             CanEdit("/technicalreview") ||
             string.Equals(RoleName, "Technical Reviewer", StringComparison.OrdinalIgnoreCase)
         );
+
+    /// <summary>
+    /// Company field is displayed to Global Administrators and Company-scoped users.
+    /// </summary>
+    public bool ShouldDisplayCompanyField => IsGlobal || IsCompanyScoped;
 
     /// <summary>
     /// Branch field is ONLY displayed to Global Super Admins who manage all branches and their plants.
@@ -138,19 +143,19 @@ public class UserSessionStateService
     /// </summary>
     public static readonly HashSet<string> GlobalOnlyRoutes = new(StringComparer.OrdinalIgnoreCase)
     {
-        "company", "/company",
-        "branch", "/branch",
-        "forms", "/forms",
+        "company", "/company", "head-office", "/head-office",
+        "branch", "/branch", "branches", "/branches",
+        "forms", "/forms", "form", "/form",
         "userinrole", "/userinrole", "usersinrole", "/usersinrole", "user-in-role", "/user-in-role", "users-in-role", "/users-in-role",
         "formbusinessrules", "/formbusinessrules", "form-business-rules", "/form-business-rules",
         "formpermission", "/formpermission", "form-permission", "/form-permission",
-        "configuration", "/configuration"
+        "configuration", "/configuration", "configurations", "/configurations"
     };
 
     public bool IsGlobalOnlyRoute(string? route)
     {
         if (string.IsNullOrWhiteSpace(route)) return false;
-        if (IsGlobal || IsBranchSuperAdmin) return false;
+        if (IsGlobal) return false;
         var clean = route.Trim().TrimStart('/').ToLowerInvariant();
         return GlobalOnlyRoutes.Contains(clean) || GlobalOnlyRoutes.Contains("/" + clean);
     }
@@ -168,8 +173,8 @@ public class UserSessionStateService
         LastName = loginResponse.LastName;
         RoleId = loginResponse.RoleId;
         RoleName = loginResponse.RoleName;
-        BranchId = loginResponse.BranchId > 0 ? loginResponse.BranchId : 1;
-        BranchName = !string.IsNullOrEmpty(loginResponse.BranchName) ? loginResponse.BranchName : "Arna Aluminium Extrusion Pvt Ltd";
+        BranchId = loginResponse.BranchId > 0 ? loginResponse.BranchId : 0;
+        BranchName = !string.IsNullOrEmpty(loginResponse.BranchName) ? loginResponse.BranchName : string.Empty;
         IsDisplayMachine = loginResponse.IsDisplayMachine;
         IsGlobal = loginResponse.IsGlobal;
         CompanyId = loginResponse.CompanyId;
@@ -215,8 +220,8 @@ public class UserSessionStateService
         LastName = snapshot.LastName ?? string.Empty;
         RoleId = snapshot.RoleId;
         RoleName = snapshot.RoleName ?? string.Empty;
-        BranchId = snapshot.BranchId > 0 ? snapshot.BranchId : 1;
-        BranchName = snapshot.BranchName ?? "Arna Aluminium Extrusion Pvt Ltd";
+        BranchId = snapshot.BranchId > 0 ? snapshot.BranchId : 0;
+        BranchName = snapshot.BranchName ?? string.Empty;
         IsDisplayMachine = snapshot.IsDisplayMachine;
         IsGlobal = snapshot.IsGlobal;
         CompanyId = snapshot.CompanyId;
@@ -384,21 +389,15 @@ public class UserSessionStateService
     /// </summary>
     public async Task ChangePlantAsync(int newPlantId, SessionPersistenceService sessionPersistence)
     {
+        if (newPlantId <= 0) return;
+
         var plant = UserPlants.FirstOrDefault(p => p.Id == newPlantId);
-        if (plant != null)
-        {
-            PlantId = plant.Id;
-            PlantCode = plant.PlantCode;
-            PlantName = plant.PlantName;
-            PlantNamesDisplay = plant.PlantName;
-        }
-        else if (newPlantId == 0)
-        {
-            PlantId = null;
-            PlantCode = string.Empty;
-            PlantName = string.Empty;
-            PlantNamesDisplay = AllowedPlantNames.Any() ? string.Join(", ", AllowedPlantNames) : "All Plants";
-        }
+        if (plant == null) return;
+
+        PlantId = plant.Id;
+        PlantCode = plant.PlantCode;
+        PlantName = plant.PlantName;
+        PlantNamesDisplay = plant.PlantName;
 
         await sessionPersistence.SaveAsync(ToSnapshot());
         NotifyStateChanged();
@@ -610,6 +609,10 @@ public class UserSessionStateService
         ["qualitycheck"] = "qacheck",
         ["qualitychecks"] = "qacheck",
         ["qachecks"] = "qacheck",
+        ["productionqualitycheck"] = "finishqualitycheck",
+        ["billofmaterial"] = "bom",
+        ["itemmaster"] = "item",
+        ["profilemaster"] = "profile",
         ["inwardreturns"] = "inwardreturn",
         ["dieblueprint"] = "dieblueprints",
         ["usersinrole"] = "userinrole",
@@ -667,20 +670,19 @@ public class UserSessionStateService
 public class SessionPersistenceService
 {
     private const string SessionKey = "arna_extrusion_session";
-    private readonly IJSRuntime _js;
+    private readonly ProtectedSessionStorage _protectedStorage;
 
-    public SessionPersistenceService(IJSRuntime js)
+    public SessionPersistenceService(ProtectedSessionStorage protectedStorage)
     {
-        _js = js;
+        _protectedStorage = protectedStorage;
     }
 
     public async Task SaveAsync(SessionSnapshot snapshot)
     {
         try
         {
-            // Persist a compact snapshot without large MenuForms/Permissions collections
-            // so sessionStorage stays well below SignalR's default 32 KB receive limit.
-            // MenuForms and Permissions are reloaded server-side on circuit restore.
+            // Persist a compact, Data-Protection encrypted & signed snapshot without large MenuForms/Permissions
+            // so clients cannot tamper with IsGlobal/RoleId/BranchId/PlantId in DevTools and payloads stay tiny.
             var compact = new SessionSnapshot
             {
                 AccessToken = snapshot.AccessToken,
@@ -712,8 +714,7 @@ public class SessionPersistenceService
                 MenuForms = new List<UserMenuFormDto>()
             };
 
-            var json = JsonSerializer.Serialize(compact);
-            await _js.InvokeVoidAsync("sessionStorage.setItem", SessionKey, json);
+            await _protectedStorage.SetAsync(SessionKey, compact);
         }
         catch
         {
@@ -725,12 +726,13 @@ public class SessionPersistenceService
     {
         try
         {
-            var json = await _js.InvokeAsync<string?>("sessionStorage.getItem", SessionKey);
-            if (string.IsNullOrWhiteSpace(json)) return null;
-            return JsonSerializer.Deserialize<SessionSnapshot>(json);
+            var result = await _protectedStorage.GetAsync<SessionSnapshot>(SessionKey);
+            return result.Success ? result.Value : null;
         }
         catch
         {
+            // Tampered or legacy plaintext entry: clear and require fresh sign-in
+            await ClearAsync();
             return null;
         }
     }
@@ -739,7 +741,7 @@ public class SessionPersistenceService
     {
         try
         {
-            await _js.InvokeVoidAsync("sessionStorage.removeItem", SessionKey);
+            await _protectedStorage.DeleteAsync(SessionKey);
         }
         catch
         {

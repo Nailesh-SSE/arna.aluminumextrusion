@@ -27,103 +27,102 @@ public class UpdateProfileMasterCommandHandler : IRequestHandler<UpdateProfileMa
 
     public async Task<Result> Handle(UpdateProfileMasterCommand request, CancellationToken cancellationToken)
     {
-        var entity = await _context.ProfileMaster
-            .FirstOrDefaultAsync(p => p.Id == request.Dto.Id && (request.Dto.BranchId <= 0 || p.BranchId == request.Dto.BranchId) && !p.IsDelete, cancellationToken);
-
-        if (entity == null)
-            return Result.Failure("Profile not found.");
-
-        var item = await _context.ItemMaster.AsNoTracking()
-            .FirstOrDefaultAsync(i => i.Id == request.Dto.ItemId && !i.IsDelete, cancellationToken);
-        if (item == null || item.BranchId != request.Dto.BranchId)
-            return Result.Failure("Selected item does not belong to the selected branch.");
-        if (item.ItemType != "PROFILE")
-            return Result.Failure("Selected item must have ItemType = 'PROFILE'.");
-
-        var alloy = await _context.Alloy.AsNoTracking()
-            .FirstOrDefaultAsync(a => a.Id == request.Dto.AlloyId && !a.IsDelete, cancellationToken);
-        if (alloy == null || alloy.BranchId != request.Dto.BranchId)
-            return Result.Failure("Selected alloy does not belong to the selected branch.");
-
-        if (request.Dto.TemperId.HasValue && request.Dto.TemperId.Value > 0)
+        return await _context.ExecuteInTransactionAsync(async ct =>
         {
-            var temper = await _context.Temper.AsNoTracking()
-                .FirstOrDefaultAsync(t => t.Id == request.Dto.TemperId.Value && !t.IsDelete, cancellationToken);
-            if (temper == null || temper.BranchId != request.Dto.BranchId)
-                return Result.Failure("Selected temper does not belong to the selected branch.");
-        }
+            var entity = await _context.ProfileMaster
+                .FirstOrDefaultAsync(p => p.Id == request.Dto.Id && (request.Dto.BranchId <= 0 || p.BranchId == request.Dto.BranchId) && !p.IsDelete, ct);
 
-        if (request.Dto.NominalWeightPerMeterKg.HasValue && request.Dto.NominalWeightPerMeterKg.Value < 0)
-            return Result.Failure("Nominal weight per meter cannot be negative.");
+            if (entity == null)
+                return Result.Failure("Profile not found.");
 
-        if (request.Dto.StandardLengthMm.HasValue && request.Dto.StandardLengthMm.Value <= 0)
-            return Result.Failure("Standard length must be greater than zero.");
+            var item = await _context.ItemMaster.AsNoTracking()
+                .FirstOrDefaultAsync(i => i.Id == request.Dto.ItemId && !i.IsDelete, ct);
+            if (item == null || item.BranchId != request.Dto.BranchId)
+                return Result.Failure("Selected item does not belong to the selected branch.");
+            if (item.ItemType != "PROFILE")
+                return Result.Failure("Selected item must have ItemType = 'PROFILE'.");
 
-        var exists = await _context.ProfileMaster
-            .AnyAsync(p => p.BranchId == request.Dto.BranchId &&
-                           p.ProfileCode.ToLower() == request.Dto.ProfileCode.Trim().ToLower() &&
-                           p.Id != request.Dto.Id &&
-                           !p.IsDelete, cancellationToken);
+            var alloy = await _context.Alloy.AsNoTracking()
+                .FirstOrDefaultAsync(a => a.Id == request.Dto.AlloyId && !a.IsDelete, ct);
+            if (alloy == null || alloy.BranchId != request.Dto.BranchId)
+                return Result.Failure("Selected alloy does not belong to the selected branch.");
 
-        if (exists)
-            return Result.Failure("Another profile with this code already exists for the branch.");
-
-        // Validate active dimensions
-        var activeDims = request.Dto.Dimensions.Where(d => !d.IsDelete).ToList();
-        var duplicateDimCodes = activeDims
-            .GroupBy(d => d.DimensionCode.Trim().ToLower())
-            .Where(g => g.Count() > 1)
-            .Select(g => g.Key)
-            .ToList();
-
-        if (duplicateDimCodes.Any())
-            return Result.Failure($"Duplicate dimension code '{duplicateDimCodes.First()}' found. Dimension codes must be unique per profile.");
-
-        foreach (var dim in activeDims)
-        {
-            if (dim.NominalValue <= 0)
-                return Result.Failure($"Nominal value for dimension '{dim.DimensionCode}' must be greater than zero.");
-
-            if (dim.InspectionOrder <= 0)
-                return Result.Failure($"Inspection order for dimension '{dim.DimensionCode}' must be greater than zero.");
-
-            if (dim.Tolerance != null && !dim.Tolerance.IsDelete)
+            if (request.Dto.TemperId.HasValue && request.Dto.TemperId.Value > 0)
             {
-                if (dim.Tolerance.LowerTolerance.HasValue && dim.Tolerance.LowerTolerance.Value > 0)
-                    return Result.Failure($"Lower tolerance for dimension '{dim.DimensionCode}' must be less than or equal to 0.");
-
-                if (dim.Tolerance.UpperTolerance.HasValue && dim.Tolerance.UpperTolerance.Value < 0)
-                    return Result.Failure($"Upper tolerance for dimension '{dim.DimensionCode}' must be greater than or equal to 0.");
-
-                if (dim.Tolerance.LowerTolerance.HasValue && dim.Tolerance.UpperTolerance.HasValue &&
-                    dim.Tolerance.LowerTolerance.Value > dim.Tolerance.UpperTolerance.Value)
-                    return Result.Failure($"Lower tolerance cannot exceed upper tolerance for dimension '{dim.DimensionCode}'.");
+                var temper = await _context.Temper.AsNoTracking()
+                    .FirstOrDefaultAsync(t => t.Id == request.Dto.TemperId.Value && !t.IsDelete, ct);
+                if (temper == null || temper.BranchId != request.Dto.BranchId)
+                    return Result.Failure("Selected temper does not belong to the selected branch.");
             }
-        }
 
-        // Validate active plant mappings
-        var activePlantMappings = request.Dto.PlantMappings.Where(p => !p.IsDelete).ToList();
-        var duplicatePlants = activePlantMappings
-            .GroupBy(p => p.PlantId)
-            .Where(g => g.Count() > 1)
-            .Select(g => g.Key)
-            .ToList();
+            if (request.Dto.NominalWeightPerMeterKg.HasValue && request.Dto.NominalWeightPerMeterKg.Value < 0)
+                return Result.Failure("Nominal weight per meter cannot be negative.");
 
-        if (duplicatePlants.Any())
-            return Result.Failure("Duplicate plant mappings submitted. Each plant can only be mapped once per profile.");
+            if (request.Dto.StandardLengthMm.HasValue && request.Dto.StandardLengthMm.Value <= 0)
+                return Result.Failure("Standard length must be greater than zero.");
 
-        var plantIds = activePlantMappings.Select(p => p.PlantId).Distinct().ToList();
-        var validPlants = await _context.Plant.AsNoTracking()
-            .Where(p => plantIds.Contains(p.Id) && p.BranchId == request.Dto.BranchId && !p.IsDelete)
-            .Select(p => p.Id)
-            .ToListAsync(cancellationToken);
+            var exists = await _context.ProfileMaster
+                .AnyAsync(p => p.BranchId == request.Dto.BranchId &&
+                               p.ProfileCode.ToLower() == request.Dto.ProfileCode.Trim().ToLower() &&
+                               p.Id != request.Dto.Id &&
+                               !p.IsDelete, ct);
 
-        if (validPlants.Count != plantIds.Count)
-            return Result.Failure("One or more selected plants do not belong to the selected branch.");
+            if (exists)
+                return Result.Failure("Another profile with this code already exists for the branch.");
 
-        using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
-        try
-        {
+            // Validate active dimensions
+            var activeDims = request.Dto.Dimensions.Where(d => !d.IsDelete).ToList();
+            var duplicateDimCodes = activeDims
+                .GroupBy(d => d.DimensionCode.Trim().ToLower())
+                .Where(g => g.Count() > 1)
+                .Select(g => g.Key)
+                .ToList();
+
+            if (duplicateDimCodes.Any())
+                return Result.Failure($"Duplicate dimension code '{duplicateDimCodes.First()}' found. Dimension codes must be unique per profile.");
+
+            foreach (var dim in activeDims)
+            {
+                if (dim.NominalValue <= 0)
+                    return Result.Failure($"Nominal value for dimension '{dim.DimensionCode}' must be greater than zero.");
+
+                if (dim.InspectionOrder <= 0)
+                    return Result.Failure($"Inspection order for dimension '{dim.DimensionCode}' must be greater than zero.");
+
+                if (dim.Tolerance != null && !dim.Tolerance.IsDelete)
+                {
+                    if (dim.Tolerance.LowerTolerance.HasValue && dim.Tolerance.LowerTolerance.Value > 0)
+                        return Result.Failure($"Lower tolerance for dimension '{dim.DimensionCode}' must be less than or equal to 0.");
+
+                    if (dim.Tolerance.UpperTolerance.HasValue && dim.Tolerance.UpperTolerance.Value < 0)
+                        return Result.Failure($"Upper tolerance for dimension '{dim.DimensionCode}' must be greater than or equal to 0.");
+
+                    if (dim.Tolerance.LowerTolerance.HasValue && dim.Tolerance.UpperTolerance.HasValue &&
+                        dim.Tolerance.LowerTolerance.Value > dim.Tolerance.UpperTolerance.Value)
+                        return Result.Failure($"Lower tolerance cannot exceed upper tolerance for dimension '{dim.DimensionCode}'.");
+                }
+            }
+
+            // Validate active plant mappings
+            var activePlantMappings = request.Dto.PlantMappings.Where(p => !p.IsDelete).ToList();
+            var duplicatePlants = activePlantMappings
+                .GroupBy(p => p.PlantId)
+                .Where(g => g.Count() > 1)
+                .Select(g => g.Key)
+                .ToList();
+
+            if (duplicatePlants.Any())
+                return Result.Failure("Duplicate plant mappings submitted. Each plant can only be mapped once per profile.");
+
+            var plantIds = activePlantMappings.Select(p => p.PlantId).Distinct().ToList();
+            var validPlants = await _context.Plant.AsNoTracking()
+                .Where(p => plantIds.Contains(p.Id) && p.BranchId == request.Dto.BranchId && !p.IsDelete)
+                .Select(p => p.Id)
+                .ToListAsync(ct);
+
+            if (validPlants.Count != plantIds.Count)
+                return Result.Failure("One or more selected plants do not belong to the selected branch.");
+
             entity.BranchId = request.Dto.BranchId;
             entity.ItemId = request.Dto.ItemId;
             entity.ProfileCode = request.Dto.ProfileCode.Trim().ToUpper();
@@ -142,12 +141,12 @@ public class UpdateProfileMasterCommandHandler : IRequestHandler<UpdateProfileMa
             // Reconcile Dimensions
             var existingDims = await _context.ProfileDimension
                 .Where(d => d.ProfileId == entity.Id && !d.IsDelete)
-                .ToListAsync(cancellationToken);
+                .ToListAsync(ct);
 
             var existingDimIds = existingDims.Select(d => d.Id).ToList();
             var existingTolerances = await _context.ProfileTolerance
                 .Where(t => existingDimIds.Contains(t.ProfileDimensionId) && !t.IsDelete)
-                .ToListAsync(cancellationToken);
+                .ToListAsync(ct);
 
             // 1. Soft-delete removed dimensions
             foreach (var existingDim in existingDims)
@@ -248,7 +247,7 @@ public class UpdateProfileMasterCommandHandler : IRequestHandler<UpdateProfileMa
                 };
 
                 _context.ProfileDimension.Add(dimEntity);
-                await _context.SaveChangesAsync(cancellationToken);
+                await _context.SaveChangesAsync(ct);
 
                 if (newDim.Tolerance != null && !newDim.Tolerance.IsDelete)
                 {
@@ -271,7 +270,7 @@ public class UpdateProfileMasterCommandHandler : IRequestHandler<UpdateProfileMa
             // Reconcile Plant Mappings
             var existingMappings = await _context.ProfilePlantMapping
                 .Where(m => m.ProfileId == entity.Id && !m.IsDelete)
-                .ToListAsync(cancellationToken);
+                .ToListAsync(ct);
 
             foreach (var existing in existingMappings)
             {
@@ -311,15 +310,8 @@ public class UpdateProfileMasterCommandHandler : IRequestHandler<UpdateProfileMa
                 }
             }
 
-            await _context.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-
+            await _context.SaveChangesAsync(ct);
             return Result.Success("Profile and specifications updated successfully.");
-        }
-        catch (Exception ex)
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            return Result.Failure($"Failed to update profile: {ex.Message}");
-        }
+        }, cancellationToken);
     }
 }

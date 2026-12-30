@@ -1,3 +1,4 @@
+using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl;
 using Arna.Aluminium.Extrusion.Web.Services.AccessControl;
 using Microsoft.AspNetCore.Components;
 
@@ -8,6 +9,8 @@ public abstract class SecuredPageBase : ComponentBase, IDisposable
     [Inject] public NavigationManager NavigationManager { get; set; } = default!;
     [Inject] public UserSessionStateService UserSessionState { get; set; } = default!;
     [Inject] public SessionPersistenceService SessionPersistence { get; set; } = default!;
+    [Inject] public IFormService AuthFormService { get; set; } = default!;
+    [Inject] public IPermissionService AuthPermissionService { get; set; } = default!;
 
     public bool HasAccess { get; protected set; }
     public bool IsCheckingAuth { get; protected set; } = true;
@@ -49,12 +52,14 @@ public abstract class SecuredPageBase : ComponentBase, IDisposable
     protected bool IsLoggedIn => UserSessionState.IsLoggedIn;
     protected int CurrentUserId => UserSessionState.UserId;
     protected int CurrentRoleId => UserSessionState.RoleId;
+    protected int? CurrentCompanyId => UserSessionState.CompanyId;
     protected int CurrentBranchId => UserSessionState.BranchId;
     protected int? CurrentPlantId => UserSessionState.PlantId;
     protected string CurrentPlantName => UserSessionState.PlantName;
     protected Share.Enums.AccessScope CurrentAccessScope => UserSessionState.AccessScope;
     protected List<int> AllowedPlantIds => UserSessionState.AllowedPlantIds;
     protected bool CanManageMultiplePlants => UserSessionState.CanManageMultiplePlants;
+    protected bool ShouldDisplayCompanyField => UserSessionState.ShouldDisplayCompanyField;
     protected bool ShouldDisplayBranchField => UserSessionState.ShouldDisplayBranchField;
     protected bool ShouldDisplayPlantField => UserSessionState.ShouldDisplayPlantField;
     protected bool IsBranchSuperAdmin => UserSessionState.IsBranchSuperAdmin;
@@ -177,6 +182,14 @@ public abstract class SecuredPageBase : ComponentBase, IDisposable
                 HasAccess = false;
                 NavigationManager.NavigateTo("/login", forceLoad: true);
                 return false;
+            }
+
+            // Reload Permissions & MenuForms after F5 refresh on a compact sessionStorage snapshot
+            if (!UserSessionState.IsSuperAdmin &&
+                (UserSessionState.Permissions == null || UserSessionState.Permissions.Count == 0 ||
+                 UserSessionState.MenuForms == null || UserSessionState.MenuForms.Count == 0))
+            {
+                await UserSessionState.RefreshMenuFormsAsync(AuthFormService, AuthPermissionService, SessionPersistence);
             }
 
             if (!string.IsNullOrEmpty(PageRoute) && !CheckCurrentPageAccess(id))

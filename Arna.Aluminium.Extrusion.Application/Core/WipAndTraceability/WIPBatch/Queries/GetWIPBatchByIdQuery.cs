@@ -39,6 +39,7 @@ public sealed class GetWIPBatchByIdQueryHandler(IApplicationDbContext context)
                 ProductionOperationId = e.ProductionOperationId,
                 ReceivedDateTime = e.ReceivedDateTime,
                 ClosedDateTime = e.ClosedDateTime,
+                RowVersion = e.RowVersion,
                 IsActive = e.IsActive
             }).FirstOrDefaultAsync(ct);
 

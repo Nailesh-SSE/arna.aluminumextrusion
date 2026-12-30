@@ -74,7 +74,7 @@ else
 
                 <div class="erp-form-scrollable-body">
                     <!-- Enterprise Scope Card (if SuperAdmin) -->
-                    @if (ShouldDisplayBranchField)
+                    @if (ShouldDisplayCompanyField || ShouldDisplayBranchField)
                     {
                         <div class="erp-section-card">
                             <div class="d-flex align-items-center gap-2 mb-3 fw-bold text-dark" style="font-size: 0.9375rem;">
@@ -82,18 +82,12 @@ else
                                 <span>Enterprise Scope</span>
                             </div>
                             <div class="row g-3">
-                                <div class="col-12 col-md-6">
-                                    <label class="form-label">Branch <span class="text-danger">*</span></label>
-                                    <SearchableSelect TValue="int"
-                                                      Value="model.BranchId"
-                                                      ValueChanged="OnBranchChanged"
-                                                      For="@(() => model.BranchId)"
-                                                      Options="@(branchList.Select(c => new SelectOption<int>(c.Id, c.BranchName)))"
-                                                      Placeholder="-- Select Branch --" />
-                                    <div class="text-danger small mt-1">
-                                        <ValidationMessage For="@(() => model.BranchId)" />
-                                    </div>
-                                </div>
+                                <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                                  @bind-BranchId="model.BranchId"
+                                                  OnScopeChanged="OnOrgScopeChangedAsync"
+                                                  ShowPlant="false"
+                                                  ColumnClass="col-12 col-md-6" />
+                                <div class="col-12 text-danger small mt-0"><ValidationMessage For="@(() => model.BranchId)" /></div>
                             </div>
                         </div>
                     }
@@ -223,6 +217,7 @@ else
     private bool IsEdit => Id > 0;
 
     private UomViewModel model = new();
+    private int selectedCompanyId;
     private List<BranchDto> branchList = new();
     private bool isLoading = true;
     private bool notFound = false;
@@ -343,9 +338,12 @@ else
         }
     }
 
-    private void OnBranchChanged(int compId)
+    private async Task OnOrgScopeChangedAsync()
     {
-        model.BranchId = compId;
+        if (model.BranchId > 0)
+        {
+            allBranchUoms = await UomService.GetAllAsync(model.BranchId);
+        }
         UpdateCurrentBaseUnit();
     }
 

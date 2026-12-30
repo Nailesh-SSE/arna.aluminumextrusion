@@ -89,6 +89,12 @@ else
                             }
                         </div>
                         <div class="row g-3">
+                        <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                          @bind-BranchId="model.BranchId"
+                                          @bind-PlantId="model.PlantId"
+                                          OnScopeChanged="OnOrgScopeChangedAsync"
+                                          Disabled="@IsViewMode"
+                                          ColumnClass="col-md-4" />
                         <div class="col-md-4">
                             <FormInput Label="Issue Memo Number"
                                        @bind-Value="model.IssueNo"
@@ -323,6 +329,7 @@ else
 
     #region Form State & Select Options
     private MaterialIssueViewModel model = new();
+    private int selectedCompanyId;
     private string minDateString = DateTime.Today.ToString("yyyy-MM-dd");
     private List<SelectOption<int?>> materialRequestOptions = new();
     private List<SelectOption<int?>> productionOrderOptions = new();
@@ -505,6 +512,37 @@ else
             isLoading = false;
         }
     }
+    private async Task OnOrgScopeChangedAsync()
+    {
+        var bId = model.BranchId;
+        var pId = model.PlantId;
+        var reqTask = MaterialRequestService.GetAllAsync(bId, pId);
+        var prodOrdersTask = ProductionOrderService.GetAllAsync(bId, pId);
+        var jobCardsTask = JobCardService.GetAllAsync(bId, pId);
+        var itemsTask = ItemService.GetAllAsync(bId);
+        var lotsTask = LotService.GetAllAsync(bId, pId);
+        var warehousesTask = WarehouseService.GetAllAsync(bId, pId);
+        var locationsTask = WarehouseLocationService.GetAllAsync(0, pId);
+        var statusesTask = StatusService.GetByGroupAsync("MATERIAL_ISSUE", bId);
+        await Task.WhenAll(reqTask, prodOrdersTask, jobCardsTask, itemsTask, lotsTask, warehousesTask, locationsTask, statusesTask);
+
+        var requests = await reqTask;
+        materialRequestOptions = requests?.Where(r => r.IsActive && (r.StatusCode == "APPROVED" || (Id.HasValue && r.Id == model.MaterialRequestId)))
+                                          .Select(r => new SelectOption<int?>(r.Id, $"{r.RequestNo} - {r.RequestedByUserName}"))
+                                          .ToList() ?? new();
+        productionOrderOptions = (await prodOrdersTask)?.Where(p => p.IsActive).Select(p => new SelectOption<int?>(p.Id, $"{p.ProductionOrderNo} ({p.OrderType})")).ToList() ?? new();
+        jobCardOptions = (await jobCardsTask)?.Where(j => j.IsActive).Select(j => new SelectOption<int?>(j.Id, $"{j.JobCardNo} ({j.ProductionOrderNo})")).ToList() ?? new();
+        itemOptions = (await itemsTask)?.Where(i => i.IsActive).Select(i => new SelectOption<int>(i.Id, $"{i.ItemCode} - {i.ItemName}")).ToList() ?? new();
+        allLots = await lotsTask ?? new();
+        warehouseOptions = (await warehousesTask)?.Where(w => w.IsActive).Select(w => new SelectOption<int>(w.Id, w.WarehouseName)).ToList() ?? new();
+        allLocations = await locationsTask ?? new();
+        var statuses = await statusesTask;
+        statusOptions = statuses?.Where(s => s.IsActive).Select(s => new SelectOption<int>(s.Id, s.StatusName)).ToList() ?? new();
+        if (!statusOptions.Any(s => s.Value == model.StatusId))
+            model.StatusId = statusOptions.FirstOrDefault()?.Value ?? 0;
+        StateHasChanged();
+    }
+
     #endregion
 
     #region Option Filter Helpers

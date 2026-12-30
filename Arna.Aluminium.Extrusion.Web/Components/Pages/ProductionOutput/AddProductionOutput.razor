@@ -45,13 +45,12 @@ else
             <div class="erp-form-card">
                 <div class="erp-section-card">
                     <div class="row g-3">
-                        @if (ShouldDisplayPlantField)
-                        {
-                            <div class="col-md-4">
-                                <label class="form-label fw-semibold">Plant <span class="text-danger">*</span></label>
-                                <SearchableSelect TValue="int" @bind-Value="model.PlantId" Options="@(plantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))" Placeholder="-- Plant --" Disabled="@IsViewMode" />
-                            </div>
-                        }
+                        <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                          @bind-BranchId="model.BranchId"
+                                          @bind-PlantId="model.PlantId"
+                                          OnScopeChanged="OnOrgScopeChangedAsync"
+                                          Disabled="@IsViewMode"
+                                          ColumnClass="col-md-4" />
                         <div class="col-md-4">
                             <label class="form-label fw-semibold">Production Batch <span class="text-danger">*</span></label>
                             <SearchableSelect TValue="int" Value="model.ProductionBatchId" ValueChanged="OnBatchChanged" Options="@(batchList.Select(b => new SelectOption<int>(b.Id, $"{b.BatchNo} ({b.ItemCode})")))" Placeholder="-- Select Batch --" Disabled="@(IsViewMode || IsEdit)" />
@@ -134,6 +133,7 @@ else
     private bool IsViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
 
     private CreateProductionOutputDto model = new() { IsActive = true, OutputDateTime = DateTime.UtcNow };
+    private int selectedCompanyId;
     private List<PlantDto> plantList = new();
     private List<ProductionBatchDto> batchList = new();
     private List<ProductionOperationDto> opList = new();
@@ -202,6 +202,26 @@ else
                 await LoadContextAsync();
             }
         }
+    }
+
+    private async Task OnOrgScopeChangedAsync()
+    {
+        int cid = model.BranchId;
+        int pid = model.PlantId;
+        var tBatch = BatchService.GetAllAsync(cid, pid);
+        var tOp = OperationService.GetAllAsync(cid, pid);
+        var tUom = UomService.GetAllAsync(cid);
+        var tLoc = LocationService.GetAllAsync(cid, pid);
+        var tStatus = StatusService.GetByGroupAsync("PRODUCTION_OUTPUT", cid);
+        var tReason = ReasonCodeService.GetAllAsync(cid);
+        await Task.WhenAll(tBatch, tOp, tUom, tLoc, tStatus, tReason);
+        batchList = await tBatch ?? new();
+        opList = await tOp ?? new();
+        uomList = await tUom ?? new();
+        locList = await tLoc ?? new();
+        statusList = await tStatus ?? new();
+        reasonList = await tReason ?? new();
+        StateHasChanged();
     }
 
     private async Task OnBatchChanged(int batchId)

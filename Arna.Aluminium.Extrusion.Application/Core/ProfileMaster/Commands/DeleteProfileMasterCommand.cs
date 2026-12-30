@@ -19,33 +19,32 @@ public class DeleteProfileMasterCommandHandler : IRequestHandler<DeleteProfileMa
 
     public async Task<Result> Handle(DeleteProfileMasterCommand request, CancellationToken cancellationToken)
     {
-        var entity = await _context.ProfileMaster
-            .FirstOrDefaultAsync(p => p.Id == request.Id && (request.BranchId <= 0 || p.BranchId == request.BranchId) && !p.IsDelete, cancellationToken);
-
-        if (entity == null)
-            return Result.Failure("Profile not found.");
-
-        var hasDies = await _context.DieMaster
-            .AnyAsync(d => d.ProfileId == request.Id && !d.IsDelete, cancellationToken);
-
-        if (hasDies)
-            return Result.Failure("Cannot delete Profile as active extrusion dies are referencing it.");
-
-        var hasSalesOrders = await _context.SalesOrderItem
-            .AnyAsync(s => s.ProfileId == request.Id && !s.IsDelete, cancellationToken);
-
-        if (hasSalesOrders)
-            return Result.Failure("Cannot delete Profile as active Sales Orders are referencing it.");
-
-        var hasBOMs = await _context.BillOfMaterial
-            .AnyAsync(b => b.ProfileId == request.Id && !b.IsDelete, cancellationToken);
-
-        if (hasBOMs)
-            return Result.Failure("Cannot delete Profile as active Bills of Material (BOM) are referencing it.");
-
-        using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
-        try
+        return await _context.ExecuteInTransactionAsync(async ct =>
         {
+            var entity = await _context.ProfileMaster
+                .FirstOrDefaultAsync(p => p.Id == request.Id && (request.BranchId <= 0 || p.BranchId == request.BranchId) && !p.IsDelete, ct);
+
+            if (entity == null)
+                return Result.Failure("Profile not found.");
+
+            var hasDies = await _context.DieMaster
+                .AnyAsync(d => d.ProfileId == request.Id && !d.IsDelete, ct);
+
+            if (hasDies)
+                return Result.Failure("Cannot delete Profile as active extrusion dies are referencing it.");
+
+            var hasSalesOrders = await _context.SalesOrderItem
+                .AnyAsync(s => s.ProfileId == request.Id && !s.IsDelete, ct);
+
+            if (hasSalesOrders)
+                return Result.Failure("Cannot delete Profile as active Sales Orders are referencing it.");
+
+            var hasBOMs = await _context.BillOfMaterial
+                .AnyAsync(b => b.ProfileId == request.Id && !b.IsDelete, ct);
+
+            if (hasBOMs)
+                return Result.Failure("Cannot delete Profile as active Bills of Material (BOM) are referencing it.");
+
             entity.IsDelete = true;
             entity.IsActive = false;
             entity.UpdatedBy = request.DeletedBy > 0 ? request.DeletedBy : 1;
@@ -53,12 +52,12 @@ public class DeleteProfileMasterCommandHandler : IRequestHandler<DeleteProfileMa
 
             var dims = await _context.ProfileDimension
                 .Where(d => d.ProfileId == request.Id && !d.IsDelete)
-                .ToListAsync(cancellationToken);
+                .ToListAsync(ct);
 
             var dimIds = dims.Select(d => d.Id).ToList();
             var tolerances = await _context.ProfileTolerance
                 .Where(t => dimIds.Contains(t.ProfileDimensionId) && !t.IsDelete)
-                .ToListAsync(cancellationToken);
+                .ToListAsync(ct);
 
             foreach (var dim in dims)
             {
@@ -78,7 +77,7 @@ public class DeleteProfileMasterCommandHandler : IRequestHandler<DeleteProfileMa
 
             var mappings = await _context.ProfilePlantMapping
                 .Where(m => m.ProfileId == request.Id && !m.IsDelete)
-                .ToListAsync(cancellationToken);
+                .ToListAsync(ct);
 
             foreach (var m in mappings)
             {
@@ -88,15 +87,8 @@ public class DeleteProfileMasterCommandHandler : IRequestHandler<DeleteProfileMa
                 m.UpdatedOn = DateTime.Now;
             }
 
-            await _context.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-
+            await _context.SaveChangesAsync(ct);
             return Result.Success("Profile and associated specifications deleted successfully.");
-        }
-        catch (Exception ex)
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            return Result.Failure($"Failed to delete profile: {ex.Message}");
-        }
+        }, cancellationToken);
     }
 }

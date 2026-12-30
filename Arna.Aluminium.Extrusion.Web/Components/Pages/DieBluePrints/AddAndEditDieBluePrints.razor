@@ -112,6 +112,12 @@ else
                         </div>
 
                         <div class="row g-3">
+                            <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                              @bind-BranchId="model.BranchId"
+                                              @bind-PlantId="model.PlantId"
+                                              OnScopeChanged="OnOrgScopeChangedAsync"
+                                              Disabled="@IsViewMode"
+                                              ColumnClass="col-12 col-md-4" />
                             <div class="col-12 col-md-4">
                                 <label class="form-label fw-semibold">Development Number <span class="text-danger">*</span></label>
                                 <InputText class="form-control" @bind-Value="model.DevelopmentNo" disabled="@IsViewMode" placeholder="e.g. DEV-2026-0001" />
@@ -172,20 +178,6 @@ else
                                                   Disabled="@IsViewMode" />
                                 <ValidationMessage For="@(() => model.DieId)" class="text-danger small" />
                             </div>
-
-                            @if (ShouldDisplayPlantField)
-                            {
-                                <div class="col-12 col-md-4">
-                                    <label class="form-label fw-semibold">Responsible Plant <span class="text-danger">*</span></label>
-                                    <SearchableSelect TValue="int"
-                                                      @bind-Value="model.PlantId"
-                                                      For="@(() => model.PlantId)"
-                                                      Options="@(plantList.Select(pl => new SelectOption<int>(pl.Id, pl.PlantName)))"
-                                                      Placeholder="-- Select Plant --"
-                                                      Disabled="@IsViewMode" />
-                                    <ValidationMessage For="@(() => model.PlantId)" class="text-danger small" />
-                                </div>
-                            }
 
                             <div class="col-12 col-md-4">
                                 <label class="form-label fw-semibold">Requesting Engineer <span class="text-danger">*</span></label>
@@ -387,6 +379,7 @@ else
         new("MODIFICATION", "Modification")
     };
     private DieBluePrintsViewModel model = new();
+    private int selectedCompanyId;
     private DieBluePrintsViewModel originalModel = new();
     private List<PlantDto> plantList = new();
     private List<ProfileMasterDto> profileList = new();
@@ -592,9 +585,28 @@ else
         StateHasChanged();
     }
 
+    private async Task OnOrgScopeChangedAsync()
+    {
+        var branchId = model.BranchId;
+        var plantId = model.PlantId;
+        var profileTask = ProfileService.GetAllAsync(branchId);
+        var dieTask = DieService.GetAllAsync(branchId, plantId);
+        var reviewTask = TechReviewService.GetAllAsync(branchId, plantId);
+        var statusTask = StatusService.GetByGroupAsync("DIE_DEVELOPMENT", branchId);
+        var userTask = UserService.GetUsersAsync(branchId);
+        await Task.WhenAll(profileTask, dieTask, reviewTask, statusTask, userTask);
+        profileList = profileTask.Result ?? new();
+        dieList = dieTask.Result ?? new();
+        reviewList = reviewTask.Result ?? new();
+        statusList = statusTask.Result ?? new();
+        userList = userTask.Result ?? new();
+        StateHasChanged();
+    }
+
     private bool HasFormChanged()
     {
         return model.DevelopmentNo != originalModel.DevelopmentNo ||
+               model.BranchId != originalModel.BranchId ||
                model.DevelopmentType != originalModel.DevelopmentType ||
                model.ProfileId != originalModel.ProfileId ||
                model.TechnicalFeasibilityReviewId != originalModel.TechnicalFeasibilityReviewId ||

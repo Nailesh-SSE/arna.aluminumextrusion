@@ -78,19 +78,12 @@ else
                             }
                         </div>
                         <div class="row g-3">
-                        @if (ShouldDisplayBranchField)
-                        {
-                            <div class="col-md-6">
-                                <label class="form-label fw-medium">Branch <span class="text-danger">*</span></label>
-                                <SearchableSelect TValue="int"
-                                                  @bind-Value="model.BranchId"
-                                                  For="@(() => model.BranchId)"
-                                                  Options="@branchOptions"
-                                                  Placeholder="-- Select Branch --"
-                                                  Disabled="@IsViewMode" />
-                                <ValidationMessage For="@(() => model.BranchId)" class="text-danger small mt-1" />
-                            </div>
-                        }
+                        <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                          @bind-BranchId="model.BranchId"
+                                          ShowPlant="false"
+                                          Disabled="@IsViewMode"
+                                          ColumnClass="col-md-6" />
+                        <ValidationMessage For="@(() => model.BranchId)" class="text-danger small mt-1" />
 
                         <div class="col-md-6">
                             <FormInput Label="Supplier Code"
@@ -217,6 +210,7 @@ else
     [Parameter] public int? Id { get; set; }
 
     private SupplierViewModel model = new();
+    private int selectedCompanyId;
     private SupplierViewModel initialModel = new();
     private List<SelectOption<int>> branchOptions = new();
 
@@ -383,7 +377,8 @@ else
 
     private bool IsModelDirty()
     {
-        return model.SupplierName != initialModel.SupplierName ||
+        return model.BranchId != initialModel.BranchId ||
+               model.SupplierName != initialModel.SupplierName ||
                model.ContactPerson != initialModel.ContactPerson ||
                model.Email != initialModel.Email ||
                model.Phone != initialModel.Phone ||

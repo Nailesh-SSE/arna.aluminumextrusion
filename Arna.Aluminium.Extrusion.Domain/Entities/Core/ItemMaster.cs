@@ -4,6 +4,7 @@ namespace Arna.Aluminium.Extrusion.Domain.Entities.Core;
 
 public class ItemMaster : BaseEntity
 {
+    public int? CompanyId { get; set; }
     public int BranchId { get; set; }
     public string ItemCode { get; set; } = string.Empty;
     public string ItemName { get; set; } = string.Empty;

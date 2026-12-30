@@ -91,12 +91,12 @@ else
                         {
                             <!-- Company (before Branch) -->
                             <div class="col-12 col-md-6">
-                                <label class="form-label">Company</label>
+                                <label class="form-label">Company <span class="text-danger">*</span></label>
                                 <SearchableSelect TValue="int"
                                                   Value="@(model.CompanyId ?? 0)"
                                                   ValueChanged="OnCompanySelectedAsync"
                                                   Options="@(companyList.Select(h => new SelectOption<int>(h.Id, $"{h.CompanyCode} - {h.CompanyName}")))"
-                                                  Placeholder="-- All / Optional Company --" />
+                                                  Placeholder="-- Select Company --" />
                             </div>
 
                             <!-- Branch -->

@@ -99,19 +99,12 @@ else
                         </div>
 
                         <div class="row g-3">
-                            @if (ShouldDisplayBranchField)
-                            {
-                                <div class="col-md-4">
-                                    <label class="form-label erp-field-label">Branch <span class="text-danger">*</span></label>
-                                    <SearchableSelect TValue="int"
-                                                      @bind-Value="model.BranchId"
-                                                      Options="@branchOptions"
-                                                      Placeholder="-- Select Branch --"
-                                                      Disabled="@IsViewMode"
-                                                      For="@(() => model.BranchId)" />
-                                    <ValidationMessage For="@(() => model.BranchId)" class="text-danger small" />
-                                </div>
-                            }
+                            <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                              @bind-BranchId="model.BranchId"
+                                              ShowPlant="false"
+                                              Disabled="@IsViewMode"
+                                              ColumnClass="col-md-4" />
+                            <ValidationMessage For="@(() => model.BranchId)" class="text-danger small" />
 
                             <div class="col-md-4">
                                 <FormInput Label="Customer Code" Required="true" FilterMode="InputFilterMode.Code" AutoUpperCase="true" MaxLength="50" Placeholder="e.g. CUST-001" @bind-Value="model.CustomerCode" For="@(() => model.CustomerCode)" Disabled="@IsViewMode" />
@@ -347,6 +340,7 @@ else
     private string? errorMessage;
 
     private CustomerViewModel model = new();
+    private int selectedCompanyId;
     private List<BranchDto> branchList = new();
     private List<StateDto> stateList = new();
     private List<int> deletedAddressIds = new();
@@ -505,6 +499,11 @@ else
 
         try
         {
+            if (!ShouldDisplayBranchField && CurrentBranchId > 0)
+            {
+                model.BranchId = CurrentBranchId;
+            }
+
             // Validate address lines
             foreach (var a in model.Addresses)
             {

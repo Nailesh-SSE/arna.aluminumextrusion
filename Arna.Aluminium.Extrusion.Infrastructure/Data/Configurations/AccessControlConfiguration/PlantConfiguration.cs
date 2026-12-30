@@ -16,6 +16,14 @@ public class PlantConfiguration : IEntityTypeConfiguration<Plant>
         builder.Property(p => p.Id)
             .ValueGeneratedOnAdd();
 
+        builder.Property(p => p.CompanyId);
+
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(p => p.CompanyId)
+            .HasConstraintName("FK_Plant_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.Property(p => p.BranchId)
             .IsRequired();
 

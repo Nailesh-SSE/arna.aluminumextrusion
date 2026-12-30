@@ -43,10 +43,12 @@ public static class HttpRequestScopeExtensions
         int.TryParse(request.Headers["X-Branch-Id"].FirstOrDefault(), out int headerBranchId);
         int.TryParse(request.Headers["X-Plant-Id"].FirstOrDefault(), out int headerPlantId);
 
+        var allowedPlants = request.ResolveAllowedPlantIdsInternal();
+
         // Effective Branch:
         // Global Admins can query any branch explicitly or fallback to their header-selected branch.
-        // Company users can switch among branches in their authorised AllowedBranchIds.
-        // Branch/Plant users are strictly pinned to their header BranchId.
+        // Company users can switch only among branches in their authorised AllowedBranchIds.
+        // Branch/Plant users are strictly pinned to their header BranchId (never trust queryBranchId).
         int effectiveBranchId;
         if (isGlobal)
         {
@@ -64,30 +66,52 @@ public static class HttpRequestScopeExtensions
         }
         else
         {
-            effectiveBranchId = headerBranchId > 0 ? headerBranchId : queryBranchId;
+            effectiveBranchId = headerBranchId;
         }
 
         // Effective Plant:
-        // If explicitly requested via query, use it; otherwise fallback to active header-selected plant.
-        int effectivePlantId = queryPlantId > 0 ? queryPlantId : headerPlantId;
+        // Global Admins can query any plant explicitly or fallback to their header-selected plant.
+        // Non-global users may ONLY select a queryPlantId if it is inside their authorised AllowedPlantIds.
+        int effectivePlantId;
+        if (isGlobal)
+        {
+            effectivePlantId = queryPlantId > 0 ? queryPlantId : headerPlantId;
+        }
+        else if (allowedPlants != null && allowedPlants.Count > 0)
+        {
+            if (queryPlantId > 0 && allowedPlants.Contains(queryPlantId))
+                effectivePlantId = queryPlantId;
+            else if (headerPlantId > 0 && allowedPlants.Contains(headerPlantId))
+                effectivePlantId = headerPlantId;
+            else
+                effectivePlantId = allowedPlants.First();
+        }
+        else
+        {
+            // No explicit plant allow-list header: pin strictly to header plant (never trust arbitrary queryPlantId)
+            effectivePlantId = headerPlantId;
+        }
 
         return (effectiveBranchId, effectivePlantId);
+    }
+
+    private static List<int>? ResolveAllowedPlantIdsInternal(this HttpRequest request)
+    {
+        var allowedPlantsHeader = request.Headers["X-Allowed-Plant-Ids"].FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(allowedPlantsHeader))
+            return null;
+
+        return allowedPlantsHeader.Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(s => int.TryParse(s.Trim(), out var id) ? id : 0)
+            .Where(id => id > 0)
+            .Distinct()
+            .ToList();
     }
 
     public static (int BranchId, int PlantId, List<int>? AllowedPlantIds) ResolveScopeWithAllowedPlants(this HttpRequest request, int queryBranchId = 0, int queryPlantId = 0)
     {
         var (branchId, plantId) = request.ResolveScope(queryBranchId, queryPlantId);
-
-        List<int>? allowedPlantIds = null;
-        var allowedPlantsHeader = request.Headers["X-Allowed-Plant-Ids"].FirstOrDefault();
-        if (!string.IsNullOrWhiteSpace(allowedPlantsHeader))
-        {
-            allowedPlantIds = allowedPlantsHeader.Split(',', StringSplitOptions.RemoveEmptyEntries)
-                .Select(s => int.TryParse(s.Trim(), out var id) ? id : 0)
-                .Where(id => id > 0)
-                .ToList();
-        }
-
+        var allowedPlantIds = request.ResolveAllowedPlantIdsInternal();
         return (branchId, plantId, allowedPlantIds);
     }
 

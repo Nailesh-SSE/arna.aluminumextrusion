@@ -15,6 +15,11 @@ public class GetAllCompaniesQueryHandler : IRequestHandler<GetAllCompaniesQuery,
 
     public async Task<List<CompanyDto>> Handle(GetAllCompaniesQuery request, CancellationToken cancellationToken)
     {
+        if (request.FilterCompanyId.HasValue && request.FilterCompanyId.Value < 0)
+        {
+            return new List<CompanyDto>();
+        }
+
         var query = _context.Company.AsNoTracking()
             .Where(h => !h.IsDelete);
 

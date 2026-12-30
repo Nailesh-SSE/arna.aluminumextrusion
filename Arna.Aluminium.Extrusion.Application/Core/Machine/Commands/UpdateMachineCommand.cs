@@ -23,10 +23,15 @@ public class UpdateMachineCommandHandler : IRequestHandler<UpdateMachineCommand,
     public async Task<Result> Handle(UpdateMachineCommand request, CancellationToken cancellationToken)
     {
         var entity = await _context.Machine
-            .FirstOrDefaultAsync(m => m.Id == request.Dto.Id && !m.IsDelete, cancellationToken);
+            .FirstOrDefaultAsync(m => m.Id == request.Dto.Id && (request.Dto.BranchId <= 0 || m.BranchId == request.Dto.BranchId) && !m.IsDelete, cancellationToken);
 
         if (entity == null)
             return Result.Failure("Machine not found.");
+
+        var plant = await _context.Plant.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == request.Dto.PlantId && !p.IsDelete, cancellationToken);
+        if (plant == null || plant.BranchId != request.Dto.BranchId)
+            return Result.Failure("Selected plant does not belong to the selected branch.");
 
         var exists = await _context.Machine
             .AnyAsync(m => m.PlantId == request.Dto.PlantId &&

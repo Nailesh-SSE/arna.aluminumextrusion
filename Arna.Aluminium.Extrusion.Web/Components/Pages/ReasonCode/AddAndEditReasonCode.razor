@@ -78,44 +78,13 @@ else
                         </div>
 
                         <div class="row g-3">
-                            @if (ShouldDisplayBranchField)
-                            {
-                                <div class="col-12 col-md-4">
-                                    <label class="form-label">Branch <span class="text-danger">*</span></label>
-                                    <SearchableSelect TValue="int"
-                                                      Value="model.BranchId"
-                                                      ValueChanged="OnBranchChanged"
-                                                      For="@(() => model.BranchId)"
-                                                      Options="@(branchList.Select(c => new SelectOption<int>(c.Id, c.BranchName)))"
-                                                      Placeholder="-- Select Branch --" />
-                                    <div class="text-danger small mt-1">
-                                        <ValidationMessage For="@(() => model.BranchId)" />
-                                    </div>
-                                </div>
-                            }
-
-                            @if (ShouldDisplayPlantField)
-                            {
-                                <div class="col-12 col-md-4">
-                                    <label class="form-label">Plant (Optional)</label>
-                                    <SearchableSelect TValue="int"
-                                                      Value="@(model.PlantId ?? 0)"
-                                                      ValueChanged="OnPlantChanged"
-                                                      Options="@(filteredPlantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))"
-                                                      Placeholder="-- Branch-Wide (All Plants) --" />
-                                </div>
-                            }
-                            else if (UserSessionState.PlantId.HasValue && UserSessionState.PlantId.Value > 0)
-                            {
-                                <div class="col-12 col-md-4">
-                                    <label class="form-label">Plant</label>
-                                    <div class="input-group">
-                                        <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi bi-lock-fill"></i></span>
-                                        <input type="text" class="form-control bg-light border-start-0" value="@CurrentPlantName" disabled />
-                                    </div>
-                                    <span class="text-muted small">Auto-scoped to your assigned plant.</span>
-                                </div>
-                            }
+                            <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                              @bind-BranchId="model.BranchId"
+                                              @bind-PlantId="SelectedPlantId"
+                                              AllowClearPlant="true"
+                                              PlantRequired="false"
+                                              ColumnClass="col-12 col-md-4" />
+                            <div class="col-12 text-danger small mt-0"><ValidationMessage For="@(() => model.BranchId)" /></div>
 
                             <div class="col-12 col-md-4">
                                 <label class="form-label">Reason Type <span class="text-danger">*</span></label>
@@ -185,6 +154,12 @@ else
     private bool IsEdit => Id > 0;
 
     private ReasonCodeViewModel model = new();
+    private int selectedCompanyId;
+    private int SelectedPlantId
+    {
+        get => model.PlantId ?? 0;
+        set => model.PlantId = value > 0 ? value : null;
+    }
     private List<BranchDto> branchList = new();
     private List<PlantDto> allPlantList = new();
     private List<PlantDto> filteredPlantList = new();

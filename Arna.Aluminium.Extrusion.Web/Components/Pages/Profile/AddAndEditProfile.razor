@@ -106,28 +106,13 @@ else
                         </div>
 
                         <div class="row g-3">
-                            @if (ShouldDisplayBranchField)
-                            {
-                                <div class="col-12 col-md-4">
-                                    <label class="form-label">Branch <span class="text-danger">*</span></label>
-                                    @if (IsViewMode)
-                                    {
-                                        <input type="text" class="form-control bg-light" value="@model.BranchName" disabled />
-                                    }
-                                    else
-                                    {
-                                        <SearchableSelect TValue="int"
-                                                          Value="model.BranchId"
-                                                          ValueChanged="OnBranchChanged"
-                                                          For="@(() => model.BranchId)"
-                                                          Options="@(branchList.Select(c => new SelectOption<int>(c.Id, c.BranchName)))"
-                                                          Placeholder="-- Select Branch --" />
-                                        <div class="text-danger small mt-1">
-                                            <ValidationMessage For="@(() => model.BranchId)" />
-                                        </div>
-                                    }
-                                </div>
-                            }
+                            <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                              @bind-BranchId="model.BranchId"
+                                              OnScopeChanged="OnScopeChanged"
+                                              ShowPlant="false"
+                                              Disabled="@IsViewMode"
+                                              ColumnClass="col-12 col-md-4" />
+                            <div class="col-12 text-danger small mt-0"><ValidationMessage For="@(() => model.BranchId)" /></div>
 
                             <div class="col-12 col-md-4">
                                 <label class="form-label">Inventory Item (PROFILE Type) <span class="text-danger">*</span></label>
@@ -717,6 +702,7 @@ else
     private bool IsCreate => Id == 0;
 
     private ProfileViewModel model = new();
+    private int selectedCompanyId;
     private bool isUploadingImage = false;
     private string? imageUploadError;
     private bool showDrawingModal = false;
@@ -809,10 +795,27 @@ else
     private void FilterDropdowns()
     {
         filteredPlantList = plantList.Where(p => p.BranchId == model.BranchId).ToList();
+        if (!UserSessionState.IsGlobal && !UserSessionState.IsCompanyScoped && !UserSessionState.IsBranchSuperAdmin && UserSessionState.AllowedPlantIds.Count > 0)
+        {
+            filteredPlantList = filteredPlantList.Where(p => UserSessionState.AllowedPlantIds.Contains(p.Id)).ToList();
+        }
         plantMappingOptions = filteredPlantList.Select(p => new SelectOption<int>(p.Id, $"{p.PlantCode} - {p.PlantName}")).ToList();
         filteredProfileItemList = profileItemList.Where(i => i.BranchId == model.BranchId).ToList();
         filteredAlloyList = alloyList.Where(a => a.BranchId == model.BranchId).ToList();
         filteredTemperList = temperList.Where(t => t.BranchId == model.BranchId).ToList();
+    }
+
+    private void OnScopeChanged()
+    {
+        FilterDropdowns();
+        model.ItemId = 0;
+        model.AlloyId = 0;
+        model.TemperId = null;
+        model.PlantMappings.Clear();
+        if (!ShouldDisplayPlantField)
+        {
+            EnsureDefaultPlantMapping();
+        }
     }
 
     private void OnBranchChanged(int compId)
@@ -884,6 +887,11 @@ else
         if (pl != null)
         {
             mapping.PlantName = $"{pl.PlantCode} - {pl.PlantName}";
+        }
+        if (mapping.DefaultProcessRouteId.HasValue && !routeList.Any(r => r.Id == mapping.DefaultProcessRouteId.Value && r.PlantId == mapping.PlantId))
+        {
+            mapping.DefaultProcessRouteId = null;
+            mapping.DefaultProcessRouteName = null;
         }
     }
 

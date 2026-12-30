@@ -14,7 +14,13 @@ public class MaterialIssueConfiguration : IEntityTypeConfiguration<MaterialIssue
         builder.HasKey(m => m.Id).HasName("PK_MaterialIssue");
         builder.Property(m => m.Id).ValueGeneratedOnAdd();
 
-        builder.Property(m => m.BranchId).IsRequired();
+                builder.Property(m => m.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(m => m.CompanyId)
+            .HasConstraintName("FK_MaterialIssue_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(m => m.BranchId).IsRequired();
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(m => m.BranchId)

@@ -66,16 +66,8 @@ public class FileStorageService : IFileStorageService
             await file.CopyToAsync(stream);
         }
 
-        var configuredBaseUrl = _configuration["BaseUrl"];
-        if (string.IsNullOrWhiteSpace(configuredBaseUrl))
-        {
-            throw new InvalidOperationException("BaseUrl is not configured in appsettings.json.");
-        }
-
-        var baseUrl = configuredBaseUrl.TrimEnd('/');
-        var relativePath = $"Upload/{subFolder}/{fileName}".Replace("\\", "/");
-        var fullUrl = $"{baseUrl}/{relativePath}";
-        return Result<string>.Success(fullUrl, "Image uploaded successfully.");
+        var relativePath = $"/Upload/{subFolder}/{fileName}".Replace("\\", "/");
+        return Result<string>.Success(relativePath, "Image uploaded successfully.");
     }
 
     public bool DeleteFile(string? relativePath)
@@ -85,8 +77,14 @@ public class FileStorageService : IFileStorageService
         try
         {
             var webRoot = _env.WebRootPath ?? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot");
-            var cleanPath = relativePath.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
-            var fullPath = Path.Combine(webRoot, cleanPath);
+            var uploadRoot = Path.GetFullPath(Path.Combine(webRoot, "Upload"))
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            var cleanPath = relativePath.TrimStart('/', '\\').Replace('/', Path.DirectorySeparatorChar);
+            var fullPath = Path.GetFullPath(Path.Combine(webRoot, cleanPath));
+
+            // Prevent path traversal outside the Upload directory
+            if (!fullPath.StartsWith(uploadRoot, StringComparison.OrdinalIgnoreCase))
+                return false;
 
             if (File.Exists(fullPath))
             {

@@ -28,9 +28,13 @@ public class CreateRoleCommandHandler : IRequestHandler<CreateRoleCommand, Resul
 
         int branchId = request.Dto.BranchId.Value;
 
+        var normalizedName = request.Dto.RoleName.Trim();
+        if (string.Equals(normalizedName, "SuperAdmin", StringComparison.OrdinalIgnoreCase) || request.Dto.RoleLevel <= 1)
+            return Result<int>.Failure("Role name 'SuperAdmin' and RoleLevel 1 are reserved exclusively for the system Super Administrator.");
+
         var exists = await _context.Role.AnyAsync(r =>
             r.BranchId == branchId &&
-            r.RoleName.ToLower() == request.Dto.RoleName.Trim().ToLower() &&
+            r.RoleName.ToLower() == normalizedName.ToLower() &&
             !r.IsDelete, cancellationToken);
 
         if (exists)

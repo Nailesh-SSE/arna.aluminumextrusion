@@ -67,24 +67,13 @@ internal static class DownstreamScopeHelper
     /// <summary>
     /// Runs an atomic unit of work inside EF Core's configured execution strategy so SQL Server
     /// EnableRetryOnFailure works cleanly with explicit transactions (and no-ops transactions on InMemory).
+    /// Rolls back when the operation throws or returns a failed Result.
     /// </summary>
-    public static async Task<T> ExecuteInTransactionAsync<T>(
+    public static Task<T> ExecuteInTransactionAsync<T>(
         IApplicationDbContext context,
         Func<Task<T>> operation,
         CancellationToken ct)
-    {
-        if (context.Database.ProviderName == "Microsoft.EntityFrameworkCore.InMemory")
-            return await operation();
-
-        var strategy = context.Database.CreateExecutionStrategy();
-        return await strategy.ExecuteAsync(async () =>
-        {
-            await using var tx = await context.Database.BeginTransactionAsync(ct);
-            var result = await operation();
-            await tx.CommitAsync(ct);
-            return result;
-        });
-    }
+        => context.ExecuteInTransactionAsync(_ => operation(), ct);
 
     public static string GenerateDocNo(string prefix, int plantId)
         => $"{prefix}-P{plantId}-{DateTime.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid().ToString("N")[..5].ToUpperInvariant()}";

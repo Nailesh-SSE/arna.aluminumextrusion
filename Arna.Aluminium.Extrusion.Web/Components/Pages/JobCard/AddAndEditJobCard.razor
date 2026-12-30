@@ -50,16 +50,15 @@ else
             <div class="erp-form-scrollable-body">
                 <div class="erp-section-card">
                     <div class="row g-3">
+                        <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                          @bind-BranchId="model.BranchId"
+                                          @bind-PlantId="model.PlantId"
+                                          OnScopeChanged="OnOrgScopeChangedAsync"
+                                          Disabled="@IsViewMode"
+                                          ColumnClass="col-md-4" />
                         <div class="col-md-4">
                             <FormInput Label="Job Card No" Required="true" AutoUpperCase="true" MaxLength="40" Placeholder="e.g. JC-2026-0001" @bind-Value="model.JobCardNo" Disabled="@IsViewMode" />
                         </div>
-                        @if (ShouldDisplayPlantField)
-                        {
-                            <div class="col-md-4">
-                                <label class="form-label fw-semibold">Plant <span class="text-danger">*</span></label>
-                                <SearchableSelect TValue="int" @bind-Value="model.PlantId" Options="@(plantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))" Placeholder="-- Select Plant --" Disabled="@IsViewMode" />
-                            </div>
-                        }
                         <div class="col-md-4">
                             <label class="form-label fw-semibold">Production Order <span class="text-danger">*</span></label>
                             <SearchableSelect TValue="int" @bind-Value="model.ProductionOrderId" Options="@(poList.Select(p => new SelectOption<int>(p.Id, p.ProductionOrderNo)))" Placeholder="-- Select Production Order --" Disabled="@IsViewMode" />
@@ -228,6 +227,7 @@ else
     private bool IsViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
 
     private CreateJobCardDto model = new() { IsActive = true };
+    private int selectedCompanyId;
     private List<PlantDto> plantList = new();
     private List<ProductionOrderDto> poList = new();
     private List<ProductionOperationDto> allOperations = new();
@@ -289,6 +289,23 @@ else
         {
             model.JobCardNo = $"JC-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(100, 999)}";
         }
+    }
+
+    private async Task OnOrgScopeChangedAsync()
+    {
+        int cid = model.BranchId;
+        int pid = model.PlantId;
+        var tPo = ProductionOrderService.GetAllAsync(cid, pid);
+        var tOp = OperationService.GetAllAsync(cid, pid);
+        var tStatus = StatusService.GetByGroupAsync("JOB_CARD", cid);
+        var tUser = UserService.GetUsersAsync(cid);
+        await Task.WhenAll(tPo, tOp, tStatus, tUser);
+        poList = await tPo ?? new();
+        allOperations = await tOp ?? new();
+        statusList = await tStatus ?? new();
+        opStatusList = statusList;
+        userList = await tUser ?? new();
+        StateHasChanged();
     }
 
     private async Task SaveAsync()

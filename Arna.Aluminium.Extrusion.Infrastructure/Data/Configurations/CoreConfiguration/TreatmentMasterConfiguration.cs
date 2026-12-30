@@ -14,7 +14,13 @@ public class TreatmentMasterConfiguration : IEntityTypeConfiguration<TreatmentMa
         builder.HasKey(t => t.Id).HasName("PK_TreatmentMaster");
         builder.Property(t => t.Id).ValueGeneratedOnAdd();
 
-        builder.Property(t => t.BranchId).IsRequired();
+                builder.Property(t => t.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(t => t.CompanyId)
+            .HasConstraintName("FK_TreatmentMaster_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(t => t.BranchId).IsRequired();
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(t => t.BranchId)

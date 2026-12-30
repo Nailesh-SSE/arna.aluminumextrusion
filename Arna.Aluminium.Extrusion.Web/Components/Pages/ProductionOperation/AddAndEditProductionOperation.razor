@@ -51,13 +51,12 @@ else
             <div class="erp-form-scrollable-body">
                 <div class="erp-section-card">
                     <div class="row g-3">
-                        @if (ShouldDisplayPlantField)
-                        {
-                            <div class="col-md-4">
-                                <label class="form-label fw-semibold">Plant <span class="text-danger">*</span></label>
-                                <SearchableSelect TValue="int" @bind-Value="model.PlantId" Options="@(plantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))" Placeholder="-- Select Plant --" Disabled="@IsViewMode" />
-                            </div>
-                        }
+                        <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                          @bind-BranchId="model.BranchId"
+                                          @bind-PlantId="model.PlantId"
+                                          OnScopeChanged="OnOrgScopeChangedAsync"
+                                          Disabled="@IsViewMode"
+                                          ColumnClass="col-md-4" />
                         <div class="col-md-4">
                             <label class="form-label fw-semibold">Production Order <span class="text-danger">*</span></label>
                             <SearchableSelect TValue="int" Value="selectedPoId" ValueChanged="OnProductionOrderChanged" Options="@(poList.Select(p => new SelectOption<int>(p.Id, p.ProductionOrderNo)))" Placeholder="-- Select Production Order --" Disabled="@IsViewMode" />
@@ -160,6 +159,7 @@ else
     private bool IsViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
 
     private CreateProductionOperationDto model = new() { SequenceNo = 1, IsActive = true };
+    private int selectedCompanyId;
     private int selectedPoId;
     private List<PlantDto> plantList = new();
     private List<ProductionOrderDto> poList = new();
@@ -233,6 +233,24 @@ else
                 await OnPoItemChanged(model.ProductionOrderItemId);
             }
         }
+    }
+
+    private async Task OnOrgScopeChangedAsync()
+    {
+        int cid = model.BranchId;
+        int pid = model.PlantId;
+        var tPo = ProductionOrderService.GetAllAsync(cid, pid);
+        var tProc = ProcessService.GetAllAsync(cid);
+        var tMach = MachineService.GetAllAsync(cid, pid);
+        var tStatus = StatusService.GetByGroupAsync("PRODUCTION_OPERATION", cid);
+        var tUser = UserService.GetUsersAsync(cid);
+        await Task.WhenAll(tPo, tProc, tMach, tStatus, tUser);
+        poList = await tPo ?? new();
+        processList = await tProc ?? new();
+        machineList = await tMach ?? new();
+        statusList = await tStatus ?? new();
+        userList = await tUser ?? new();
+        StateHasChanged();
     }
 
     private async Task OnProductionOrderChanged(int poId)

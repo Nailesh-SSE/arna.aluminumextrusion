@@ -20,7 +20,8 @@ public class SurfaceTreatmentProcessLogController(ISender sender) : ControllerBa
         [FromQuery] int plantId = 0)
     {
         var ho = Request.ResolveCompanyId(companyId);
-        var (co, pl, _) = Request.ResolveScopeWithAllowedPlants(branchId, plantId);
+        var (co, pl, allowedPlants) = Request.ResolveScopeWithAllowedPlants(branchId, plantId);
+        if (pl > 0 && allowedPlants != null && allowedPlants.Count > 0 && !allowedPlants.Contains(pl)) return Forbid();
         return Ok(await sender.Send(new GetAllSurfaceTreatmentProcessLogRecordsQuery(co, pl, ho)));
     }
 
@@ -28,7 +29,8 @@ public class SurfaceTreatmentProcessLogController(ISender sender) : ControllerBa
     public async Task<ActionResult<Result<SurfaceTreatmentProcessLogRecordDto>>> GetById(int id)
     {
         var ho = Request.ResolveCompanyId();
-        var (co, pl, _) = Request.ResolveScopeWithAllowedPlants();
+        var (co, pl, allowedPlants) = Request.ResolveScopeWithAllowedPlants();
+        if (pl > 0 && allowedPlants != null && allowedPlants.Count > 0 && !allowedPlants.Contains(pl)) return Forbid();
         var result = await sender.Send(new GetSurfaceTreatmentProcessLogByIdQuery(id, co, pl, ho));
         return result.IsSuccess ? Ok(result) : NotFound(result);
     }
@@ -36,7 +38,8 @@ public class SurfaceTreatmentProcessLogController(ISender sender) : ControllerBa
     [HttpPost]
     public async Task<ActionResult<Result<int>>> Create([FromBody] SurfaceTreatmentProcessLogRecordDto dto)
     {
-        var (co, pl, _) = Request.ResolveScopeWithAllowedPlants();
+        var (co, pl, allowedPlants) = Request.ResolveScopeWithAllowedPlants(dto.BranchId, dto.PlantId);
+        if (pl > 0 && allowedPlants != null && allowedPlants.Count > 0 && !allowedPlants.Contains(pl)) return Forbid();
         var userId = Request.ResolveUserId();
         var result = await sender.Send(new CreateSurfaceTreatmentProcessLogCommand(dto, co, pl, userId));
         return result.IsSuccess ? Ok(result) : BadRequest(result);
@@ -46,7 +49,8 @@ public class SurfaceTreatmentProcessLogController(ISender sender) : ControllerBa
     public async Task<ActionResult<Result<int>>> Update(int id, [FromBody] SurfaceTreatmentProcessLogRecordDto dto)
     {
         dto.Id = id;
-        var (co, pl, _) = Request.ResolveScopeWithAllowedPlants();
+        var (co, pl, allowedPlants) = Request.ResolveScopeWithAllowedPlants(dto.BranchId, dto.PlantId);
+        if (pl > 0 && allowedPlants != null && allowedPlants.Count > 0 && !allowedPlants.Contains(pl)) return Forbid();
         var userId = Request.ResolveUserId();
         var result = await sender.Send(new UpdateSurfaceTreatmentProcessLogCommand(dto, co, pl, userId));
         return result.IsSuccess ? Ok(result) : BadRequest(result);
@@ -55,7 +59,8 @@ public class SurfaceTreatmentProcessLogController(ISender sender) : ControllerBa
     [HttpDelete("{id:int}")]
     public async Task<ActionResult<Result<int>>> Delete(int id)
     {
-        var (co, pl, _) = Request.ResolveScopeWithAllowedPlants();
+        var (co, pl, allowedPlants) = Request.ResolveScopeWithAllowedPlants();
+        if (pl > 0 && allowedPlants != null && allowedPlants.Count > 0 && !allowedPlants.Contains(pl)) return Forbid();
         var userId = Request.ResolveUserId();
         var result = await sender.Send(new DeleteSurfaceTreatmentProcessLogCommand(id, co, pl, userId));
         return result.IsSuccess ? Ok(result) : BadRequest(result);

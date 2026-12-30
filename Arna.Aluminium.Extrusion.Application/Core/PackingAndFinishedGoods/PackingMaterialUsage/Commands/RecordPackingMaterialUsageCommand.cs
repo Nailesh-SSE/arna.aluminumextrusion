@@ -37,9 +37,13 @@ public sealed class RecordPackingMaterialUsageCommandHandler(IApplicationDbConte
             return Result<int>.Failure("Bundle not found in your scope.");
 
         var stock = await context.StockBalance
-            .FirstOrDefaultAsync(s => s.Id == dto.StockBalanceId && s.BranchId == request.BranchId && !s.IsDelete, ct);
+            .FirstOrDefaultAsync(s => s.Id == dto.StockBalanceId
+                                      && s.BranchId == request.BranchId
+                                      && s.PlantId == request.PlantId
+                                      && s.ItemId == dto.PackingMaterialId
+                                      && !s.IsDelete, ct);
         if (stock == null)
-            return Result<int>.Failure("Stock balance record not found.");
+            return Result<int>.Failure("Packing material stock balance record not found in your plant scope.");
 
         var available = stock.Quantity - stock.ReservedQuantity;
         if (available < dto.Quantity)

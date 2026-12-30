@@ -14,7 +14,13 @@ public class ProductionOrderConfiguration : IEntityTypeConfiguration<ProductionO
         builder.HasKey(p => p.Id).HasName("PK_ProductionOrder");
         builder.Property(p => p.Id).ValueGeneratedOnAdd();
 
-        builder.Property(p => p.BranchId).IsRequired();
+                builder.Property(p => p.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(p => p.CompanyId)
+            .HasConstraintName("FK_ProductionOrder_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(p => p.BranchId).IsRequired();
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(p => p.BranchId)

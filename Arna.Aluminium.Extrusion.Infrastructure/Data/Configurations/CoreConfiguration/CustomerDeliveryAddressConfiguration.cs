@@ -14,7 +14,13 @@ public class CustomerDeliveryAddressConfiguration : IEntityTypeConfiguration<Cus
         builder.HasKey(a => a.Id).HasName("PK_CustomerDeliveryAddress");
         builder.Property(a => a.Id).ValueGeneratedOnAdd();
 
-        builder.Property(a => a.BranchId).IsRequired();
+                builder.Property(a => a.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(a => a.CompanyId)
+            .HasConstraintName("FK_CustomerDeliveryAddress_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(a => a.BranchId).IsRequired();
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(a => a.BranchId)

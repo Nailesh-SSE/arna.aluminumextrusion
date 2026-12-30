@@ -87,32 +87,14 @@ else
                             }
                         </div>
                         <div class="row g-3">
-                        @if (ShouldDisplayBranchField)
-                        {
-                            <div class="col-md-4">
-                                <label class="form-label fw-medium">Branch <span class="text-danger">*</span></label>
-                                <SearchableSelect TValue="int"
-                                                  Value="@model.BranchId"
-                                                  ValueChanged="OnBranchChangedAsync"
-                                                  Options="@branchOptions"
-                                                  Placeholder="-- Select Branch --"
-                                                  Disabled="@IsViewMode" />
-                                <ValidationMessage For="@(() => model.BranchId)" class="text-danger small mt-1" />
-                            </div>
-                        }
-
-                        @if (ShouldDisplayPlantField)
-                        {
-                            <div class="col-md-4">
-                                <label class="form-label fw-medium">Plant <span class="text-danger">*</span></label>
-                                <SearchableSelect TValue="int"
-                                                  @bind-Value="model.PlantId"
-                                                  Options="@plantOptions"
-                                                  Placeholder="-- Select Plant --"
-                                                  Disabled="@IsViewMode" />
-                                <ValidationMessage For="@(() => model.PlantId)" class="text-danger small mt-1" />
-                            </div>
-                        }
+                        <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                          @bind-BranchId="model.BranchId"
+                                          @bind-PlantId="model.PlantId"
+                                          OnScopeChanged="OnOrgScopeChangedAsync"
+                                          Disabled="@IsViewMode"
+                                          ColumnClass="col-md-4" />
+                        <ValidationMessage For="@(() => model.BranchId)" class="text-danger small mt-1" />
+                        <ValidationMessage For="@(() => model.PlantId)" class="text-danger small mt-1" />
 
                         <div class="col-md-4">
                             <label class="form-label fw-medium">Supplier / Vendor <span class="text-danger">*</span></label>
@@ -345,6 +327,7 @@ else
 
     #region Form State & Select Options
     private GoodsReceiptViewModel model = new();
+    private int selectedCompanyId;
     private string minDateString = DateTime.Today.ToString("yyyy-MM-dd");
     private List<SelectOption<int>> branchOptions = new();
     private List<SelectOption<int>> plantOptions = new();
@@ -495,6 +478,34 @@ else
     #endregion
 
     #region Selection & Event Handlers
+    private async Task OnOrgScopeChangedAsync()
+    {
+        var bId = model.BranchId;
+        var pId = model.PlantId;
+        var warehousesTask = WarehouseService.GetAllAsync(bId, pId);
+        var locationsTask = WarehouseLocationService.GetAllAsync(0, pId);
+        var diesTask = DieMasterService.GetAllAsync(bId, pId);
+        var suppliersTask = SupplierService.GetAllAsync(bId);
+        var itemsTask = ItemService.GetAllAsync(bId);
+        var alloysTask = AlloyService.GetAllAsync(bId);
+        var statusesTask = StatusService.GetByGroupAsync("GOODS_RECEIPT", bId);
+        await Task.WhenAll(warehousesTask, locationsTask, diesTask, suppliersTask, itemsTask, alloysTask, statusesTask);
+
+        warehouseOptions = (await warehousesTask)?.Where(w => w.IsActive).Select(w => new SelectOption<int?>(w.Id, w.WarehouseName)).ToList() ?? new();
+        allWarehouseLocations = (await locationsTask) ?? new();
+        dieOptions = (await diesTask)?.Where(d => d.IsActive).Select(d => new SelectOption<int?>(d.Id, $"{d.DieCode} - {d.DieName}")).ToList() ?? new();
+        supplierOptions = (await suppliersTask)?.Where(s => s.IsActive).Select(s => new SelectOption<int>(s.Id, $"{s.SupplierCode} - {s.SupplierName}")).ToList() ?? new();
+        allItems = (await itemsTask)?.Where(i => i.IsActive).ToList() ?? new();
+        itemOptions = allItems.Select(i => new SelectOption<int>(i.Id, $"{i.ItemCode} - {i.ItemName}")).ToList();
+        alloyOptions = (await alloysTask)?.Where(a => a.IsActive).Select(a => new SelectOption<int?>(a.Id, a.AlloyCode)).ToList() ?? new();
+        statusOptions = (await statusesTask)?.Where(s => s.IsActive).Select(s => new SelectOption<int>(s.Id, s.StatusName)).ToList() ?? new();
+        if (!supplierOptions.Any(s => s.Value == model.SupplierId))
+            model.SupplierId = supplierOptions.FirstOrDefault()?.Value ?? 0;
+        if (!statusOptions.Any(s => s.Value == model.StatusId))
+            model.StatusId = statusOptions.FirstOrDefault()?.Value ?? 0;
+        StateHasChanged();
+    }
+
     private async Task OnBranchChangedAsync(int newCompId)
     {
         model.BranchId = newCompId;
@@ -673,6 +684,11 @@ else
             }
             rowIdx++;
         }
+
+        if (!ShouldDisplayBranchField && CurrentBranchId > 0)
+            model.BranchId = CurrentBranchId;
+        if (!ShouldDisplayPlantField && CurrentPlantId.HasValue && CurrentPlantId.Value > 0)
+            model.PlantId = CurrentPlantId.Value;
 
         isSubmitting = true;
         errorMessage = null;

@@ -38,13 +38,11 @@ else
             <div class="erp-form-card">
                 <div class="erp-section-card">
                     <div class="row g-3">
-                        @if (ShouldDisplayPlantField)
-                        {
-                            <div class="col-md-4">
-                                <label class="form-label fw-semibold">Plant <span class="text-danger">*</span></label>
-                                <SearchableSelect TValue="int" @bind-Value="model.PlantId" Options="@(plantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))" Placeholder="-- Plant --" />
-                            </div>
-                        }
+                        <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                          @bind-BranchId="model.BranchId"
+                                          @bind-PlantId="model.PlantId"
+                                          OnScopeChanged="OnOrgScopeChangedAsync"
+                                          ColumnClass="col-md-4" />
                         <div class="col-md-4">
                             <label class="form-label fw-semibold">Production Operation <span class="text-danger">*</span></label>
                             <SearchableSelect TValue="int" Value="model.ProductionOperationId" ValueChanged="OnOperationChanged" Options="@(opList.Select(o => new SelectOption<int>(o.Id, $"{o.ProductionOrderNo} | Seq #{o.SequenceNo} - {o.ProcessName}")))" Placeholder="-- Select Operation --" />
@@ -92,6 +90,7 @@ else
 
 @code {
     private CreateProductionRejectionDto model = new() { IsActive = true, RejectionDateTime = DateTime.UtcNow };
+    private int selectedCompanyId;
     private List<PlantDto> plantList = new();
     private List<ProductionBatchDto> batchList = new();
     private List<ProductionOperationDto> opList = new();
@@ -122,6 +121,22 @@ else
 
         if (model.PlantId <= 0 && plantList.Any()) model.PlantId = plantList.First().Id;
         if (uomList.Any()) model.UomId = uomList.First().Id;
+    }
+
+    private async Task OnOrgScopeChangedAsync()
+    {
+        int cid = model.BranchId;
+        int pid = model.PlantId;
+        var tBatch = BatchService.GetAllAsync(cid, pid);
+        var tOp = OperationService.GetAllAsync(cid, pid);
+        var tReason = ReasonCodeService.GetAllAsync(cid);
+        var tUom = UomService.GetAllAsync(cid);
+        await Task.WhenAll(tBatch, tOp, tReason, tUom);
+        batchList = await tBatch ?? new();
+        opList = await tOp ?? new();
+        reasonList = await tReason ?? new();
+        uomList = await tUom ?? new();
+        StateHasChanged();
     }
 
     private async Task OnOperationChanged(int opId)

@@ -61,6 +61,7 @@ else
                             @if (IsViewMode) { <span class="badge bg-secondary-subtle text-secondary border">Read-Only</span> }
                         </div>
                         <div class="row g-3">
+                            <OrgScopeSelector @bind-CompanyId="model.CompanyId" @bind-BranchId="model.BranchId" @bind-PlantId="model.PlantId" Disabled="@IsViewMode" />
                             <div class="col-12 col-md-4">
                                 <label class="form-label">Ageing Plan Id</label>
                                 <input type="number" step="1" class="form-control" @bind="model.AgeingPlanId" disabled="@IsViewMode" />
@@ -127,6 +128,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        await base.OnInitializedAsync();
         if (Id > 0)
         {
             isLoading = true;

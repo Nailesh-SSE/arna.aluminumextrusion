@@ -27,52 +27,51 @@ public class UpdateFinishMasterCommandHandler : IRequestHandler<UpdateFinishMast
 
     public async Task<Result> Handle(UpdateFinishMasterCommand request, CancellationToken cancellationToken)
     {
-        var entity = await _context.FinishMaster
-            .FirstOrDefaultAsync(f => f.Id == request.Dto.Id && !f.IsDelete, cancellationToken);
-
-        if (entity == null)
-            return Result.Failure("Finish not found.");
-
-        var plant = await _context.Plant.AsNoTracking()
-            .FirstOrDefaultAsync(p => p.Id == request.Dto.PlantId && !p.IsDelete, cancellationToken);
-        if (plant == null || plant.BranchId != request.Dto.BranchId)
-            return Result.Failure("Selected plant does not belong to the selected branch.");
-
-        var exists = await _context.FinishMaster
-            .AnyAsync(f => f.BranchId == request.Dto.BranchId &&
-                           f.FinishCode.ToLower() == request.Dto.FinishCode.Trim().ToLower() &&
-                           f.Id != request.Dto.Id &&
-                           !f.IsDelete, cancellationToken);
-
-        if (exists)
-            return Result.Failure("Another finish with this code already exists for the branch.");
-
-        // Validate active steps
-        var activeSteps = request.Dto.TreatmentSteps.Where(s => !s.IsDelete).ToList();
-        if (activeSteps.Any(s => s.SequenceNo <= 0))
-            return Result.Failure("All treatment step sequence numbers must be greater than zero.");
-
-        var duplicateSeq = activeSteps
-            .GroupBy(s => s.SequenceNo)
-            .Where(g => g.Count() > 1)
-            .Select(g => g.Key)
-            .ToList();
-
-        if (duplicateSeq.Any())
-            return Result.Failure($"Duplicate treatment sequence number {duplicateSeq.First()} found. Sequence numbers must be unique within a finish.");
-
-        var treatmentIds = activeSteps.Select(s => s.TreatmentMasterId).Distinct().ToList();
-        var validTreatments = await _context.TreatmentMaster.AsNoTracking()
-            .Where(t => treatmentIds.Contains(t.Id) && t.BranchId == request.Dto.BranchId && !t.IsDelete)
-            .Select(t => t.Id)
-            .ToListAsync(cancellationToken);
-
-        if (validTreatments.Count != treatmentIds.Count)
-            return Result.Failure("One or more selected surface treatments do not exist or belong to another branch.");
-
-        using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
-        try
+        return await _context.ExecuteInTransactionAsync(async ct =>
         {
+            var entity = await _context.FinishMaster
+                .FirstOrDefaultAsync(f => f.Id == request.Dto.Id && !f.IsDelete, ct);
+
+            if (entity == null)
+                return Result.Failure("Finish not found.");
+
+            var plant = await _context.Plant.AsNoTracking()
+                .FirstOrDefaultAsync(p => p.Id == request.Dto.PlantId && !p.IsDelete, ct);
+            if (plant == null || plant.BranchId != request.Dto.BranchId)
+                return Result.Failure("Selected plant does not belong to the selected branch.");
+
+            var exists = await _context.FinishMaster
+                .AnyAsync(f => f.BranchId == request.Dto.BranchId &&
+                               f.FinishCode.ToLower() == request.Dto.FinishCode.Trim().ToLower() &&
+                               f.Id != request.Dto.Id &&
+                               !f.IsDelete, ct);
+
+            if (exists)
+                return Result.Failure("Another finish with this code already exists for the branch.");
+
+            // Validate active steps
+            var activeSteps = request.Dto.TreatmentSteps.Where(s => !s.IsDelete).ToList();
+            if (activeSteps.Any(s => s.SequenceNo <= 0))
+                return Result.Failure("All treatment step sequence numbers must be greater than zero.");
+
+            var duplicateSeq = activeSteps
+                .GroupBy(s => s.SequenceNo)
+                .Where(g => g.Count() > 1)
+                .Select(g => g.Key)
+                .ToList();
+
+            if (duplicateSeq.Any())
+                return Result.Failure($"Duplicate treatment sequence number {duplicateSeq.First()} found. Sequence numbers must be unique within a finish.");
+
+            var treatmentIds = activeSteps.Select(s => s.TreatmentMasterId).Distinct().ToList();
+            var validTreatments = await _context.TreatmentMaster.AsNoTracking()
+                .Where(t => treatmentIds.Contains(t.Id) && t.BranchId == request.Dto.BranchId && !t.IsDelete)
+                .Select(t => t.Id)
+                .ToListAsync(ct);
+
+            if (validTreatments.Count != treatmentIds.Count)
+                return Result.Failure("One or more selected surface treatments do not exist or belong to another branch.");
+
             entity.BranchId = request.Dto.BranchId;
             entity.PlantId = request.Dto.PlantId;
             entity.FinishCode = request.Dto.FinishCode.Trim().ToUpper();
@@ -86,9 +85,7 @@ public class UpdateFinishMasterCommandHandler : IRequestHandler<UpdateFinishMast
             // Reconcile child treatment steps
             var existingSteps = await _context.FinishTreatmentMapping
                 .Where(s => s.FinishMasterId == entity.Id && !s.IsDelete)
-                .ToListAsync(cancellationToken);
-
-            var submittedStepIds = request.Dto.TreatmentSteps.Where(s => s.Id > 0).Select(s => s.Id).ToList();
+                .ToListAsync(ct);
 
             // 1. Soft-delete steps not present in submitted list or explicitly marked IsDelete
             foreach (var existingStep in existingSteps)
@@ -136,15 +133,8 @@ public class UpdateFinishMasterCommandHandler : IRequestHandler<UpdateFinishMast
                 });
             }
 
-            await _context.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-
+            await _context.SaveChangesAsync(ct);
             return Result.Success("Finish and treatment steps updated successfully.");
-        }
-        catch (Exception ex)
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            return Result.Failure($"Failed to update finish: {ex.Message}");
-        }
+        }, cancellationToken);
     }
 }

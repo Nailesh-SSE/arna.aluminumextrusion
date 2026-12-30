@@ -6,6 +6,7 @@ namespace Arna.Aluminium.Extrusion.Domain.Entities.Core;
 
 public class StockBalance : BaseEntity
 {
+    public int? CompanyId { get; set; }
     public int BranchId { get; set; }
     public int PlantId { get; set; }
     public int WarehouseId { get; set; }

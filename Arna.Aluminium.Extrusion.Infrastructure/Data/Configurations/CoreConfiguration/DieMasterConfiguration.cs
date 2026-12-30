@@ -14,7 +14,13 @@ public class DieMasterConfiguration : IEntityTypeConfiguration<DieMaster>
         builder.HasKey(d => d.Id).HasName("PK_DieMaster");
         builder.Property(d => d.Id).ValueGeneratedOnAdd();
 
-        builder.Property(d => d.BranchId).IsRequired();
+                builder.Property(d => d.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(d => d.CompanyId)
+            .HasConstraintName("FK_DieMaster_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(d => d.BranchId).IsRequired();
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(d => d.BranchId)

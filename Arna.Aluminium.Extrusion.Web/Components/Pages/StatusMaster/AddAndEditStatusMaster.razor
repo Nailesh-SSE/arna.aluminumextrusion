@@ -78,21 +78,11 @@ else
                         </div>
 
                         <div class="row g-3">
-                            @if (ShouldDisplayBranchField)
-                            {
-                                <div class="col-12 col-md-6">
-                                    <label class="form-label">Branch <span class="text-danger">*</span></label>
-                                    <SearchableSelect TValue="int"
-                                                      Value="model.BranchId"
-                                                      ValueChanged="OnBranchChanged"
-                                                      For="@(() => model.BranchId)"
-                                                      Options="@(branchList.Select(c => new SelectOption<int>(c.Id, c.BranchName)))"
-                                                      Placeholder="-- Select Branch --" />
-                                    <div class="text-danger small mt-1">
-                                        <ValidationMessage For="@(() => model.BranchId)" />
-                                    </div>
-                                </div>
-                            }
+                            <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                              @bind-BranchId="model.BranchId"
+                                              ShowPlant="false"
+                                              ColumnClass="col-12 col-md-6" />
+                            <div class="col-12 text-danger small mt-0"><ValidationMessage For="@(() => model.BranchId)" /></div>
 
                             <div class="col-12 col-md-6">
                                 <label class="form-label">Status Group <span class="text-danger">*</span></label>
@@ -162,6 +152,7 @@ else
     private bool IsEdit => Id > 0;
 
     private StatusMasterViewModel model = new();
+    private int selectedCompanyId;
     private List<BranchDto> branchList = new();
 
     private static readonly List<SelectOption<string>> statusGroupOptions =

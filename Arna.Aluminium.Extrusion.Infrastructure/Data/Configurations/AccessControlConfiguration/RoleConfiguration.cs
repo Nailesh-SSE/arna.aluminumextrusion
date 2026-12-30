@@ -16,7 +16,13 @@ public class RoleConfiguration : IEntityTypeConfiguration<Role>
         builder.Property(r => r.Id)
             .ValueGeneratedOnAdd();
 
-        builder.Property(r => r.BranchId);
+                builder.Property(r => r.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(r => r.CompanyId)
+            .HasConstraintName("FK_Role_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(r => r.BranchId);
 
         builder.Property(r => r.RoleName)
             .IsRequired()

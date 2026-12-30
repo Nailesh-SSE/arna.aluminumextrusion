@@ -14,7 +14,13 @@ public class CategoryConfiguration : IEntityTypeConfiguration<Category>
         builder.HasKey(c => c.Id).HasName("PK_Category");
         builder.Property(c => c.Id).ValueGeneratedOnAdd();
 
-        builder.Property(c => c.BranchId).IsRequired();
+                builder.Property(c => c.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(c => c.CompanyId)
+            .HasConstraintName("FK_Category_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(c => c.BranchId).IsRequired();
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(c => c.BranchId)

@@ -14,7 +14,13 @@ public class BillOfMaterialConfiguration : IEntityTypeConfiguration<BillOfMateri
         builder.HasKey(b => b.Id).HasName("PK_BillOfMaterial");
         builder.Property(b => b.Id).ValueGeneratedOnAdd();
 
-        builder.Property(b => b.BranchId).IsRequired();
+                builder.Property(b => b.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(b => b.CompanyId)
+            .HasConstraintName("FK_BillOfMaterial_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(b => b.BranchId).IsRequired();
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(b => b.BranchId)

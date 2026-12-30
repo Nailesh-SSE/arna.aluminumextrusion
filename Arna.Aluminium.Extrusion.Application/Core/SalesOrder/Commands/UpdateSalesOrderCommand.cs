@@ -33,86 +33,85 @@ public class UpdateSalesOrderCommandHandler : IRequestHandler<UpdateSalesOrderCo
 
     public async Task<Result> Handle(UpdateSalesOrderCommand request, CancellationToken cancellationToken)
     {
-        var order = await _context.SalesOrder
-            .FirstOrDefaultAsync(o => o.Id == request.Dto.Id && (request.Dto.BranchId <= 0 || o.BranchId == request.Dto.BranchId) && !o.IsDelete, cancellationToken);
-
-        if (order == null)
-            return Result.Failure("Sales order not found.");
-
-        if (_guardService != null)
+        return await _context.ExecuteInTransactionAsync(async ct =>
         {
-            var cap = await _guardService.GetSalesOrderCapabilityAsync(order.Id, cancellationToken);
-            if (!cap.CanEdit)
-                return Result.Failure(cap.ActionLockReason ?? $"Cannot edit Sales Order '{order.OrderNo}'.");
-        }
+            var order = await _context.SalesOrder
+                .FirstOrDefaultAsync(o => o.Id == request.Dto.Id && (request.Dto.BranchId <= 0 || o.BranchId == request.Dto.BranchId) && !o.IsDelete, ct);
 
-        var currentStatus = await _context.StatusMaster.AsNoTracking()
-            .FirstOrDefaultAsync(s => s.Id == order.StatusId && !s.IsDelete, cancellationToken);
-        if (currentStatus != null && (currentStatus.StatusCode == "COMPLETED" || currentStatus.StatusCode == "IN_PRODUCTION" || currentStatus.StatusCode == "CANCELLED"))
-            return Result.Failure($"Cannot edit Sales Order '{order.OrderNo}' because it is in '{currentStatus.StatusName}' status.");
+            if (order == null)
+                return Result.Failure("Sales order not found.");
 
-        var cancelledPoStatusIds = await _context.StatusMaster.AsNoTracking()
-            .Where(s => s.StatusGroup == "PRODUCTION_ORDER" && (s.StatusCode == "CANCELLED" || s.StatusCode == "PO_CANCELLED") && !s.IsDelete)
-            .Select(s => s.Id)
-            .ToListAsync(cancellationToken);
+            if (_guardService != null)
+            {
+                var cap = await _guardService.GetSalesOrderCapabilityAsync(order.Id, ct);
+                if (!cap.CanEdit)
+                    return Result.Failure(cap.ActionLockReason ?? $"Cannot edit Sales Order '{order.OrderNo}'.");
+            }
 
-        var activePoExists = await _context.ProductionOrder.AsNoTracking()
-            .Where(p => p.SalesOrderId == order.Id && !p.IsDelete && !cancelledPoStatusIds.Contains(p.StatusId))
-            .AnyAsync(cancellationToken);
-        if (activePoExists)
-            return Result.Failure($"Cannot edit Sales Order '{order.OrderNo}' because active Production Orders have already been generated for it.");
+            var currentStatus = await _context.StatusMaster.AsNoTracking()
+                .FirstOrDefaultAsync(s => s.Id == order.StatusId && !s.IsDelete, ct);
+            if (currentStatus != null && (currentStatus.StatusCode == "COMPLETED" || currentStatus.StatusCode == "IN_PRODUCTION" || currentStatus.StatusCode == "CANCELLED"))
+                return Result.Failure($"Cannot edit Sales Order '{order.OrderNo}' because it is in '{currentStatus.StatusName}' status.");
 
-        // Check if updating to CANCELLED status
-        var targetStatus = await _context.StatusMaster.AsNoTracking()
-            .FirstOrDefaultAsync(s => s.Id == request.Dto.StatusId && !s.IsDelete, cancellationToken);
-        if (request.Dto.StatusId != order.StatusId && targetStatus?.StatusCode is "IN_PRODUCTION" or "COMPLETED")
-            return Result.Failure($"Sales Order status cannot be manually changed to '{targetStatus.StatusName}'.");
-        bool isCancelling = targetStatus != null && (targetStatus.StatusCode == "CANCELLED" || targetStatus.StatusCode == "SO_CANCELLED");
+            var cancelledPoStatusIds = await _context.StatusMaster.AsNoTracking()
+                .Where(s => s.StatusGroup == "PRODUCTION_ORDER" && (s.StatusCode == "CANCELLED" || s.StatusCode == "PO_CANCELLED") && !s.IsDelete)
+                .Select(s => s.Id)
+                .ToListAsync(ct);
 
-        // Check if any order item already has an approved technical review (next stage approval)
-        var existingOrderLineIds = await _context.SalesOrderItem.AsNoTracking()
-            .Where(i => i.SalesOrderId == order.Id && !i.IsDelete)
-            .Select(i => i.Id)
-            .ToListAsync(cancellationToken);
+            var activePoExists = await _context.ProductionOrder.AsNoTracking()
+                .Where(p => p.SalesOrderId == order.Id && !p.IsDelete && !cancelledPoStatusIds.Contains(p.StatusId))
+                .AnyAsync(ct);
+            if (activePoExists)
+                return Result.Failure($"Cannot edit Sales Order '{order.OrderNo}' because active Production Orders have already been generated for it.");
 
-        var approvedReviewStatusIds = await _context.StatusMaster.AsNoTracking()
-            .Where(s => s.StatusGroup == "TECHNICAL_REVIEW" && (s.StatusCode == "PASS" || s.StatusCode == "TR_PASS" || s.StatusCode == "APPROVED") && !s.IsDelete)
-            .Select(s => s.Id)
-            .ToListAsync(cancellationToken);
+            // Check if updating to CANCELLED status
+            var targetStatus = await _context.StatusMaster.AsNoTracking()
+                .FirstOrDefaultAsync(s => s.Id == request.Dto.StatusId && !s.IsDelete, ct);
+            if (request.Dto.StatusId != order.StatusId && targetStatus?.StatusCode is "IN_PRODUCTION" or "COMPLETED")
+                return Result.Failure($"Sales Order status cannot be manually changed to '{targetStatus.StatusName}'.");
+            bool isCancelling = targetStatus != null && (targetStatus.StatusCode == "CANCELLED" || targetStatus.StatusCode == "SO_CANCELLED");
 
-        var hasApprovedReviews = await _context.TechnicalFeasibilityReview.AsNoTracking()
-            .Where(tr => existingOrderLineIds.Contains(tr.SalesOrderItemId) && !tr.IsDelete && tr.IsActive && approvedReviewStatusIds.Contains(tr.StatusId))
-            .AnyAsync(cancellationToken);
+            // Check if any order item already has an approved technical review (next stage approval)
+            var existingOrderLineIds = await _context.SalesOrderItem.AsNoTracking()
+                .Where(i => i.SalesOrderId == order.Id && !i.IsDelete)
+                .Select(i => i.Id)
+                .ToListAsync(ct);
 
-        if (!isCancelling && hasApprovedReviews)
-            return Result.Failure($"Cannot edit Sales Order '{order.OrderNo}' because engineering technical review has already been approved for its order lines.");
+            var approvedReviewStatusIds = await _context.StatusMaster.AsNoTracking()
+                .Where(s => s.StatusGroup == "TECHNICAL_REVIEW" && (s.StatusCode == "PASS" || s.StatusCode == "TR_PASS" || s.StatusCode == "APPROVED") && !s.IsDelete)
+                .Select(s => s.Id)
+                .ToListAsync(ct);
 
-        var plant = await _context.Plant.AsNoTracking()
-            .FirstOrDefaultAsync(p => p.Id == request.Dto.PlantId && !p.IsDelete, cancellationToken);
-        if (plant == null || plant.BranchId != request.Dto.BranchId)
-            return Result.Failure("Selected plant does not belong to the selected branch.");
+            var hasApprovedReviews = await _context.TechnicalFeasibilityReview.AsNoTracking()
+                .Where(tr => existingOrderLineIds.Contains(tr.SalesOrderItemId) && !tr.IsDelete && tr.IsActive && approvedReviewStatusIds.Contains(tr.StatusId))
+                .AnyAsync(ct);
 
-        var customer = await _context.Customer.AsNoTracking()
-            .FirstOrDefaultAsync(c => c.Id == request.Dto.CustomerId && !c.IsDelete, cancellationToken);
-        if (customer == null || customer.BranchId != request.Dto.BranchId)
-            return Result.Failure("Selected customer does not belong to the selected branch.");
+            if (!isCancelling && hasApprovedReviews)
+                return Result.Failure($"Cannot edit Sales Order '{order.OrderNo}' because engineering technical review has already been approved for its order lines.");
 
-        var address = await _context.CustomerDeliveryAddress.AsNoTracking()
-            .FirstOrDefaultAsync(a => a.Id == request.Dto.ShipToAddressId && !a.IsDelete, cancellationToken);
-        if (address == null || address.CustomerId != request.Dto.CustomerId)
-            return Result.Failure("Selected delivery address does not belong to the selected customer.");
+            var plant = await _context.Plant.AsNoTracking()
+                .FirstOrDefaultAsync(p => p.Id == request.Dto.PlantId && !p.IsDelete, ct);
+            if (plant == null || plant.BranchId != request.Dto.BranchId)
+                return Result.Failure("Selected plant does not belong to the selected branch.");
 
-        var orderNoExists = await _context.SalesOrder
-            .AnyAsync(o => o.BranchId == request.Dto.BranchId &&
-                           o.Id != request.Dto.Id &&
-                           o.OrderNo.ToLower() == request.Dto.OrderNo.Trim().ToLower() &&
-                           !o.IsDelete, cancellationToken);
-        if (orderNoExists)
-            return Result.Failure("A sales order with this order number already exists for the branch.");
+            var customer = await _context.Customer.AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Id == request.Dto.CustomerId && !c.IsDelete, ct);
+            if (customer == null || customer.BranchId != request.Dto.BranchId)
+                return Result.Failure("Selected customer does not belong to the selected branch.");
 
-        using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
-        try
-        {
+            var address = await _context.CustomerDeliveryAddress.AsNoTracking()
+                .FirstOrDefaultAsync(a => a.Id == request.Dto.ShipToAddressId && !a.IsDelete, ct);
+            if (address == null || address.CustomerId != request.Dto.CustomerId)
+                return Result.Failure("Selected delivery address does not belong to the selected customer.");
+
+            var orderNoExists = await _context.SalesOrder
+                .AnyAsync(o => o.BranchId == request.Dto.BranchId &&
+                               o.Id != request.Dto.Id &&
+                               o.OrderNo.ToLower() == request.Dto.OrderNo.Trim().ToLower() &&
+                               !o.IsDelete, ct);
+            if (orderNoExists)
+                return Result.Failure("A sales order with this order number already exists for the branch.");
+
             order.BranchId = request.Dto.BranchId;
             order.PlantId = request.Dto.PlantId;
             order.OrderNo = request.Dto.OrderNo.Trim().ToUpper();
@@ -139,7 +138,7 @@ public class UpdateSalesOrderCommandHandler : IRequestHandler<UpdateSalesOrderCo
             {
                 var existingItems = await _context.SalesOrderItem
                     .Where(i => i.SalesOrderId == order.Id && !i.IsDelete)
-                    .ToListAsync(cancellationToken);
+                    .ToListAsync(ct);
 
                 var updatedItemIds = request.Dto.Items.Where(i => i.Id > 0).Select(i => i.Id).ToList();
 
@@ -149,14 +148,14 @@ public class UpdateSalesOrderCommandHandler : IRequestHandler<UpdateSalesOrderCo
                 {
                     var hasApprovedLineReviews = await _context.TechnicalFeasibilityReview.AsNoTracking()
                         .Where(tr => removedItemIds.Contains(tr.SalesOrderItemId) && !tr.IsDelete && tr.IsActive && approvedReviewStatusIds.Contains(tr.StatusId))
-                        .AnyAsync(cancellationToken);
+                        .AnyAsync(ct);
                     if (hasApprovedLineReviews)
                         return Result.Failure("Cannot remove order line(s) that already have approved technical reviews.");
 
                     // Soft-delete pending reviews for removed lines so they disappear from technical review queue
                     var pendingLineReviews = await _context.TechnicalFeasibilityReview
                         .Where(r => removedItemIds.Contains(r.SalesOrderItemId) && !r.IsDelete)
-                        .ToListAsync(cancellationToken);
+                        .ToListAsync(ct);
                     foreach (var rev in pendingLineReviews)
                     {
                         rev.IsDelete = true;
@@ -250,7 +249,7 @@ public class UpdateSalesOrderCommandHandler : IRequestHandler<UpdateSalesOrderCo
             {
                 var reviewsToCancel = await _context.TechnicalFeasibilityReview
                     .Where(tr => existingOrderLineIds.Contains(tr.SalesOrderItemId) && !tr.IsDelete)
-                    .ToListAsync(cancellationToken);
+                    .ToListAsync(ct);
 
                 foreach (var r in reviewsToCancel)
                 {
@@ -261,15 +260,8 @@ public class UpdateSalesOrderCommandHandler : IRequestHandler<UpdateSalesOrderCo
                 }
             }
 
-            await _context.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-
+            await _context.SaveChangesAsync(ct);
             return Result.Success("Sales order updated successfully.");
-        }
-        catch (Exception ex)
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            return Result.Failure($"Failed to update sales order: {ex.Message}");
-        }
+        }, cancellationToken);
     }
 }

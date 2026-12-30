@@ -34,191 +34,187 @@ public class UpdateDieTrialCommandHandler : IRequestHandler<UpdateDieTrialComman
 
     public async Task<Result> Handle(UpdateDieTrialCommand request, CancellationToken cancellationToken)
     {
-        var entity = await _context.DieTrial
-            .FirstOrDefaultAsync(d => d.Id == request.Dto.Id && !d.IsDelete, cancellationToken);
-        if (entity == null)
-            return Result.Failure("Die Trial record not found.");
-
-        if (_guardService != null)
+        return await _context.ExecuteInTransactionAsync(async ct =>
         {
-            var cap = await _guardService.GetDieTrialCapabilityAsync(entity.Id, cancellationToken);
-            if (!cap.CanEdit)
-                return Result.Failure(cap.ActionLockReason ?? "This Die Trial record is locked and cannot be edited.");
-            if (entity.IsActive && !request.Dto.IsActive && !cap.CanToggleActive)
-                return Result.Failure(cap.ActionLockReason ?? "Cannot deactivate Die Trial in its current status.");
-        }
+            var entity = await _context.DieTrial
+                .FirstOrDefaultAsync(d => d.Id == request.Dto.Id && !d.IsDelete, ct);
+            if (entity == null)
+                return Result.Failure("Die Trial record not found.");
 
-        var plant = await _context.Plant.AsNoTracking()
-            .FirstOrDefaultAsync(p => p.Id == request.Dto.PlantId && !p.IsDelete, cancellationToken);
-        if (plant == null || plant.BranchId != request.Dto.BranchId)
-            return Result.Failure("Selected plant does not belong to the selected branch.");
-
-        var prep = await _context.DiePreparation.AsNoTracking()
-            .FirstOrDefaultAsync(dp => dp.Id == request.Dto.DiePreparationId && !dp.IsDelete, cancellationToken);
-        if (prep == null || prep.BranchId != request.Dto.BranchId)
-            return Result.Failure("Selected die preparation does not belong to the selected branch.");
-
-        bool isNewManufacture = string.Equals(prep.PreparationType, "NEW_MANUFACTURE", StringComparison.OrdinalIgnoreCase);
-        int effectiveTfrId = isNewManufacture ? request.Dto.TechnicalFeasibilityReviewId : 0;
-
-        if (effectiveTfrId > 0)
-        {
-            var tfr = await _context.TechnicalFeasibilityReview.AsNoTracking()
-                .FirstOrDefaultAsync(t => t.Id == effectiveTfrId && !t.IsDelete, cancellationToken);
-            if (tfr == null || tfr.BranchId != request.Dto.BranchId)
-                return Result.Failure("Selected technical review does not belong to the selected branch.");
-        }
-
-        var user = await _context.Users.AsNoTracking()
-            .FirstOrDefaultAsync(u => u.Id == request.Dto.PerformedByUserId && !u.IsDelete, cancellationToken);
-        if (user == null)
-            return Result.Failure("Conducting engineer/operator does not exist.");
-
-        var resultStatus = await _context.StatusMaster.AsNoTracking()
-            .FirstOrDefaultAsync(s => s.Id == request.Dto.ResultStatusId && !s.IsDelete, cancellationToken);
-        if (resultStatus == null)
-            return Result.Failure("Selected trial result status does not exist.");
-
-        if (request.Dto.RetestOfDieTrialId.HasValue && request.Dto.RetestOfDieTrialId.Value > 0)
-        {
-            if (request.Dto.RetestOfDieTrialId.Value == request.Dto.Id)
-                return Result.Failure("A trial cannot be a retest of itself.");
-
-            var priorTrial = await _context.DieTrial.AsNoTracking()
-                .FirstOrDefaultAsync(t => t.Id == request.Dto.RetestOfDieTrialId.Value && !t.IsDelete, cancellationToken);
-            if (priorTrial == null || priorTrial.BranchId != request.Dto.BranchId)
-                return Result.Failure("Referenced previous trial does not belong to the selected branch.");
-        }
-
-        var exists = await _context.DieTrial
-            .AnyAsync(d => d.Id != request.Dto.Id &&
-                           d.BranchId == request.Dto.BranchId &&
-                           d.TrialNo.ToLower() == request.Dto.TrialNo.Trim().ToLower() &&
-                           !d.IsDelete, cancellationToken);
-        if (exists)
-            return Result.Failure($"Trial No '{request.Dto.TrialNo}' already exists in this branch.");
-
-        bool isPass = request.Dto.HasPass ||
-                      string.Equals(resultStatus.StatusCode, "PASS", StringComparison.OrdinalIgnoreCase) ||
-                      string.Equals(resultStatus.StatusName, "Feasible (Passed)", StringComparison.OrdinalIgnoreCase);
-
-        bool isDieBroken = request.Dto.HasBrock || request.Dto.IsDieBroken;
-        bool correctionRequired = request.Dto.CorrectionRequired;
-        bool directPreparationRequired = request.Dto.DirectPreparationRequired;
-        bool remakeRequired = request.Dto.RemakeRequired;
-
-        if (!request.Dto.IsActive &&
-            (isDieBroken || correctionRequired ||
-             string.Equals(resultStatus.StatusCode, StatusConstants.Codes.Correction, StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(resultStatus.StatusCode, StatusConstants.Codes.UnderCorrection, StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(resultStatus.StatusCode, StatusConstants.Codes.Washing, StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(resultStatus.StatusCode, StatusConstants.Codes.Broken, StringComparison.OrdinalIgnoreCase)))
-        {
-            return Result.Failure("Cannot mark Die Trial as Inactive while the die is in Correction or Broken state.");
-        }
-
-        int finalResultStatusId = request.Dto.ResultStatusId;
-
-        if (isPass)
-        {
-            correctionRequired = false;
-            directPreparationRequired = false;
-            remakeRequired = false;
-            isDieBroken = false;
-
-            var approvedStatus = await _context.StatusMaster.AsNoTracking()
-                .Where(s => s.StatusGroup == StatusConstants.Groups.DieTrial && s.StatusCode == StatusConstants.Codes.Approved && !s.IsDelete && (s.BranchId == request.Dto.BranchId || s.BranchId == 1))
-                .OrderByDescending(s => s.BranchId == request.Dto.BranchId)
-                .FirstOrDefaultAsync(cancellationToken)
-                ?? await _context.StatusMaster.AsNoTracking()
-                    .FirstOrDefaultAsync(s => s.StatusGroup == StatusConstants.Groups.DieTrial && s.StatusCode == StatusConstants.Codes.Pass && !s.IsDelete && (s.BranchId == request.Dto.BranchId || s.BranchId == 1), cancellationToken);
-            if (approvedStatus != null)
+            if (_guardService != null)
             {
-                finalResultStatusId = approvedStatus.Id;
+                var cap = await _guardService.GetDieTrialCapabilityAsync(entity.Id, ct);
+                if (!cap.CanEdit)
+                    return Result.Failure(cap.ActionLockReason ?? "This Die Trial record is locked and cannot be edited.");
+                if (entity.IsActive && !request.Dto.IsActive && !cap.CanToggleActive)
+                    return Result.Failure(cap.ActionLockReason ?? "Cannot deactivate Die Trial in its current status.");
             }
-        }
-        else if (isDieBroken)
-        {
-            isPass = false;
-            correctionRequired = false;
-            var brokenStatus = await _context.StatusMaster.AsNoTracking()
-                .Where(s => s.StatusGroup == StatusConstants.Groups.DieTrial && (s.StatusCode == StatusConstants.Codes.Broken || s.StatusCode == StatusConstants.Codes.Fail) && !s.IsDelete && (s.BranchId == request.Dto.BranchId || s.BranchId == 1))
-                .OrderByDescending(s => s.StatusCode == StatusConstants.Codes.Broken)
-                .FirstOrDefaultAsync(cancellationToken);
-            if (brokenStatus != null)
+
+            var plant = await _context.Plant.AsNoTracking()
+                .FirstOrDefaultAsync(p => p.Id == request.Dto.PlantId && !p.IsDelete, ct);
+            if (plant == null || plant.BranchId != request.Dto.BranchId)
+                return Result.Failure("Selected plant does not belong to the selected branch.");
+
+            var prep = await _context.DiePreparation.AsNoTracking()
+                .FirstOrDefaultAsync(dp => dp.Id == request.Dto.DiePreparationId && !dp.IsDelete, ct);
+            if (prep == null || prep.BranchId != request.Dto.BranchId)
+                return Result.Failure("Selected die preparation does not belong to the selected branch.");
+
+            bool isNewManufacture = string.Equals(prep.PreparationType, "NEW_MANUFACTURE", StringComparison.OrdinalIgnoreCase);
+            int effectiveTfrId = isNewManufacture ? request.Dto.TechnicalFeasibilityReviewId : 0;
+
+            if (effectiveTfrId > 0)
             {
-                finalResultStatusId = brokenStatus.Id;
+                var tfr = await _context.TechnicalFeasibilityReview.AsNoTracking()
+                    .FirstOrDefaultAsync(t => t.Id == effectiveTfrId && !t.IsDelete, ct);
+                if (tfr == null || tfr.BranchId != request.Dto.BranchId)
+                    return Result.Failure("Selected technical review does not belong to the selected branch.");
             }
-        }
-        else if (correctionRequired)
-        {
-            isPass = false;
-            isDieBroken = false;
-            var correctionStatus = await _context.StatusMaster.AsNoTracking()
-                .Where(s => s.StatusGroup == StatusConstants.Groups.DieTrial && (s.StatusCode == StatusConstants.Codes.Correction || s.StatusCode == StatusConstants.Codes.Conditional || s.StatusCode == StatusConstants.Codes.RetestRequired) && !s.IsDelete && (s.BranchId == request.Dto.BranchId || s.BranchId == 1))
-                .OrderByDescending(s => s.StatusCode == StatusConstants.Codes.Correction)
-                .FirstOrDefaultAsync(cancellationToken);
-            if (correctionStatus != null)
+
+            var user = await _context.Users.AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Id == request.Dto.PerformedByUserId && !u.IsDelete, ct);
+            if (user == null)
+                return Result.Failure("Conducting engineer/operator does not exist.");
+
+            var resultStatus = await _context.StatusMaster.AsNoTracking()
+                .FirstOrDefaultAsync(s => s.Id == request.Dto.ResultStatusId && !s.IsDelete, ct);
+            if (resultStatus == null)
+                return Result.Failure("Selected trial result status does not exist.");
+
+            if (request.Dto.RetestOfDieTrialId.HasValue && request.Dto.RetestOfDieTrialId.Value > 0)
             {
-                finalResultStatusId = correctionStatus.Id;
+                if (request.Dto.RetestOfDieTrialId.Value == request.Dto.Id)
+                    return Result.Failure("A trial cannot be a retest of itself.");
+
+                var priorTrial = await _context.DieTrial.AsNoTracking()
+                    .FirstOrDefaultAsync(t => t.Id == request.Dto.RetestOfDieTrialId.Value && !t.IsDelete, ct);
+                if (priorTrial == null || priorTrial.BranchId != request.Dto.BranchId)
+                    return Result.Failure("Referenced previous trial does not belong to the selected branch.");
             }
-        }
 
-        int? dieId = request.Dto.DieId > 0 ? request.Dto.DieId : prep.DieId;
+            var exists = await _context.DieTrial
+                .AnyAsync(d => d.Id != request.Dto.Id &&
+                               d.BranchId == request.Dto.BranchId &&
+                               d.TrialNo.ToLower() == request.Dto.TrialNo.Trim().ToLower() &&
+                               !d.IsDelete, ct);
+            if (exists)
+                return Result.Failure($"Trial No '{request.Dto.TrialNo}' already exists in this branch.");
 
-        entity.TrialNo = request.Dto.TrialNo.Trim();
-        entity.BranchId = request.Dto.BranchId;
-        entity.PlantId = request.Dto.PlantId;
-        entity.DieId = dieId;
-        entity.DiePreparationId = request.Dto.DiePreparationId;
-        entity.TechnicalFeasibilityReviewId = effectiveTfrId > 0 ? effectiveTfrId : null;
-        entity.LocationId = request.Dto.LocationId > 0 ? request.Dto.LocationId : null;
-        entity.TrialDate = request.Dto.TrialDate;
-        entity.PerformedByUserId = request.Dto.PerformedByUserId;
-        entity.ResultStatusId = finalResultStatusId;
-        entity.RetestOfDieTrialId = request.Dto.RetestOfDieTrialId > 0 ? request.Dto.RetestOfDieTrialId : null;
-        entity.CorrectionRequired = correctionRequired;
-        entity.DirectPreparationRequired = directPreparationRequired;
-        entity.RemakeRequired = remakeRequired;
-        entity.IsDieBroken = isDieBroken;
-        entity.HasPass = isPass;
-        entity.HasBrock = isDieBroken;
-        entity.ReasonCodeId = request.Dto.ReasonCodeId > 0 ? request.Dto.ReasonCodeId : null;
-        entity.AttachmentData = request.Dto.AttachmentData;
-        entity.Remarks = request.Dto.Remarks;
-        entity.IsActive = request.Dto.IsActive;
-        entity.UpdatedBy = request.Dto.UpdatedBy > 0 ? request.Dto.UpdatedBy : 1;
-        entity.UpdatedOn = DateTime.UtcNow;
+            bool isPass = request.Dto.HasPass ||
+                          string.Equals(resultStatus.StatusCode, "PASS", StringComparison.OrdinalIgnoreCase) ||
+                          string.Equals(resultStatus.StatusName, "Feasible (Passed)", StringComparison.OrdinalIgnoreCase);
 
-        await using var tx = await _context.BeginTransactionIfRelationalAsync(cancellationToken);
+            bool isDieBroken = request.Dto.HasBrock || request.Dto.IsDieBroken;
+            bool correctionRequired = request.Dto.CorrectionRequired;
+            bool directPreparationRequired = request.Dto.DirectPreparationRequired;
+            bool remakeRequired = request.Dto.RemakeRequired;
 
-        await DieTrialWorkflowHelper.ApplyTrialOutcomeAsync(
-            _context,
-            entity,
-            dieId,
-            isPass,
-            correctionRequired,
-            request.Dto.UpdatedBy,
-            cancellationToken,
-            _docNoGenerator);
+            if (!request.Dto.IsActive &&
+                (isDieBroken || correctionRequired ||
+                 string.Equals(resultStatus.StatusCode, StatusConstants.Codes.Correction, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(resultStatus.StatusCode, StatusConstants.Codes.UnderCorrection, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(resultStatus.StatusCode, StatusConstants.Codes.Washing, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(resultStatus.StatusCode, StatusConstants.Codes.Broken, StringComparison.OrdinalIgnoreCase)))
+            {
+                return Result.Failure("Cannot mark Die Trial as Inactive while the die is in Correction or Broken state.");
+            }
 
-        // Reset all trial flags after applying Correction or Broken so retrial starts clean
-        if (!isPass && (correctionRequired || isDieBroken))
-        {
-            entity.CorrectionRequired = false;
-            entity.HasPass = false;
-            entity.IsDieBroken = false;
-            entity.HasBrock = false;
-            entity.DirectPreparationRequired = false;
-            entity.RemakeRequired = false;
-        }
+            int finalResultStatusId = request.Dto.ResultStatusId;
 
-        await _context.SaveChangesAsync(cancellationToken);
-        if (tx != null)
-        {
-            await tx.CommitAsync(cancellationToken);
-        }
+            if (isPass)
+            {
+                correctionRequired = false;
+                directPreparationRequired = false;
+                remakeRequired = false;
+                isDieBroken = false;
 
-        return Result.Success();
+                var approvedStatus = await _context.StatusMaster.AsNoTracking()
+                    .Where(s => s.StatusGroup == StatusConstants.Groups.DieTrial && s.StatusCode == StatusConstants.Codes.Approved && !s.IsDelete && (s.BranchId == request.Dto.BranchId || s.BranchId == 1))
+                    .OrderByDescending(s => s.BranchId == request.Dto.BranchId)
+                    .FirstOrDefaultAsync(ct)
+                    ?? await _context.StatusMaster.AsNoTracking()
+                        .FirstOrDefaultAsync(s => s.StatusGroup == StatusConstants.Groups.DieTrial && s.StatusCode == StatusConstants.Codes.Pass && !s.IsDelete && (s.BranchId == request.Dto.BranchId || s.BranchId == 1), ct);
+                if (approvedStatus != null)
+                {
+                    finalResultStatusId = approvedStatus.Id;
+                }
+            }
+            else if (isDieBroken)
+            {
+                isPass = false;
+                correctionRequired = false;
+                var brokenStatus = await _context.StatusMaster.AsNoTracking()
+                    .Where(s => s.StatusGroup == StatusConstants.Groups.DieTrial && (s.StatusCode == StatusConstants.Codes.Broken || s.StatusCode == StatusConstants.Codes.Fail) && !s.IsDelete && (s.BranchId == request.Dto.BranchId || s.BranchId == 1))
+                    .OrderByDescending(s => s.StatusCode == StatusConstants.Codes.Broken)
+                    .FirstOrDefaultAsync(ct);
+                if (brokenStatus != null)
+                {
+                    finalResultStatusId = brokenStatus.Id;
+                }
+            }
+            else if (correctionRequired)
+            {
+                isPass = false;
+                isDieBroken = false;
+                var correctionStatus = await _context.StatusMaster.AsNoTracking()
+                    .Where(s => s.StatusGroup == StatusConstants.Groups.DieTrial && (s.StatusCode == StatusConstants.Codes.Correction || s.StatusCode == StatusConstants.Codes.Conditional || s.StatusCode == StatusConstants.Codes.RetestRequired) && !s.IsDelete && (s.BranchId == request.Dto.BranchId || s.BranchId == 1))
+                    .OrderByDescending(s => s.StatusCode == StatusConstants.Codes.Correction)
+                    .FirstOrDefaultAsync(ct);
+                if (correctionStatus != null)
+                {
+                    finalResultStatusId = correctionStatus.Id;
+                }
+            }
+
+            int? dieId = request.Dto.DieId > 0 ? request.Dto.DieId : prep.DieId;
+
+            entity.TrialNo = request.Dto.TrialNo.Trim();
+            entity.BranchId = request.Dto.BranchId;
+            entity.PlantId = request.Dto.PlantId;
+            entity.DieId = dieId;
+            entity.DiePreparationId = request.Dto.DiePreparationId;
+            entity.TechnicalFeasibilityReviewId = effectiveTfrId > 0 ? effectiveTfrId : null;
+            entity.LocationId = request.Dto.LocationId > 0 ? request.Dto.LocationId : null;
+            entity.TrialDate = request.Dto.TrialDate;
+            entity.PerformedByUserId = request.Dto.PerformedByUserId;
+            entity.ResultStatusId = finalResultStatusId;
+            entity.RetestOfDieTrialId = request.Dto.RetestOfDieTrialId > 0 ? request.Dto.RetestOfDieTrialId : null;
+            entity.CorrectionRequired = correctionRequired;
+            entity.DirectPreparationRequired = directPreparationRequired;
+            entity.RemakeRequired = remakeRequired;
+            entity.IsDieBroken = isDieBroken;
+            entity.HasPass = isPass;
+            entity.HasBrock = isDieBroken;
+            entity.ReasonCodeId = request.Dto.ReasonCodeId > 0 ? request.Dto.ReasonCodeId : null;
+            entity.AttachmentData = request.Dto.AttachmentData;
+            entity.Remarks = request.Dto.Remarks;
+            entity.IsActive = request.Dto.IsActive;
+            entity.UpdatedBy = request.Dto.UpdatedBy > 0 ? request.Dto.UpdatedBy : 1;
+            entity.UpdatedOn = DateTime.UtcNow;
+
+            await DieTrialWorkflowHelper.ApplyTrialOutcomeAsync(
+                _context,
+                entity,
+                dieId,
+                isPass,
+                correctionRequired,
+                request.Dto.UpdatedBy,
+                ct,
+                _docNoGenerator);
+
+            // Reset all trial flags after applying Correction or Broken so retrial starts clean
+            if (!isPass && (correctionRequired || isDieBroken))
+            {
+                entity.CorrectionRequired = false;
+                entity.HasPass = false;
+                entity.IsDieBroken = false;
+                entity.HasBrock = false;
+                entity.DirectPreparationRequired = false;
+                entity.RemakeRequired = false;
+            }
+
+            await _context.SaveChangesAsync(ct);
+            return Result.Success();
+        }, cancellationToken);
     }
 }

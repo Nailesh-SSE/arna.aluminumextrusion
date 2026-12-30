@@ -14,7 +14,13 @@ public class QualityCheckConfiguration : IEntityTypeConfiguration<QualityCheck>
         builder.HasKey(q => q.Id).HasName("PK_QualityCheck");
         builder.Property(q => q.Id).ValueGeneratedOnAdd();
 
-        builder.Property(q => q.BranchId).IsRequired();
+                builder.Property(q => q.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(q => q.CompanyId)
+            .HasConstraintName("FK_QualityCheck_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(q => q.BranchId).IsRequired();
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(q => q.BranchId)

@@ -14,7 +14,13 @@ public class AlloyConfiguration : IEntityTypeConfiguration<Alloy>
         builder.HasKey(a => a.Id).HasName("PK_Alloy");
         builder.Property(a => a.Id).ValueGeneratedOnAdd();
 
-        builder.Property(a => a.BranchId).IsRequired();
+                builder.Property(a => a.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(a => a.CompanyId)
+            .HasConstraintName("FK_Alloy_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(a => a.BranchId).IsRequired();
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(a => a.BranchId)

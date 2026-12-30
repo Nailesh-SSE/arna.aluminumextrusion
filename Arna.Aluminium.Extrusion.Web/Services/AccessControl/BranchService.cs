@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos;
 using Arna.Aluminium.Extrusion.Share.Models;
 using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl;
@@ -10,7 +10,7 @@ public class BranchService : IBranchService
 {
     private readonly HttpService _http;
     private const string BaseUrl = "api/branch";
-    private static readonly ConcurrentDictionary<string, (DateTime Expiry, List<BranchDto> Data)> _cache = new();
+    private readonly ConcurrentDictionary<string, (DateTime Expiry, List<BranchDto> Data)> _cache = new();
 
     public BranchService(HttpService http) => _http = http;
 

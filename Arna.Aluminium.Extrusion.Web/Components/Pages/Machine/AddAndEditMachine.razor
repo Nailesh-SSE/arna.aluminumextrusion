@@ -85,37 +85,15 @@ else
                         </div>
 
                         <div class="row g-3">
-                            @if (ShouldDisplayBranchField)
-                            {
-                                <div class="col-12 col-md-4">
-                                    <label class="form-label">Branch <span class="text-danger">*</span></label>
-                                    <SearchableSelect TValue="int"
-                                                      Value="model.BranchId"
-                                                      ValueChanged="OnBranchChanged"
-                                                      For="@(() => model.BranchId)"
-                                                      Options="@(branchList.Select(c => new SelectOption<int>(c.Id, c.BranchName)))"
-                                                      Placeholder="-- Select Branch --" />
-                                    <div class="text-danger small mt-1">
-                                        <ValidationMessage For="@(() => model.BranchId)" />
-                                    </div>
-                                </div>
-                            }
-
-                            @if (ShouldDisplayPlantField)
-                            {
-                                <div class="col-12 col-md-4">
-                                    <label class="form-label">Plant <span class="text-danger">*</span></label>
-                                    <SearchableSelect TValue="int"
-                                                      Value="model.PlantId"
-                                                      ValueChanged="OnPlantChanged"
-                                                      For="@(() => model.PlantId)"
-                                                      Options="@(filteredPlantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))"
-                                                      Placeholder="-- Select Plant --" />
-                                    <div class="text-danger small mt-1">
-                                        <ValidationMessage For="@(() => model.PlantId)" />
-                                    </div>
-                                </div>
-                            }
+                            <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                              @bind-BranchId="model.BranchId"
+                                              @bind-PlantId="model.PlantId"
+                                              OnScopeChanged="OnScopeChanged"
+                                              ColumnClass="col-12 col-md-4" />
+                            <div class="col-12 text-danger small mt-0">
+                                <ValidationMessage For="@(() => model.BranchId)" />
+                                <ValidationMessage For="@(() => model.PlantId)" />
+                            </div>
 
                             <div class="col-12 col-md-4">
                                 <label class="form-label">Machine Type <span class="text-danger">*</span></label>
@@ -281,6 +259,7 @@ else
     private bool IsEdit => Id > 0;
 
     private MachineViewModel model = new();
+    private int selectedCompanyId;
     private List<BranchDto> branchList = new();
     private List<PlantDto> allPlantList = new();
     private List<PlantDto> filteredPlantList = new();
@@ -451,10 +430,19 @@ else
         }
     }
 
+    private void OnScopeChanged()
+    {
+        FilterLookups(model.BranchId, model.PlantId);
+        if (!filteredPlantList.Any(p => p.Id == model.PlantId))
+            model.PlantId = filteredPlantList.FirstOrDefault()?.Id ?? 0;
+    }
+
     private void OnBranchChanged(int compId)
     {
         model.BranchId = compId;
         FilterLookups(compId, model.PlantId);
+        if (!filteredPlantList.Any(p => p.Id == model.PlantId))
+            model.PlantId = filteredPlantList.FirstOrDefault()?.Id ?? 0;
     }
 
     private void OnPlantChanged(int plantId)

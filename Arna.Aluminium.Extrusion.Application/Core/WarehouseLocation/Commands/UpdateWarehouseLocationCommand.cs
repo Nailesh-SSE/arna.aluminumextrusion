@@ -28,6 +28,11 @@ public class UpdateWarehouseLocationCommandHandler : IRequestHandler<UpdateWareh
         if (entity == null)
             return Result.Failure("Warehouse Location not found.");
 
+        var warehouseExists = await _context.Warehouse.AsNoTracking()
+            .AnyAsync(w => w.Id == request.Dto.WarehouseId && !w.IsDelete, cancellationToken);
+        if (!warehouseExists)
+            return Result.Failure("Selected parent warehouse does not exist.");
+
         var exists = await _context.WarehouseLocation
             .AnyAsync(l => l.WarehouseId == request.Dto.WarehouseId &&
                            l.LocationCode.ToLower() == request.Dto.LocationCode.Trim().ToLower() &&

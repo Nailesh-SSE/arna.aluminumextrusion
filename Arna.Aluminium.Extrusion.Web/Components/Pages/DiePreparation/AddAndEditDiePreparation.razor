@@ -108,6 +108,12 @@ else
                         </div>
 
                         <div class="row g-3">
+                            <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                              @bind-BranchId="model.BranchId"
+                                              @bind-PlantId="model.PlantId"
+                                              OnScopeChanged="OnOrgScopeChangedAsync"
+                                              Disabled="@IsViewMode"
+                                              ColumnClass="col-12 col-md-4" />
                             <div class="col-12 col-md-4">
                                 <label class="form-label fw-semibold">Preparation Number <span class="text-danger">*</span></label>
                                 <InputText class="form-control" @bind-Value="model.PreparationNo" disabled="@IsViewMode" placeholder="e.g. PREP-2026-0001" />
@@ -153,20 +159,6 @@ else
                                                   Disabled="@IsViewMode" />
                                 <ValidationMessage For="@(() => model.PreparationType)" class="text-danger small" />
                             </div>
-
-                            @if (ShouldDisplayPlantField)
-                            {
-                                <div class="col-12 col-md-4">
-                                    <label class="form-label fw-semibold">Toolroom Plant <span class="text-danger">*</span></label>
-                                    <SearchableSelect TValue="int"
-                                                      @bind-Value="model.PlantId"
-                                                      For="@(() => model.PlantId)"
-                                                      Options="@(plantList.Select(pl => new SelectOption<int>(pl.Id, pl.PlantName)))"
-                                                      Placeholder="-- Select Plant --"
-                                                      Disabled="@IsViewMode" />
-                                    <ValidationMessage For="@(() => model.PlantId)" class="text-danger small" />
-                                </div>
-                            }
 
                             <div class="col-12 col-md-4">
                                 <label class="form-label fw-semibold">Responsible Technician <span class="text-danger">*</span></label>
@@ -418,6 +410,7 @@ else
         OnDieSelectionChanged();
     }
     private DiePreparationViewModel model = new();
+    private int selectedCompanyId;
     private DiePreparationViewModel originalModel = new();
     private List<PlantDto> plantList = new();
     private List<DieMasterDto> dieList = new();
@@ -601,9 +594,24 @@ else
         StateHasChanged();
     }
 
+    private async Task OnOrgScopeChangedAsync()
+    {
+        var branchId = model.BranchId;
+        var plantId = model.PlantId;
+        var dieTask = DieService.GetAllAsync(branchId, plantId);
+        var statusTask = StatusService.GetByGroupAsync("DIE_PREPARATION", branchId);
+        var userTask = UserService.GetUsersAsync(branchId);
+        await Task.WhenAll(dieTask, statusTask, userTask);
+        dieList = dieTask.Result ?? new();
+        statusList = statusTask.Result ?? new();
+        userList = userTask.Result ?? new();
+        StateHasChanged();
+    }
+
     private bool HasFormChanged()
     {
         return model.PreparationNo != originalModel.PreparationNo ||
+               model.BranchId != originalModel.BranchId ||
                model.DieId != originalModel.DieId ||
                model.PlantId != originalModel.PlantId ||
                model.PreparedByUserId != originalModel.PreparedByUserId ||
@@ -695,6 +703,7 @@ else
                     CavityCount = model.CavityCount > 0 ? model.CavityCount : 1,
                     SendToRepair = model.SendToRepair,
                     HasReadyForTrial = model.HasReadyForTrial,
+                    IsBrokenDuringWashing = model.IsBrokenDuringWashing,
                     StatusId = model.StatusId,
                     IsActive = model.IsActive,
                     CreatedBy = UserSessionState.UserId
@@ -730,6 +739,7 @@ else
                     CavityCount = model.CavityCount > 0 ? model.CavityCount : 1,
                     SendToRepair = model.SendToRepair,
                     HasReadyForTrial = model.HasReadyForTrial,
+                    IsBrokenDuringWashing = model.IsBrokenDuringWashing,
                     StatusId = model.StatusId,
                     IsActive = model.IsActive,
                     UpdatedBy = UserSessionState.UserId

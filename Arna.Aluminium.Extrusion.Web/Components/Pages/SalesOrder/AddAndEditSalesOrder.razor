@@ -108,20 +108,14 @@ else
                         </div>
 
                         <div class="row g-3">
-                            @if (ShouldDisplayBranchField)
-                            {
-                                <div class="col-md-3">
-                                    <label class="form-label erp-field-label">Branch <span class="text-danger">*</span></label>
-                                    <SearchableSelect TValue="int" Value="@model.BranchId" ValueChanged="OnBranchSelectedAsync" For="@(() => model.BranchId)" Options="@branchOptions" Placeholder="-- Select Branch --" Disabled="@IsViewMode" />
-                                    <ValidationMessage For="@(() => model.BranchId)" class="text-danger small" />
-                                </div>
-                            }
-
-                            <div class="col-md-3">
-                                <label class="form-label erp-field-label">Manufacturing Plant <span class="text-danger">*</span></label>
-                                <SearchableSelect TValue="int" @bind-Value="model.PlantId" For="@(() => model.PlantId)" Options="@plantOptions" Placeholder="-- Select Plant --" Disabled="@IsViewMode" />
-                                <ValidationMessage For="@(() => model.PlantId)" class="text-danger small" />
-                            </div>
+                            <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                              @bind-BranchId="model.BranchId"
+                                              @bind-PlantId="model.PlantId"
+                                              OnScopeChanged="OnOrgScopeChangedAsync"
+                                              Disabled="@IsViewMode"
+                                              ColumnClass="col-md-3" />
+                            <ValidationMessage For="@(() => model.BranchId)" class="text-danger small" />
+                            <ValidationMessage For="@(() => model.PlantId)" class="text-danger small" />
 
                             <div class="col-md-3">
                                 <FormInput Label="Sales Order No" Required="true" FilterMode="InputFilterMode.Code" AutoUpperCase="true" MaxLength="50" Placeholder="e.g. SO-2026-001" @bind-Value="model.OrderNo" For="@(() => model.OrderNo)" Disabled="@IsViewMode" />
@@ -664,6 +658,8 @@ else
 
     #region Form Model & Master Data Collections
     private SalesOrderViewModel model = new();
+    private int selectedCompanyId;
+    private int _lastLoadedBranchId;
     private string minDateString = DateTime.Today.ToString("yyyy-MM-dd");
     private List<BranchDto> branchList = new();
     private List<PlantDto> plantList = new();
@@ -978,6 +974,7 @@ else
                 customerAddresses = customerAddresses.Where(a => a.IsActive || a.Id == model.ShipToAddressId).ToList();
                 UpdateAddressOptions();
             }
+            _lastLoadedBranchId = model.BranchId;
         }
         catch (Exception ex)
         {
@@ -1034,6 +1031,20 @@ else
                 $"[{a.AddressType}] {a.Address}, {a.City} ({a.Pincode})",
                 a.IsDefault ? "(Default)" : null
             )).ToList();
+    }
+
+    private async Task OnOrgScopeChangedAsync()
+    {
+        if (model.BranchId == _lastLoadedBranchId)
+            return;
+
+        _lastLoadedBranchId = model.BranchId;
+        var savedPlantId = model.PlantId;
+        await OnBranchSelectedAsync(model.BranchId);
+        if (savedPlantId > 0 && plantList.Any(p => p.Id == savedPlantId))
+        {
+            model.PlantId = savedPlantId;
+        }
     }
 
     private async Task OnBranchSelectedAsync(int branchId)
@@ -1381,6 +1392,10 @@ else
         if (IsViewMode) return;
 
         CalculateOrderTotals();
+        if (!ShouldDisplayBranchField && CurrentBranchId > 0)
+            model.BranchId = CurrentBranchId;
+        if (!ShouldDisplayPlantField && CurrentPlantId.HasValue && CurrentPlantId.Value > 0)
+            model.PlantId = CurrentPlantId.Value;
         isSaving = true;
         errorMessage = null;
 

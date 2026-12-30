@@ -10,6 +10,12 @@ internal static class ModelBuilderPerformanceExtensions
         modelBuilder.Entity<DocumentSequence>(e =>
         {
             e.ToTable("DocumentSequence");
+            e.Property(x => x.CompanyId);
+            e.HasOne<Arna.Aluminium.Extrusion.Domain.Entities.AccessControl.Company>()
+                .WithMany()
+                .HasForeignKey(x => x.CompanyId)
+                .HasConstraintName("FK_DocumentSequence_Company")
+                .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.BranchId, x.PlantId, x.Prefix, x.PeriodKey }).IsUnique();
         });
 

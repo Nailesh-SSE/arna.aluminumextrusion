@@ -27,110 +27,109 @@ public class CreateSalesOrderCommandHandler : IRequestHandler<CreateSalesOrderCo
 
     public async Task<Result<int>> Handle(CreateSalesOrderCommand request, CancellationToken cancellationToken)
     {
-        var plant = await _context.Plant.AsNoTracking()
-            .FirstOrDefaultAsync(p => p.Id == request.Dto.PlantId && !p.IsDelete, cancellationToken);
-        if (plant == null || plant.BranchId != request.Dto.BranchId)
-            return Result<int>.Failure("Selected plant does not belong to the selected branch.");
-
-        var customer = await _context.Customer.AsNoTracking()
-            .FirstOrDefaultAsync(c => c.Id == request.Dto.CustomerId && !c.IsDelete, cancellationToken);
-        if (customer == null || customer.BranchId != request.Dto.BranchId)
-            return Result<int>.Failure("Selected customer does not belong to the selected branch.");
-
-        var address = await _context.CustomerDeliveryAddress.AsNoTracking()
-            .FirstOrDefaultAsync(a => a.Id == request.Dto.ShipToAddressId && !a.IsDelete, cancellationToken);
-        if (address == null || address.CustomerId != request.Dto.CustomerId)
-            return Result<int>.Failure("Selected delivery address does not belong to the selected customer.");
-
-        var orderNoExists = await _context.SalesOrder
-            .AnyAsync(o => o.BranchId == request.Dto.BranchId &&
-                           o.OrderNo.ToLower() == request.Dto.OrderNo.Trim().ToLower() &&
-                           !o.IsDelete, cancellationToken);
-        if (orderNoExists)
-            return Result<int>.Failure("A sales order with this order number already exists for the branch.");
-
-        if (request.Dto.Items == null || !request.Dto.Items.Any())
-            return Result<int>.Failure("A sales order must contain at least one order line.");
-
-        var duplicateLines = request.Dto.Items
-            .GroupBy(i => i.LineNo)
-            .Any(g => g.Count() > 1);
-        if (duplicateLines)
-            return Result<int>.Failure("Duplicate line numbers detected in order items.");
-
-        // If status not provided or 0, default to SO_NEW or first SALES_ORDER status
-        var statusId = request.Dto.StatusId;
-        if (statusId <= 0)
+        return await _context.ExecuteInTransactionAsync(async ct =>
         {
-            var defaultStatus = await _context.StatusMaster.AsNoTracking()
-                .FirstOrDefaultAsync(s => s.StatusGroup == "SALES_ORDER" && (s.StatusCode == "DRAFT" || s.StatusCode == "SO_NEW") && !s.IsDelete, cancellationToken)
-                ?? await _context.StatusMaster.AsNoTracking()
-                .FirstOrDefaultAsync(s => s.StatusGroup == "SALES_ORDER" && !s.IsDelete, cancellationToken);
-            if (defaultStatus != null) statusId = defaultStatus.Id;
-        }
+            var plant = await _context.Plant.AsNoTracking()
+                .FirstOrDefaultAsync(p => p.Id == request.Dto.PlantId && !p.IsDelete, ct);
+            if (plant == null || plant.BranchId != request.Dto.BranchId)
+                return Result<int>.Failure("Selected plant does not belong to the selected branch.");
 
-        var subTotal = request.Dto.SubTotal;
-        var taxAmount = request.Dto.TaxAmount;
-        var grandTotal = request.Dto.GrandTotal;
+            var customer = await _context.Customer.AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Id == request.Dto.CustomerId && !c.IsDelete, ct);
+            if (customer == null || customer.BranchId != request.Dto.BranchId)
+                return Result<int>.Failure("Selected customer does not belong to the selected branch.");
 
-        if (grandTotal <= 0 && request.Dto.Items != null && request.Dto.Items.Any())
-        {
-            decimal calcSub = 0;
-            decimal calcTax = 0;
-            decimal calcGrand = 0;
-            foreach (var i in request.Dto.Items)
+            var address = await _context.CustomerDeliveryAddress.AsNoTracking()
+                .FirstOrDefaultAsync(a => a.Id == request.Dto.ShipToAddressId && !a.IsDelete, ct);
+            if (address == null || address.CustomerId != request.Dto.CustomerId)
+                return Result<int>.Failure("Selected delivery address does not belong to the selected customer.");
+
+            var orderNoExists = await _context.SalesOrder
+                .AnyAsync(o => o.BranchId == request.Dto.BranchId &&
+                               o.OrderNo.ToLower() == request.Dto.OrderNo.Trim().ToLower() &&
+                               !o.IsDelete, ct);
+            if (orderNoExists)
+                return Result<int>.Failure("A sales order with this order number already exists for the branch.");
+
+            if (request.Dto.Items == null || !request.Dto.Items.Any())
+                return Result<int>.Failure("A sales order must contain at least one order line.");
+
+            var duplicateLines = request.Dto.Items
+                .GroupBy(i => i.LineNo)
+                .Any(g => g.Count() > 1);
+            if (duplicateLines)
+                return Result<int>.Failure("Duplicate line numbers detected in order items.");
+
+            // If status not provided or 0, default to SO_NEW or first SALES_ORDER status
+            var statusId = request.Dto.StatusId;
+            if (statusId <= 0)
             {
-                var taxable = Math.Max(0, i.OrderQuantity * i.UnitPrice);
-                var lineTax = i.TaxAmount > 0 ? i.TaxAmount : Math.Round(taxable * (i.TaxPercent / 100m), 2);
-                var lineTot = i.LineTotal > 0 ? i.LineTotal : Math.Round(taxable + lineTax, 2);
-
-                calcSub += taxable;
-                calcTax += lineTax;
-                calcGrand += lineTot;
+                var defaultStatus = await _context.StatusMaster.AsNoTracking()
+                    .FirstOrDefaultAsync(s => s.StatusGroup == "SALES_ORDER" && (s.StatusCode == "DRAFT" || s.StatusCode == "SO_NEW") && !s.IsDelete, ct)
+                    ?? await _context.StatusMaster.AsNoTracking()
+                    .FirstOrDefaultAsync(s => s.StatusGroup == "SALES_ORDER" && !s.IsDelete, ct);
+                if (defaultStatus != null) statusId = defaultStatus.Id;
             }
-            subTotal = Math.Round(calcSub, 2);
-            taxAmount = Math.Round(calcTax, 2);
-            grandTotal = Math.Round(calcGrand, 2);
-        }
 
-        var order = new Domain.Entities.Core.SalesOrder
-        {
-            BranchId = request.Dto.BranchId,
-            PlantId = request.Dto.PlantId,
-            OrderNo = request.Dto.OrderNo.Trim().ToUpper(),
-            CustomerId = request.Dto.CustomerId,
-            ShipToAddressId = request.Dto.ShipToAddressId,
-            CustomerPONo = string.IsNullOrWhiteSpace(request.Dto.CustomerPONo) ? null : request.Dto.CustomerPONo.Trim(),
-            CustomerPODate = request.Dto.CustomerPODate,
-            PaymentTerms = string.IsNullOrWhiteSpace(request.Dto.PaymentTerms) ? null : request.Dto.PaymentTerms.Trim(),
-            DeliveryTerms = string.IsNullOrWhiteSpace(request.Dto.DeliveryTerms) ? null : request.Dto.DeliveryTerms.Trim(),
-            TolerancePercent = request.Dto.TolerancePercent,
-            SubTotal = subTotal,
-            TaxAmount = taxAmount,
-            GrandTotal = grandTotal,
-            OrderDate = request.Dto.OrderDate,
-            RequiredDeliveryDate = request.Dto.RequiredDeliveryDate,
-            StatusId = statusId,
-            Remarks = string.IsNullOrWhiteSpace(request.Dto.Remarks) ? null : request.Dto.Remarks.Trim(),
-            IsActive = request.Dto.IsActive,
-            IsDelete = false,
-            CreatedBy = request.Dto.CreatedBy > 0 ? request.Dto.CreatedBy : 1,
-            CreatedOn = DateTime.Now,
-            UpdatedBy = request.Dto.CreatedBy > 0 ? request.Dto.CreatedBy : 1,
-            UpdatedOn = DateTime.Now
-        };
+            var subTotal = request.Dto.SubTotal;
+            var taxAmount = request.Dto.TaxAmount;
+            var grandTotal = request.Dto.GrandTotal;
 
-        using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
-        try
-        {
+            if (grandTotal <= 0 && request.Dto.Items != null && request.Dto.Items.Any())
+            {
+                decimal calcSub = 0;
+                decimal calcTax = 0;
+                decimal calcGrand = 0;
+                foreach (var i in request.Dto.Items)
+                {
+                    var taxable = Math.Max(0, i.OrderQuantity * i.UnitPrice);
+                    var lineTax = i.TaxAmount > 0 ? i.TaxAmount : Math.Round(taxable * (i.TaxPercent / 100m), 2);
+                    var lineTot = i.LineTotal > 0 ? i.LineTotal : Math.Round(taxable + lineTax, 2);
+
+                    calcSub += taxable;
+                    calcTax += lineTax;
+                    calcGrand += lineTot;
+                }
+                subTotal = Math.Round(calcSub, 2);
+                taxAmount = Math.Round(calcTax, 2);
+                grandTotal = Math.Round(calcGrand, 2);
+            }
+
+            var order = new Domain.Entities.Core.SalesOrder
+            {
+                BranchId = request.Dto.BranchId,
+                PlantId = request.Dto.PlantId,
+                OrderNo = request.Dto.OrderNo.Trim().ToUpper(),
+                CustomerId = request.Dto.CustomerId,
+                ShipToAddressId = request.Dto.ShipToAddressId,
+                CustomerPONo = string.IsNullOrWhiteSpace(request.Dto.CustomerPONo) ? null : request.Dto.CustomerPONo.Trim(),
+                CustomerPODate = request.Dto.CustomerPODate,
+                PaymentTerms = string.IsNullOrWhiteSpace(request.Dto.PaymentTerms) ? null : request.Dto.PaymentTerms.Trim(),
+                DeliveryTerms = string.IsNullOrWhiteSpace(request.Dto.DeliveryTerms) ? null : request.Dto.DeliveryTerms.Trim(),
+                TolerancePercent = request.Dto.TolerancePercent,
+                SubTotal = subTotal,
+                TaxAmount = taxAmount,
+                GrandTotal = grandTotal,
+                OrderDate = request.Dto.OrderDate,
+                RequiredDeliveryDate = request.Dto.RequiredDeliveryDate,
+                StatusId = statusId,
+                Remarks = string.IsNullOrWhiteSpace(request.Dto.Remarks) ? null : request.Dto.Remarks.Trim(),
+                IsActive = request.Dto.IsActive,
+                IsDelete = false,
+                CreatedBy = request.Dto.CreatedBy > 0 ? request.Dto.CreatedBy : 1,
+                CreatedOn = DateTime.Now,
+                UpdatedBy = request.Dto.CreatedBy > 0 ? request.Dto.CreatedBy : 1,
+                UpdatedOn = DateTime.Now
+            };
+
             _context.SalesOrder.Add(order);
-            await _context.SaveChangesAsync(cancellationToken);
+            await _context.SaveChangesAsync(ct);
 
             // Fetch default order item status if needed
             var defaultItemStatus = await _context.StatusMaster.AsNoTracking()
-                .FirstOrDefaultAsync(s => s.StatusGroup == "ORDER_ITEM" && (s.StatusCode == "PENDING_REVIEW" || s.StatusCode == "ITEM_PENDING_TECH_REVIEW") && !s.IsDelete, cancellationToken)
+                .FirstOrDefaultAsync(s => s.StatusGroup == "ORDER_ITEM" && (s.StatusCode == "PENDING_REVIEW" || s.StatusCode == "ITEM_PENDING_TECH_REVIEW") && !s.IsDelete, ct)
                 ?? await _context.StatusMaster.AsNoTracking()
-                .FirstOrDefaultAsync(s => s.StatusGroup == "ORDER_ITEM" && !s.IsDelete, cancellationToken);
+                .FirstOrDefaultAsync(s => s.StatusGroup == "ORDER_ITEM" && !s.IsDelete, ct);
 
             foreach (var itemDto in request.Dto.Items!)
             {
@@ -171,15 +170,8 @@ public class CreateSalesOrderCommandHandler : IRequestHandler<CreateSalesOrderCo
                 _context.SalesOrderItem.Add(item);
             }
 
-            await _context.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-
+            await _context.SaveChangesAsync(ct);
             return Result<int>.Success(order.Id, "Sales order created successfully.");
-        }
-        catch (Exception ex)
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            return Result<int>.Failure($"Failed to create sales order: {ex.Message}");
-        }
+        }, cancellationToken);
     }
 }

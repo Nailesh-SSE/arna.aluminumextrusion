@@ -41,7 +41,10 @@ public class CreateEntityRemarkCommandHandler : IRequestHandler<CreateEntityRema
         // Enforce organisational scope on backend (never trust caller alone)
         if (!user.IsGlobal)
         {
-            if (user.CompanyId.HasValue && user.CompanyId.Value > 0 && !user.BranchId.HasValue)
+            var isCompanyScopedMapping = await _context.UsersInRole.AsNoTracking()
+                .AnyAsync(ur => ur.UserId == user.Id && ur.IsActive && !ur.IsDelete && ur.AccessScope == Domain.Enums.AccessScope.Company, cancellationToken);
+
+            if ((isCompanyScopedMapping || !user.BranchId.HasValue) && user.CompanyId.HasValue && user.CompanyId.Value > 0)
             {
                 if (branch.CompanyId != user.CompanyId.Value)
                     return Result<int>.Failure("You are not authorized to log remarks for a branch outside your Company.");

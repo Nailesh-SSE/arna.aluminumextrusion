@@ -14,7 +14,13 @@ public class TemperConfiguration : IEntityTypeConfiguration<Temper>
         builder.HasKey(t => t.Id).HasName("PK_Temper");
         builder.Property(t => t.Id).ValueGeneratedOnAdd();
 
-        builder.Property(t => t.BranchId).IsRequired();
+                builder.Property(t => t.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(t => t.CompanyId)
+            .HasConstraintName("FK_Temper_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(t => t.BranchId).IsRequired();
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(t => t.BranchId)

@@ -19,22 +19,21 @@ public class DeleteFinishMasterCommandHandler : IRequestHandler<DeleteFinishMast
 
     public async Task<Result> Handle(DeleteFinishMasterCommand request, CancellationToken cancellationToken)
     {
-        var entity = await _context.FinishMaster
-            .FirstOrDefaultAsync(f => f.Id == request.Id && !f.IsDelete, cancellationToken);
-
-        if (entity == null)
-            return Result.Failure("Finish not found.");
-
-        using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
-        try
+        return await _context.ExecuteInTransactionAsync(async ct =>
         {
+            var entity = await _context.FinishMaster
+                .FirstOrDefaultAsync(f => f.Id == request.Id && !f.IsDelete, ct);
+
+            if (entity == null)
+                return Result.Failure("Finish not found.");
+
             entity.IsDelete = true;
             entity.IsActive = false;
             entity.UpdatedOn = DateTime.Now;
 
             var steps = await _context.FinishTreatmentMapping
                 .Where(s => s.FinishMasterId == request.Id && !s.IsDelete)
-                .ToListAsync(cancellationToken);
+                .ToListAsync(ct);
 
             foreach (var step in steps)
             {
@@ -43,15 +42,8 @@ public class DeleteFinishMasterCommandHandler : IRequestHandler<DeleteFinishMast
                 step.UpdatedOn = DateTime.Now;
             }
 
-            await _context.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-
+            await _context.SaveChangesAsync(ct);
             return Result.Success("Finish and associated treatment steps deleted successfully.");
-        }
-        catch (Exception ex)
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            return Result.Failure($"Failed to delete finish: {ex.Message}");
-        }
+        }, cancellationToken);
     }
 }

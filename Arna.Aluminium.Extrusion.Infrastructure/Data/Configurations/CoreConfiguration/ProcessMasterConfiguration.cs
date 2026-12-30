@@ -14,7 +14,13 @@ public class ProcessMasterConfiguration : IEntityTypeConfiguration<ProcessMaster
         builder.HasKey(p => p.Id).HasName("PK_ProcessMaster");
         builder.Property(p => p.Id).ValueGeneratedOnAdd();
 
-        builder.Property(p => p.BranchId).IsRequired();
+                builder.Property(p => p.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(p => p.CompanyId)
+            .HasConstraintName("FK_ProcessMaster_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(p => p.BranchId).IsRequired();
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(p => p.BranchId)

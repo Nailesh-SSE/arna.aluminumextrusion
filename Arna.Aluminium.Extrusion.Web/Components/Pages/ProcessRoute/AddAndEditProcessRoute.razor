@@ -121,49 +121,16 @@ else
                         </div>
 
                         <div class="row g-3">
-                            @if (ShouldDisplayBranchField)
-                            {
-                                <div class="col-12 col-md-4">
-                                    <label class="form-label">Branch <span class="text-danger">*</span></label>
-                                    @if (IsViewMode)
-                                    {
-                                        <input type="text" class="form-control bg-light" value="@model.BranchName" disabled />
-                                    }
-                                    else
-                                    {
-                                        <SearchableSelect TValue="int"
-                                                          Value="model.BranchId"
-                                                          ValueChanged="OnBranchChanged"
-                                                          Options="@(branchList.Select(c => new SelectOption<int>(c.Id, c.BranchName)))"
-                                                          Placeholder="-- Select Branch --" />
-                                        <div class="text-danger small mt-1">
-                                            <ValidationMessage For="@(() => model.BranchId)" />
-                                        </div>
-                                    }
-                                </div>
-                            }
-
-                            @if (ShouldDisplayPlantField)
-                            {
-                                <div class="col-12 col-md-4">
-                                    <label class="form-label">Plant <span class="text-danger">*</span></label>
-                                    @if (IsViewMode)
-                                    {
-                                        <input type="text" class="form-control bg-light" value="@model.PlantName" disabled />
-                                    }
-                                    else
-                                    {
-                                        <SearchableSelect TValue="int"
-                                                          Value="model.PlantId"
-                                                          ValueChanged="OnPlantChanged"
-                                                          Options="@(filteredPlantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))"
-                                                          Placeholder="-- Select Plant --" />
-                                        <div class="text-danger small mt-1">
-                                            <ValidationMessage For="@(() => model.PlantId)" />
-                                        </div>
-                                    }
-                                </div>
-                            }
+                            <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                              @bind-BranchId="model.BranchId"
+                                              @bind-PlantId="model.PlantId"
+                                              OnScopeChanged="OnOrgScopeChangedAsync"
+                                              Disabled="@IsViewMode"
+                                              ColumnClass="col-12 col-md-4" />
+                            <div class="col-12 text-danger small mt-0">
+                                <ValidationMessage For="@(() => model.BranchId)" />
+                                <ValidationMessage For="@(() => model.PlantId)" />
+                            </div>
 
                             <div class="col-12 col-md-4">
                                 <FormInput Label="Route Code" Required="true" FilterMode="InputFilterMode.Code" AutoUpperCase="true" MaxLength="30" Placeholder="e.g. RT-EXTR-6063" @bind-Value="model.RouteCode" For="@(() => model.RouteCode)" Disabled="@IsViewMode" />
@@ -560,6 +527,7 @@ else
     private bool IsCreate => Id == 0;
 
     private ProcessRouteMasterViewModel model = new();
+    private int selectedCompanyId;
     private List<BranchDto> branchList = new();
     private List<PlantDto> allPlantList = new();
     private List<PlantDto> filteredPlantList = new();
@@ -807,6 +775,30 @@ else
                 model.StatusName = matched.StatusName;
             }
         }
+    }
+
+    private async Task OnOrgScopeChangedAsync()
+    {
+        filteredPlantList = allPlantList.Where(p => p.BranchId == model.BranchId).ToList();
+        filteredProfileList = allProfileList.Where(p => p.BranchId == model.BranchId).ToList();
+        FilterStatusesForBranch(model.BranchId);
+        if (model.ProfileId.HasValue && !filteredProfileList.Any(p => p.Id == model.ProfileId.Value))
+        {
+            model.ProfileId = null;
+            model.ProfileCode = null;
+            model.ProfileName = null;
+        }
+        await LoadPlantMachinesAsync(model.PlantId);
+        foreach (var step in model.Steps)
+        {
+            if (step.MachineId.HasValue && !plantMachineList.Any(m => m.Id == step.MachineId.Value))
+            {
+                step.MachineId = null;
+                step.MachineCode = null;
+                step.MachineName = null;
+            }
+        }
+        StateHasChanged();
     }
 
     private void OnBranchChanged(int compId)

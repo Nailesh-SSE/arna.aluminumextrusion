@@ -23,6 +23,11 @@ public class CreateWarehouseCommandHandler : IRequestHandler<CreateWarehouseComm
 
     public async Task<Result<int>> Handle(CreateWarehouseCommand request, CancellationToken cancellationToken)
     {
+        var plant = await _context.Plant.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == request.Dto.PlantId && !p.IsDelete, cancellationToken);
+        if (plant == null || plant.BranchId != request.Dto.BranchId)
+            return Result<int>.Failure("Selected plant does not belong to the selected branch.");
+
         var exists = await _context.Warehouse
             .AnyAsync(w => w.PlantId == request.Dto.PlantId &&
                            w.WarehouseCode.ToLower() == request.Dto.WarehouseCode.Trim().ToLower() &&

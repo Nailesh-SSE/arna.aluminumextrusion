@@ -14,7 +14,13 @@ public class GoodsReceiptConfiguration : IEntityTypeConfiguration<GoodsReceipt>
         builder.HasKey(g => g.Id).HasName("PK_GoodsReceipt");
         builder.Property(g => g.Id).ValueGeneratedOnAdd();
 
-        builder.Property(g => g.BranchId).IsRequired();
+                builder.Property(g => g.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(g => g.CompanyId)
+            .HasConstraintName("FK_GoodsReceipt_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(g => g.BranchId).IsRequired();
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(g => g.BranchId)

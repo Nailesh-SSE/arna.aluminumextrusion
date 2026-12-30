@@ -14,7 +14,13 @@ public class MaterialRequestConfiguration : IEntityTypeConfiguration<MaterialReq
         builder.HasKey(m => m.Id).HasName("PK_MaterialRequest");
         builder.Property(m => m.Id).ValueGeneratedOnAdd();
 
-        builder.Property(m => m.BranchId).IsRequired();
+                builder.Property(m => m.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(m => m.CompanyId)
+            .HasConstraintName("FK_MaterialRequest_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(m => m.BranchId).IsRequired();
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(m => m.BranchId)

@@ -4,6 +4,7 @@ namespace Arna.Aluminium.Extrusion.Domain.Entities.Core;
 
 public class ProfileMaster : BaseEntity
 {
+    public int? CompanyId { get; set; }
     public int BranchId { get; set; }
     public int ItemId { get; set; }
     public string ProfileCode { get; set; } = string.Empty;

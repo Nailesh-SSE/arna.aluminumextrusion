@@ -17,26 +17,35 @@ public class GetOperatorFilterScopeQueryHandler : IRequestHandler<GetOperatorFil
 
     public async Task<int?> Handle(GetOperatorFilterScopeQuery request, CancellationToken cancellationToken)
     {
-        if (request.UserId <= 0 || request.RoleId == 1)
+        if (request.UserId <= 0)
         {
             return null;
         }
 
-        string? roleName = request.RoleId > 0
-            ? await _context.Role.AsNoTracking()
-                .Where(r => r.Id == request.RoleId && !r.IsDelete)
-                .Select(r => r.RoleName)
-                .FirstOrDefaultAsync(cancellationToken)
-            : await _context.UsersInRole.AsNoTracking()
-                .Where(ur => ur.UserId == request.UserId && !ur.IsDelete)
-                .Join(
-                    _context.Role.AsNoTracking().Where(r => !r.IsDelete),
-                    ur => ur.RoleId,
-                    r => r.Id,
-                    (ur, r) => new { r.RoleLevel, r.RoleName })
-                .OrderBy(x => x.RoleLevel)
-                .Select(x => x.RoleName)
-                .FirstOrDefaultAsync(cancellationToken);
+        // Always verify the user's actual active role membership in DB (never trust spoofable X-User-Role-Id)
+        var userInfo = await _context.Users.AsNoTracking()
+            .Where(u => u.Id == request.UserId && !u.IsDelete && u.IsActive)
+            .Select(u => new { u.IsGlobal })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (userInfo == null)
+        {
+            return request.UserId;
+        }
+        if (userInfo.IsGlobal)
+        {
+            return null;
+        }
+
+        var roleName = await _context.UsersInRole.AsNoTracking()
+            .Where(ur => ur.UserId == request.UserId && ur.IsActive && !ur.IsDelete)
+            .Join(
+                _context.Role.AsNoTracking().Where(r => r.IsActive && !r.IsDelete),
+                ur => ur.RoleId,
+                r => r.Id,
+                (ur, r) => new { r.Id, r.RoleLevel, r.RoleName })
+            .OrderBy(x => x.RoleLevel)
+            .Select(x => x.Id == 1 ? "SuperAdmin" : x.RoleName)
+            .FirstOrDefaultAsync(cancellationToken);
 
         if (!string.IsNullOrWhiteSpace(roleName) &&
             (roleName.Contains("Admin", StringComparison.OrdinalIgnoreCase) ||

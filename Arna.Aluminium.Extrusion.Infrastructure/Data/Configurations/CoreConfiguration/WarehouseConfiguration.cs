@@ -14,7 +14,13 @@ public class WarehouseConfiguration : IEntityTypeConfiguration<Warehouse>
         builder.HasKey(w => w.Id).HasName("PK_Warehouse");
         builder.Property(w => w.Id).ValueGeneratedOnAdd();
 
-        builder.Property(w => w.BranchId).IsRequired();
+                builder.Property(w => w.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(w => w.CompanyId)
+            .HasConstraintName("FK_Warehouse_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(w => w.BranchId).IsRequired();
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(w => w.BranchId)

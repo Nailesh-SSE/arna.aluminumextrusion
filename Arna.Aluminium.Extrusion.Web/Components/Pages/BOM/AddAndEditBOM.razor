@@ -107,53 +107,14 @@ else
                         </div>
 
                         <div class="row g-3">
-                            @if (ShouldDisplayBranchField)
-                            {
-                                <div class="col-md-3">
-                                    <label class="form-label erp-field-label">Branch <span class="text-danger">*</span></label>
-                                    <SearchableSelect TValue="int"
-                                                      @bind-Value="model.BranchId"
-                                                      Options="@branchOptions"
-                                                      Placeholder="-- Select Branch --"
-                                                      Disabled="@IsViewMode"
-                                                      For="@(() => model.BranchId)" />
-                                    <ValidationMessage For="@(() => model.BranchId)" class="text-danger small" />
-                                </div>
-                            }
-
-                            @if (ShouldDisplayPlantField)
-                            {
-                                <div class="col-md-3">
-                                    <label class="form-label erp-field-label">Plant <span class="text-danger">*</span></label>
-                                    <SearchableSelect TValue="int"
-                                                      @bind-Value="model.PlantId"
-                                                      Options="@plantOptions"
-                                                      Placeholder="-- Select Plant --"
-                                                      Disabled="@IsViewMode"
-                                                      For="@(() => model.PlantId)" />
-                                    <ValidationMessage For="@(() => model.PlantId)" class="text-danger small" />
-                                </div>
-                            }
-                            else
-                            {
-                                <div class="col-md-3">
-                                    <label class="form-label erp-field-label">
-                                        Plant <span class="text-danger">*</span>
-                                        <i class="bi bi-lock-fill text-muted ms-1" title="Locked to current session plant"></i>
-                                    </label>
-                                    <div class="input-group">
-                                        <span class="input-group-text bg-light text-muted border-end-0"><i class="bi bi-geo-alt"></i></span>
-                                        <input type="text"
-                                               class="form-control form-control-modern bg-light border-start-0 fw-semibold text-dark"
-                                               value="@(!string.IsNullOrWhiteSpace(model.PlantName) ? model.PlantName : (CurrentPlantName ?? "Primary Plant"))"
-                                               readonly
-                                               disabled
-                                               title="Plant is automatically assigned from your session" />
-                                    </div>
-                                    <input type="hidden" value="@model.PlantId" />
-                                    <ValidationMessage For="@(() => model.PlantId)" class="text-danger small" />
-                                </div>
-                            }
+                            <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                              @bind-BranchId="model.BranchId"
+                                              @bind-PlantId="model.PlantId"
+                                              OnScopeChanged="OnOrgScopeChangedAsync"
+                                              Disabled="@IsViewMode"
+                                              ColumnClass="col-md-3" />
+                            <ValidationMessage For="@(() => model.BranchId)" class="text-danger small" />
+                            <ValidationMessage For="@(() => model.PlantId)" class="text-danger small" />
 
                             <div class="col-md-3">
                                 <FormInput Label="BOM Code" Required="true" FilterMode="InputFilterMode.Code" AutoUpperCase="true" MaxLength="50" Placeholder="e.g. BOM-6063-T6" @bind-Value="model.BOMCode" For="@(() => model.BOMCode)" Disabled="@IsViewMode" />
@@ -599,6 +560,7 @@ else
     private string? errorMessage;
 
     private BillOfMaterialViewModel model = new();
+    private int selectedCompanyId;
     private List<BranchDto> branchList = new();
     private List<PlantDto> plantList = new();
     private List<ItemMasterDto> itemList = new();
@@ -624,14 +586,22 @@ else
     protected override async Task OnInitializedAsync()
     {
         await base.OnInitializedAsync();
-        await LoadDropdownsAsync();
 
         if (Id > 0)
         {
             await LoadBOMAsync();
+            if (!notFound)
+            {
+                await LoadDropdownsAsync();
+                if (string.IsNullOrWhiteSpace(model.PlantName))
+                {
+                    model.PlantName = plantList.FirstOrDefault(p => p.Id == model.PlantId)?.PlantName ?? CurrentPlantName ?? "Primary Plant";
+                }
+            }
         }
         else
         {
+            await LoadDropdownsAsync();
             var targetBranchId = CurrentBranchId > 0 ? CurrentBranchId : (branchList.FirstOrDefault()?.Id ?? 1);
             var sessionPlantId = (CurrentPlantId.HasValue && CurrentPlantId.Value > 0)
                 ? CurrentPlantId.Value
@@ -762,16 +732,18 @@ else
     {
         try
         {
+            var effBranchId = model.BranchId > 0 ? model.BranchId : CurrentBranchId;
+            var effPlantId = model.PlantId > 0 ? model.PlantId : (CurrentPlantId ?? 0);
             var branchTask = BranchService.GetAllBranchesAsync();
-            var plantTask = PlantService.GetAllPlantsAsync(CurrentBranchId);
-            var itemTask = ItemService.GetAllAsync(CurrentBranchId);
-            var profileTask = ProfileService.GetAllAsync(CurrentBranchId);
-            var uomTask = UomService.GetAllAsync(CurrentBranchId);
-            var routeTask = RouteService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0);
-            var processTask = ProcessService.GetAllAsync(CurrentBranchId);
-            var dieTask = DieService.GetAllAsync(CurrentBranchId, CurrentPlantId ?? 0);
-            var alloyTask = AlloyService.GetAllAsync(CurrentBranchId);
-            var bomStatusTask = StatusService.GetByGroupAsync("BOM_STATUS", CurrentBranchId);
+            var plantTask = PlantService.GetAllPlantsAsync(effBranchId);
+            var itemTask = ItemService.GetAllAsync(effBranchId);
+            var profileTask = ProfileService.GetAllAsync(effBranchId);
+            var uomTask = UomService.GetAllAsync(effBranchId);
+            var routeTask = RouteService.GetAllAsync(effBranchId, effPlantId);
+            var processTask = ProcessService.GetAllAsync(effBranchId);
+            var dieTask = DieService.GetAllAsync(effBranchId, effPlantId);
+            var alloyTask = AlloyService.GetAllAsync(effBranchId);
+            var bomStatusTask = StatusService.GetByGroupAsync("BOM_STATUS", effBranchId);
 
             await Task.WhenAll(
                 branchTask, plantTask, itemTask, profileTask, uomTask,
@@ -949,9 +921,28 @@ else
         die.IsDefault = isDefault;
     }
 
+    private async Task OnOrgScopeChangedAsync()
+    {
+        await LoadDropdownsAsync();
+        if (!itemList.Any(i => i.Id == model.ParentItemId))
+            model.ParentItemId = 0;
+        if (model.ProfileId.HasValue && !profileList.Any(p => p.Id == model.ProfileId.Value))
+            model.ProfileId = null;
+        if (model.ProcessRouteId.HasValue && !routeList.Any(r => r.Id == model.ProcessRouteId.Value))
+            model.ProcessRouteId = null;
+        if (!bomStatusList.Any(s => s.Id == model.StatusId))
+            model.StatusId = bomStatusList.FirstOrDefault(s => s.StatusCode == "BOM_APPROVED")?.Id ?? bomStatusList.FirstOrDefault()?.Id ?? 0;
+        StateHasChanged();
+    }
+
     private async Task SaveAsync()
     {
         if (IsViewMode) return;
+
+        if (!ShouldDisplayBranchField && CurrentBranchId > 0)
+            model.BranchId = CurrentBranchId;
+        if (!ShouldDisplayPlantField && CurrentPlantId.HasValue && CurrentPlantId.Value > 0)
+            model.PlantId = CurrentPlantId.Value;
 
         isSaving = true;
         errorMessage = null;

@@ -53,16 +53,15 @@ else
             <div class="erp-form-scrollable-body">
                 <div class="erp-section-card">
                     <div class="row g-3">
+                        <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                          @bind-BranchId="model.BranchId"
+                                          @bind-PlantId="model.PlantId"
+                                          OnScopeChanged="OnOrgScopeChangedAsync"
+                                          Disabled="@IsViewMode"
+                                          ColumnClass="col-md-3" />
                         <div class="col-md-3">
                             <FormInput Label="Run No" Required="true" AutoUpperCase="true" MaxLength="40" @bind-Value="model.RunNo" Disabled="@IsViewMode" />
                         </div>
-                        @if (ShouldDisplayPlantField)
-                        {
-                            <div class="col-md-3">
-                                <label class="form-label fw-semibold">Plant <span class="text-danger">*</span></label>
-                                <SearchableSelect TValue="int" @bind-Value="model.PlantId" Options="@(plantList.Select(p => new SelectOption<int>(p.Id, p.PlantName)))" Placeholder="-- Select Plant --" Disabled="@IsViewMode" />
-                            </div>
-                        }
                         <div class="col-md-3">
                             <label class="form-label fw-semibold">Production Operation <span class="text-danger">*</span></label>
                             <SearchableSelect TValue="int" Value="model.ProductionOperationId" ValueChanged="OnOperationChanged" Options="@(operationList.Select(o => new SelectOption<int>(o.Id, $"{o.ProductionOrderNo} | Seq #{o.SequenceNo} - {o.ProcessName}")))" Placeholder="-- Select Operation --" Disabled="@IsViewMode" />
@@ -232,6 +231,7 @@ else
             : $"{ChargeNo} | Lot {LotNumber} ({NoOfBillets} billets)";
     }
     private CreateExtrusionRunDto model = new() { IsActive = true };
+    private int selectedCompanyId;
     private ExtrusionContextDto? extrusionContext;
     private IEnumerable<HeatingItemOption> DisplayHeatingItems =>
         extrusionContext != null && extrusionContext.HeatingItems.Count > 0
@@ -258,6 +258,26 @@ else
         new("BILLET_TEMP", "BILLET_TEMP (Billet Temp)"),
         new("BREAKOUT_PRESSURE", "BREAKOUT_PRESSURE (Breakout Pressure)")
     };
+
+    private async Task OnOrgScopeChangedAsync()
+    {
+        int cid = model.BranchId;
+        int pid = model.PlantId;
+        var tOp = OperationService.GetAllAsync(cid, pid);
+        var tMach = MachineService.GetAllAsync(cid, pid);
+        var tDie = DieService.GetAllAsync(cid, pid);
+        var tUom = UomService.GetAllAsync(cid);
+        var tStatus = StatusService.GetByGroupAsync("EXTRUSION_RUN", cid);
+        var tUser = UserService.GetUsersAsync(cid);
+        await Task.WhenAll(tOp, tMach, tDie, tUom, tStatus, tUser);
+        operationList = await tOp ?? new();
+        machineList = await tMach ?? new();
+        dieList = await tDie ?? new();
+        uomList = await tUom ?? new();
+        statusList = await tStatus ?? new();
+        userList = await tUser ?? new();
+        StateHasChanged();
+    }
 
     private async Task OnOperationChanged(int opId)
     {

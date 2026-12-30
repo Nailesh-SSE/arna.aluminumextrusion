@@ -4,6 +4,7 @@ namespace Arna.Aluminium.Extrusion.Domain.Entities.Core;
 
 public class CustomerDeliveryAddress : BaseEntity
 {
+    public int? CompanyId { get; set; }
     public int BranchId { get; set; }
     public int CustomerId { get; set; }
     public string AddressType { get; set; } = "Shipping";

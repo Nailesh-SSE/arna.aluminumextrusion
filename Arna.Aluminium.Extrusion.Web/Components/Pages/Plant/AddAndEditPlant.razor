@@ -82,15 +82,13 @@ else
                         <div class="row g-3">
                             @if (ShouldDisplayBranchField)
                             {
-                                <!-- Assign Branch -->
-                                <div class="col-12 col-md-6">
-                                    <label class="form-label">Parent Branch <span class="text-danger">*</span></label>
-                                    <SearchableSelect TValue="int"
-                                                      @bind-Value="model.BranchId"
-                                                      For="@(() => model.BranchId)"
-                                                      Options="@(branchList.Select(comp => new SelectOption<int>(comp.Id, comp.BranchName)))"
-                                                      Placeholder="-- Select Branch --" />
-                                    <div class="text-danger small mt-1">
+                                <!-- Cascading Company -> Branch Selector -->
+                                <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                                  @bind-BranchId="model.BranchId"
+                                                  ShowPlant="false"
+                                                  ColumnClass="col-12 col-md-6" />
+                                <div class="col-12 mt-0">
+                                    <div class="text-danger small">
                                         <ValidationMessage For="@(() => model.BranchId)" />
                                     </div>
                                 </div>
@@ -204,6 +202,7 @@ else
     private bool IsEdit => Id.HasValue && Id.Value > 0;
 
     private PlantViewModel model = new();
+    private int selectedCompanyId;
     private List<BranchDto> branchList = new();
     private List<StateDto> stateList = new();
     private bool isLoading = true;

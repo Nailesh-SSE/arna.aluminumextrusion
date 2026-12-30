@@ -5,6 +5,7 @@ namespace Arna.Aluminium.Extrusion.Domain.Entities.Core;
 
 public class GoodsReceipt : BaseEntity
 {
+    public int? CompanyId { get; set; }
     public int BranchId { get; set; }
     public int PlantId { get; set; }
     public string GoodsReceiptNo { get; set; } = string.Empty;

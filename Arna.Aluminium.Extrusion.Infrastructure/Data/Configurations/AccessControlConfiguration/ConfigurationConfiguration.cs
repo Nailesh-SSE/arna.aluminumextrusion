@@ -28,7 +28,13 @@ public class ConfigurationConfiguration : IEntityTypeConfiguration<Configuration
         builder.Property(c => c.Description)
             .HasMaxLength(500);
 
-        builder.Property(c => c.BranchId)
+                builder.Property(c => c.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(c => c.CompanyId)
+            .HasConstraintName("FK_Configuration_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(c => c.BranchId)
             .IsRequired(false);
 
         builder.HasOne<Branch>()

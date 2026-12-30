@@ -101,28 +101,13 @@ else
                         </div>
 
                         <div class="row g-3">
-                            @if (ShouldDisplayBranchField)
-                            {
-                                <div class="col-12 col-md-4">
-                                    <label class="form-label">Branch <span class="text-danger">*</span></label>
-                                    @if (IsViewMode)
-                                    {
-                                        <input type="text" class="form-control bg-light" value="@model.BranchName" disabled />
-                                    }
-                                    else
-                                    {
-                                        <SearchableSelect TValue="int"
-                                                          Value="model.BranchId"
-                                                          ValueChanged="OnBranchChanged"
-                                                          For="@(() => model.BranchId)"
-                                                          Options="@(branchList.Select(c => new SelectOption<int>(c.Id, c.BranchName)))"
-                                                          Placeholder="-- Select Branch --" />
-                                        <div class="text-danger small mt-1">
-                                            <ValidationMessage For="@(() => model.BranchId)" />
-                                        </div>
-                                    }
-                                </div>
-                            }
+                            <OrgScopeSelector @bind-CompanyId="selectedCompanyId"
+                                              @bind-BranchId="model.BranchId"
+                                              OnScopeChanged="OnScopeChanged"
+                                              ShowPlant="false"
+                                              Disabled="@IsViewMode"
+                                              ColumnClass="col-12 col-md-4" />
+                            <div class="col-12 text-danger small mt-0"><ValidationMessage For="@(() => model.BranchId)" /></div>
 
                             <div class="col-12 col-md-4">
                                 <FormInput Label="Item Code" Required="true" FilterMode="InputFilterMode.Code" AutoUpperCase="true" MaxLength="100" Placeholder="e.g. RM-BILLET-6063, PKG-WOOD-CRATE" @bind-Value="model.ItemCode" For="@(() => model.ItemCode)" Disabled="@IsViewMode" />
@@ -412,6 +397,7 @@ else
     private bool IsCreate => Id == 0;
 
     private ItemViewModel model = new();
+    private int selectedCompanyId;
     private List<BranchDto> branchList = new();
     private List<PlantDto> plantList = new();
     private List<PlantDto> filteredPlantList = new();
@@ -490,7 +476,22 @@ else
     private void FilterDropdowns()
     {
         filteredPlantList = plantList.Where(p => p.BranchId == model.BranchId).ToList();
+        if (!UserSessionState.IsGlobal && !UserSessionState.IsCompanyScoped && !UserSessionState.IsBranchSuperAdmin && UserSessionState.AllowedPlantIds.Count > 0)
+        {
+            filteredPlantList = filteredPlantList.Where(p => UserSessionState.AllowedPlantIds.Contains(p.Id)).ToList();
+        }
         filteredCategoryList = categoryList.Where(c => c.BranchId == model.BranchId).ToList();
+    }
+
+    private void OnScopeChanged()
+    {
+        FilterDropdowns();
+        model.CategoryId = null;
+        model.PlantMappings.Clear();
+        if (!ShouldDisplayPlantField)
+        {
+            EnsureDefaultPlantMapping();
+        }
     }
 
     private void OnBranchChanged(int compId)

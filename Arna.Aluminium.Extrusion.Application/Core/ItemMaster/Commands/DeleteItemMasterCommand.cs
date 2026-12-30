@@ -19,39 +19,38 @@ public class DeleteItemMasterCommandHandler : IRequestHandler<DeleteItemMasterCo
 
     public async Task<Result> Handle(DeleteItemMasterCommand request, CancellationToken cancellationToken)
     {
-        var entity = await _context.ItemMaster
-            .FirstOrDefaultAsync(i => i.Id == request.Id && (request.BranchId <= 0 || i.BranchId == request.BranchId) && !i.IsDelete, cancellationToken);
-
-        if (entity == null)
-            return Result.Failure("Item not found.");
-
-        var hasProfiles = await _context.ProfileMaster
-            .AnyAsync(p => p.ItemId == request.Id && !p.IsDelete, cancellationToken);
-
-        if (hasProfiles)
-            return Result.Failure("Cannot delete Item as active Profiles are referencing it.");
-
-        var hasSalesOrders = await _context.SalesOrderItem
-            .AnyAsync(s => s.ItemId == request.Id && !s.IsDelete, cancellationToken);
-
-        if (hasSalesOrders)
-            return Result.Failure("Cannot delete Item as active Sales Orders are referencing it.");
-
-        var hasBOMComponents = await _context.BillOfMaterialItem
-            .AnyAsync(b => b.ComponentItemId == request.Id && !b.IsDelete, cancellationToken);
-
-        if (hasBOMComponents)
-            return Result.Failure("Cannot delete Item as active Bills of Material (BOM) are referencing it as a component.");
-
-        var hasBOMParents = await _context.BillOfMaterial
-            .AnyAsync(b => b.ParentItemId == request.Id && !b.IsDelete, cancellationToken);
-
-        if (hasBOMParents)
-            return Result.Failure("Cannot delete Item as active Bills of Material (BOM) are referencing it as the parent item.");
-
-        using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
-        try
+        return await _context.ExecuteInTransactionAsync(async ct =>
         {
+            var entity = await _context.ItemMaster
+                .FirstOrDefaultAsync(i => i.Id == request.Id && (request.BranchId <= 0 || i.BranchId == request.BranchId) && !i.IsDelete, ct);
+
+            if (entity == null)
+                return Result.Failure("Item not found.");
+
+            var hasProfiles = await _context.ProfileMaster
+                .AnyAsync(p => p.ItemId == request.Id && !p.IsDelete, ct);
+
+            if (hasProfiles)
+                return Result.Failure("Cannot delete Item as active Profiles are referencing it.");
+
+            var hasSalesOrders = await _context.SalesOrderItem
+                .AnyAsync(s => s.ItemId == request.Id && !s.IsDelete, ct);
+
+            if (hasSalesOrders)
+                return Result.Failure("Cannot delete Item as active Sales Orders are referencing it.");
+
+            var hasBOMComponents = await _context.BillOfMaterialItem
+                .AnyAsync(b => b.ComponentItemId == request.Id && !b.IsDelete, ct);
+
+            if (hasBOMComponents)
+                return Result.Failure("Cannot delete Item as active Bills of Material (BOM) are referencing it as a component.");
+
+            var hasBOMParents = await _context.BillOfMaterial
+                .AnyAsync(b => b.ParentItemId == request.Id && !b.IsDelete, ct);
+
+            if (hasBOMParents)
+                return Result.Failure("Cannot delete Item as active Bills of Material (BOM) are referencing it as the parent item.");
+
             entity.IsDelete = true;
             entity.IsActive = false;
             entity.UpdatedBy = request.DeletedBy > 0 ? request.DeletedBy : 1;
@@ -59,7 +58,7 @@ public class DeleteItemMasterCommandHandler : IRequestHandler<DeleteItemMasterCo
 
             var mappings = await _context.ItemPlantMapping
                 .Where(m => m.ItemId == request.Id && !m.IsDelete)
-                .ToListAsync(cancellationToken);
+                .ToListAsync(ct);
 
             foreach (var m in mappings)
             {
@@ -70,7 +69,7 @@ public class DeleteItemMasterCommandHandler : IRequestHandler<DeleteItemMasterCo
             }
 
             var packing = await _context.PackingMaterial
-                .FirstOrDefaultAsync(p => p.ItemId == request.Id && !p.IsDelete, cancellationToken);
+                .FirstOrDefaultAsync(p => p.ItemId == request.Id && !p.IsDelete, ct);
 
             if (packing != null)
             {
@@ -80,15 +79,8 @@ public class DeleteItemMasterCommandHandler : IRequestHandler<DeleteItemMasterCo
                 packing.UpdatedOn = DateTime.Now;
             }
 
-            await _context.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-
+            await _context.SaveChangesAsync(ct);
             return Result.Success("Item and associated mappings deleted successfully.");
-        }
-        catch (Exception ex)
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            return Result.Failure($"Failed to delete item: {ex.Message}");
-        }
+        }, cancellationToken);
     }
 }

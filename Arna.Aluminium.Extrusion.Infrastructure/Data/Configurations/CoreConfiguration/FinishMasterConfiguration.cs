@@ -14,7 +14,13 @@ public class FinishMasterConfiguration : IEntityTypeConfiguration<FinishMaster>
         builder.HasKey(f => f.Id).HasName("PK_FinishMaster");
         builder.Property(f => f.Id).ValueGeneratedOnAdd();
 
-        builder.Property(f => f.BranchId).IsRequired();
+                builder.Property(f => f.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(f => f.CompanyId)
+            .HasConstraintName("FK_FinishMaster_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(f => f.BranchId).IsRequired();
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(f => f.BranchId)

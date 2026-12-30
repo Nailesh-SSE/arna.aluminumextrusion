@@ -34,124 +34,120 @@ public class PostMaterialIssueCommandHandler : IRequestHandler<PostMaterialIssue
     internal async Task<Result> PostAsync(PostMaterialIssueCommand request,
         IReadOnlyList<MaterialIssueLineAdjustment> adjustments, DateTime now, CancellationToken cancellationToken)
     {
-        var issue = await _context.MaterialIssue
-            .FirstOrDefaultAsync(m => m.Id == request.Id && !m.IsDelete, cancellationToken);
-
-        if (issue == null || !issue.IsActive || request.UserId <= 0)
-            return Result.Failure("Material issue not found.");
-
-        var currentStatus = await _context.StatusMaster.AsNoTracking()
-            .FirstOrDefaultAsync(s => s.Id == issue.StatusId && !s.IsDelete, cancellationToken);
-
-        if (currentStatus != null && (currentStatus.StatusCode == "COMPLETED" || currentStatus.StatusCode == "ISSUED"))
-            return Result.Failure("This material issue has already been posted.");
-
-        var completedStatus = await _context.StatusMaster.AsNoTracking()
-            .Where(s => s.BranchId == issue.BranchId && s.StatusGroup == "MATERIAL_ISSUE" &&
-                (s.StatusCode == "ISSUED" || s.StatusCode == "COMPLETED") && !s.IsDelete && s.IsActive)
-            .OrderByDescending(s => s.StatusCode == "ISSUED")
-            .FirstOrDefaultAsync(cancellationToken);
-        if (completedStatus == null)
-            return Result.Failure("Material issue posting status is missing.");
-
-        var items = await _context.MaterialIssueItem.AsNoTracking()
-            .Where(i => i.MaterialIssueId == issue.Id && !i.IsDelete && i.IsActive)
-            .ToListAsync(cancellationToken);
-
-        if (!items.Any())
-            return Result.Failure("No active items found in material issue to post.");
-
-        var adjustmentCheck = ApplyLineAdjustments(items, adjustments);
-        if (!adjustmentCheck.IsSuccess) return adjustmentCheck;
-
-        var reservations = new List<Reservation>();
-        var issuedTotals = new Dictionary<int, decimal>();
-        if (issue.MaterialRequestId is > 0)
-        {
-            var parent = await _context.MaterialRequest.AsNoTracking().AnyAsync(r =>
-                r.Id == issue.MaterialRequestId && r.BranchId == issue.BranchId && r.PlantId == issue.PlantId &&
-                !r.IsDelete && r.IsActive, cancellationToken);
-            if (!parent) return Result.Failure("Invalid material request for this plant.");
-
-            var lines = await _context.MaterialRequestItem.AsNoTracking()
-                .Where(r => r.MaterialRequestId == issue.MaterialRequestId && r.IsActive && !r.IsDelete)
-                .Select(r => new { r.Id, r.ItemId, r.UomId, r.RequestedQuantity })
-                .ToListAsync(cancellationToken);
-            foreach (var item in items)
-            {
-                var matches = lines.Where(r => r.ItemId == item.ItemId && r.UomId == item.UomId &&
-                    (!item.MaterialRequestItemId.HasValue || r.Id == item.MaterialRequestItemId)).ToList();
-                if (matches.Count != 1) return Result.Failure("Select a matching material request line.");
-                item.MaterialRequestItemId = matches[0].Id;
-            }
-
-            issuedTotals = await PostedMaterialQuery.ForRequest(
-                    _context, issue.BranchId, issue.PlantId, issue.MaterialRequestId.Value, excludedIssueId: issue.Id)
-                .GroupBy(line => line.MaterialRequestItemId!.Value)
-                .Select(group => new { RequestItemId = group.Key, Quantity = group.Sum(line => line.IssuedQuantity) })
-                .ToDictionaryAsync(total => total.RequestItemId, total => total.Quantity, cancellationToken);
-            foreach (var item in items)
-            {
-                var key = item.MaterialRequestItemId!.Value;
-                issuedTotals[key] = issuedTotals.GetValueOrDefault(key) + item.IssuedQuantity;
-            }
-            if (lines.Any(r => r.RequestedQuantity.HasValue && issuedTotals.GetValueOrDefault(r.Id) > r.RequestedQuantity))
-                return Result.Failure("Issued quantity exceeds the outstanding request.");
-
-            var ids = lines.Select(r => r.Id).ToList();
-            reservations = await _context.MaterialReservation
-                .Where(r => ids.Contains(r.MaterialRequestItemId) && r.BranchId == issue.BranchId &&
-                    r.PlantId == issue.PlantId && r.IsActive && !r.IsDelete && r.ReservedQuantity > 0 &&
-                    _context.StatusMaster.AsNoTracking().Any(s => s.Id == r.StatusId && s.IsActive && !s.IsDelete &&
-                        s.StatusGroup == "MATERIAL_RESERVATION" && s.StatusCode == "RESERVED"))
-                .AsTracking().OrderBy(r => r.Id).ToListAsync(cancellationToken);
-        }
-
-        var consumption = new Dictionary<int, decimal>();
-        var reservationCheck = PlanReservationConsumption(items, reservations, consumption);
-        if (!reservationCheck.IsSuccess) return reservationCheck;
-
-        var balances = new Dictionary<int, InventoryBalance>();
-        var stockCheck = await ValidateStockAsync(issue, items, reservations.Count > 0, balances, cancellationToken);
-        if (!stockCheck.IsSuccess) return stockCheck;
-
-        using var transaction = await _context.BeginTransactionIfRelationalAsync(cancellationToken);
         try
         {
-            var tracked = await _context.MaterialIssueItem
-                .Where(i => i.MaterialIssueId == issue.Id && i.IsActive && !i.IsDelete)
-                .ToDictionaryAsync(i => i.Id, cancellationToken);
-            if (!items.Select(item => item.Id).ToHashSet().SetEquals(tracked.Keys))
-                return Result.Failure("Issue lines changed. Refresh and retry.");
-
-            await DeductStockAsync(items, tracked, balances, reservations.Count > 0, issue.BranchId,
-                request.UserId, now, cancellationToken);
-
-            issue.StatusId = completedStatus.Id;
-
-            issue.UpdatedBy = request.UserId;
-            issue.UpdatedOn = now;
-
-            if (issue.MaterialRequestId is > 0)
+            return await _context.ExecuteInTransactionAsync(async ct =>
             {
-                await UpdateRequestAsync(issue, items, issuedTotals, request.UserId, now, cancellationToken);
-                await ConsumeReservationsAsync(reservations, consumption, issue.BranchId, request.UserId, now, cancellationToken);
-            }
+                var issue = await _context.MaterialIssue
+                    .FirstOrDefaultAsync(m => m.Id == request.Id && !m.IsDelete, ct);
 
-            await _context.SaveChangesAsync(cancellationToken);
+                if (issue == null || !issue.IsActive || request.UserId <= 0)
+                    return Result.Failure("Material issue not found.");
 
-            if (issue.ProductionOrderId.HasValue && issue.ProductionOrderId.Value > 0)
-                await StageAutoGenerationHelper.TryGeneratePendingHeatingChargeAsync(_context, issue.ProductionOrderId.Value, request.UserId, cancellationToken, _docNoGenerator);
+                var currentStatus = await _context.StatusMaster.AsNoTracking()
+                    .FirstOrDefaultAsync(s => s.Id == issue.StatusId && !s.IsDelete, ct);
 
-            if (transaction != null)
-                await transaction.CommitAsync(cancellationToken);
+                if (currentStatus != null && (currentStatus.StatusCode == "COMPLETED" || currentStatus.StatusCode == "ISSUED"))
+                    return Result.Failure("This material issue has already been posted.");
 
-            return Result.Success("Material issue posted successfully. Stock and lots updated.");
+                var completedStatus = await _context.StatusMaster.AsNoTracking()
+                    .Where(s => s.BranchId == issue.BranchId && s.StatusGroup == "MATERIAL_ISSUE" &&
+                        (s.StatusCode == "ISSUED" || s.StatusCode == "COMPLETED") && !s.IsDelete && s.IsActive)
+                    .OrderByDescending(s => s.StatusCode == "ISSUED")
+                    .FirstOrDefaultAsync(ct);
+                if (completedStatus == null)
+                    return Result.Failure("Material issue posting status is missing.");
+
+                var items = await _context.MaterialIssueItem.AsNoTracking()
+                    .Where(i => i.MaterialIssueId == issue.Id && !i.IsDelete && i.IsActive)
+                    .ToListAsync(ct);
+
+                if (!items.Any())
+                    return Result.Failure("No active items found in material issue to post.");
+
+                var adjustmentCheck = ApplyLineAdjustments(items, adjustments);
+                if (!adjustmentCheck.IsSuccess) return adjustmentCheck;
+
+                var reservations = new List<Reservation>();
+                var issuedTotals = new Dictionary<int, decimal>();
+                if (issue.MaterialRequestId is > 0)
+                {
+                    var parent = await _context.MaterialRequest.AsNoTracking().AnyAsync(r =>
+                        r.Id == issue.MaterialRequestId && r.BranchId == issue.BranchId && r.PlantId == issue.PlantId &&
+                        !r.IsDelete && r.IsActive, ct);
+                    if (!parent) return Result.Failure("Invalid material request for this plant.");
+
+                    var lines = await _context.MaterialRequestItem.AsNoTracking()
+                        .Where(r => r.MaterialRequestId == issue.MaterialRequestId && r.IsActive && !r.IsDelete)
+                        .Select(r => new { r.Id, r.ItemId, r.UomId, r.RequestedQuantity })
+                        .ToListAsync(ct);
+                    foreach (var item in items)
+                    {
+                        var matches = lines.Where(r => r.ItemId == item.ItemId && r.UomId == item.UomId &&
+                            (!item.MaterialRequestItemId.HasValue || r.Id == item.MaterialRequestItemId)).ToList();
+                        if (matches.Count != 1) return Result.Failure("Select a matching material request line.");
+                        item.MaterialRequestItemId = matches[0].Id;
+                    }
+
+                    issuedTotals = await PostedMaterialQuery.ForRequest(
+                            _context, issue.BranchId, issue.PlantId, issue.MaterialRequestId.Value, excludedIssueId: issue.Id)
+                        .GroupBy(line => line.MaterialRequestItemId!.Value)
+                        .Select(group => new { RequestItemId = group.Key, Quantity = group.Sum(line => line.IssuedQuantity) })
+                        .ToDictionaryAsync(total => total.RequestItemId, total => total.Quantity, ct);
+                    foreach (var item in items)
+                    {
+                        var key = item.MaterialRequestItemId!.Value;
+                        issuedTotals[key] = issuedTotals.GetValueOrDefault(key) + item.IssuedQuantity;
+                    }
+                    if (lines.Any(r => r.RequestedQuantity.HasValue && issuedTotals.GetValueOrDefault(r.Id) > r.RequestedQuantity))
+                        return Result.Failure("Issued quantity exceeds the outstanding request.");
+
+                    var ids = lines.Select(r => r.Id).ToList();
+                    reservations = await _context.MaterialReservation
+                        .Where(r => ids.Contains(r.MaterialRequestItemId) && r.BranchId == issue.BranchId &&
+                            r.PlantId == issue.PlantId && r.IsActive && !r.IsDelete && r.ReservedQuantity > 0 &&
+                            _context.StatusMaster.AsNoTracking().Any(s => s.Id == r.StatusId && s.IsActive && !s.IsDelete &&
+                                s.StatusGroup == "MATERIAL_RESERVATION" && s.StatusCode == "RESERVED"))
+                        .AsTracking().OrderBy(r => r.Id).ToListAsync(ct);
+                }
+
+                var consumption = new Dictionary<int, decimal>();
+                var reservationCheck = PlanReservationConsumption(items, reservations, consumption);
+                if (!reservationCheck.IsSuccess) return reservationCheck;
+
+                var balances = new Dictionary<int, InventoryBalance>();
+                var stockCheck = await ValidateStockAsync(issue, items, reservations.Count > 0, balances, ct);
+                if (!stockCheck.IsSuccess) return stockCheck;
+
+                var tracked = await _context.MaterialIssueItem
+                    .Where(i => i.MaterialIssueId == issue.Id && i.IsActive && !i.IsDelete)
+                    .ToDictionaryAsync(i => i.Id, ct);
+                if (!items.Select(item => item.Id).ToHashSet().SetEquals(tracked.Keys))
+                    return Result.Failure("Issue lines changed. Refresh and retry.");
+
+                await DeductStockAsync(items, tracked, balances, reservations.Count > 0, issue.BranchId,
+                    request.UserId, now, ct);
+
+                issue.StatusId = completedStatus.Id;
+                issue.UpdatedBy = request.UserId;
+                issue.UpdatedOn = now;
+
+                if (issue.MaterialRequestId is > 0)
+                {
+                    await UpdateRequestAsync(issue, items, issuedTotals, request.UserId, now, ct);
+                    await ConsumeReservationsAsync(reservations, consumption, issue.BranchId, request.UserId, now, ct);
+                }
+
+                await _context.SaveChangesAsync(ct);
+
+                if (issue.ProductionOrderId.HasValue && issue.ProductionOrderId.Value > 0)
+                    await StageAutoGenerationHelper.TryGeneratePendingHeatingChargeAsync(_context, issue.ProductionOrderId.Value, request.UserId, ct, _docNoGenerator);
+
+                return Result.Success("Material issue posted successfully. Stock and lots updated.");
+            }, cancellationToken);
         }
         catch (DbUpdateConcurrencyException)
         {
-            if (transaction != null)
-                await transaction.RollbackAsync(cancellationToken);
             return Result.Failure("Stock changed during posting. Refresh and retry.");
         }
 
@@ -233,7 +229,7 @@ public class PostMaterialIssueCommandHandler : IRequestHandler<PostMaterialIssue
 
             var stock = candidates[0];
             balances.Add(stock.Id, stock);
-            if (stock.WeightKg < requirement.TotalWeightKg)
+            if (requirement.TotalWeightKg > 0 && (!stock.WeightKg.HasValue || stock.WeightKg.Value < requirement.TotalWeightKg))
                 return Result.Failure("Insufficient stock weight.");
 
             decimal reservedForThisIndent = !usesReservations ? 0m : requirement.TotalQuantity;

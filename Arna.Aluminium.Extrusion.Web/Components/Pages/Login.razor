@@ -12,183 +12,134 @@
 @inject SessionPersistenceService SessionPersistence
 @inject NavigationManager Navigation
 
-<PageTitle>Sign In - Arna Aluminium Extrusion ERP</PageTitle>
+<PageTitle>Sign In - Aluminium Extrusion ERP</PageTitle>
 
-<div class="container-fluid p-0 vh-100 vw-100 overflow-hidden">
-    <div class="row g-0 h-100">
-        
-        <!-- LEFT PANEL: PREMIUM WHITE ENTERPRISE AUTHENTICATION -->
-        <div class="col-12 col-lg-5 col-xl-4 erp-auth-left-panel">
-            <!-- Brand Header -->
-            <div class="d-flex align-items-center justify-content-between">
-                <img src="images/ArnaLogoV2.PNG" alt="Arna Aluminium Logo" style="height: 40px; width: auto; object-fit: contain;" />
-                <div class="erp-login-status-pill">
-                    <span class="erp-login-pulse"></span>
-                    <span>Production v2.4</span>
-                </div>
-            </div>
+<div class="arna-login-shell">
+    <!-- Dual-tone diagonal blue ribbon accents -->
+    <div class="arna-login-ribbon-soft" aria-hidden="true"></div>
+    <div class="arna-login-ribbon-accent" aria-hidden="true"></div>
 
-            <!-- Form Content -->
-            <div class="erp-auth-form-container py-3">
-                <div class="erp-auth-header-wrapper">
-                    <span class="erp-auth-eyebrow">
-                        <i class="bi bi-shield-lock-fill"></i> Enterprise Portal
+    <!-- LEFT SECTION: Branding & Aluminium Extrusion Background -->
+    <section class="arna-login-brand" aria-label="Aluminium Extrusion ERP overview">
+        <div class="arna-login-brand-content">
+            <div class="arna-login-accent-bar" aria-hidden="true"></div>
+            <h1 class="arna-login-brand-title">
+                Aluminium Extrusion
+                <span class="arna-login-brand-title-accent">ERP</span>
+            </h1>
+            <p class="arna-login-brand-desc">
+                A unified solution to plan, execute and monitor your extrusion operations.
+            </p>
+
+            <div class="arna-login-features">
+                <div class="arna-login-feature">
+                    <span class="arna-login-feature-icon" aria-hidden="true">
+                        <i class="bi bi-calendar2-check"></i>
                     </span>
-                    <h1 class="erp-auth-title">Welcome Back</h1>
-                    <p class="erp-auth-subtitle">Sign in with your corporate credentials to access your extrusion workspace.</p>
+                    <span class="arna-login-feature-label">Production<br />Planning</span>
                 </div>
-
-                @if (!string.IsNullOrEmpty(errorMessage))
-                {
-                    <div class="alert alert-danger d-flex align-items-center gap-2 py-2 px-3 small rounded-3 mb-3" role="alert">
-                        <i class="bi bi-exclamation-circle-fill flex-shrink-0"></i>
-                        <div>@errorMessage</div>
-                    </div>
-                }
-
-                <EditForm Model="@loginModel" OnValidSubmit="HandleLogin">
-                    <DataAnnotationsValidator />
-
-                    <!-- Username Field -->
-                    <div class="erp-login-field-wrapper">
-                        <label class="erp-login-label" for="username">Username or Corporate Email</label>
-                        <div class="erp-login-input-group">
-                            <i class="bi bi-person erp-login-input-icon"></i>
-                            <InputText id="username" 
-                                       class="erp-login-input" 
-                                       placeholder="e.g. admin" 
-                                       @bind-Value="loginModel.Username" 
-                                       autocomplete="username" />
-                        </div>
-                        <ValidationMessage For="@(() => loginModel.Username)" class="text-danger small mt-1" />
-                    </div>
-
-                    <!-- Password Field with Toggle -->
-                    <div class="erp-login-field-wrapper">
-                        <label class="erp-login-label" for="password">Password</label>
-                        <div class="erp-login-input-group">
-                            <i class="bi bi-shield-lock erp-login-input-icon"></i>
-                            <InputText id="password" 
-                                       type="@(showPassword ? "text" : "password")" 
-                                       class="erp-login-input" 
-                                       placeholder="••••••••••••" 
-                                       @bind-Value="loginModel.Password" 
-                                       autocomplete="current-password" />
-                            <button type="button" class="erp-login-toggle-btn" @onclick="TogglePasswordVisibility" tabindex="-1" title="@(showPassword ? "Hide password" : "Show password")">
-                                <i class="bi @(showPassword ? "bi-eye-slash" : "bi-eye")"></i>
-                            </button>
-                        </div>
-                        <ValidationMessage For="@(() => loginModel.Password)" class="text-danger small mt-1" />
-                    </div>
-
-                    <!-- Remember Me -->
-                    <div class="d-flex align-items-center justify-content-between mb-4">
-                        <div class="form-check mb-0">
-                            <input class="form-check-input" type="checkbox" id="rememberMe" @bind="loginModel.RememberMe" />
-                            <label class="form-check-label small text-secondary" for="rememberMe">
-                                Keep me signed in
-                            </label>
-                        </div>
-                    </div>
-
-                    <!-- Sign In Action Button -->
-                    <button type="submit" class="btn-erp-login mb-3" disabled="@isLoading">
-                        @if (isLoading)
-                        {
-                            <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-                            <span>Authenticating Workspace...</span>
-                        }
-                        else
-                        {
-                            <span>Sign In to ERP</span>
-                            <i class="bi bi-arrow-right"></i>
-                        }
-                    </button>
-
-                    <!-- Security Note -->
-                    <div class="d-flex align-items-center justify-content-center gap-1.5 text-muted small mt-2" style="font-size: 0.76rem;">
-                        <i class="bi bi-shield-fill-check text-success"></i>
-                        <span>256-Bit SSL Encrypted • Enterprise Access Governance</span>
-                    </div>
-                </EditForm>
-            </div>
-
-            <!-- Footer -->
-            <div class="d-flex justify-content-between align-items-center text-muted border-top pt-3" style="font-size: 0.75rem;">
-                <span>&copy; @DateTime.Now.Year Arna Aluminium Extrusion</span>
-                <span class="badge bg-light text-secondary border">ISO 9001:2015</span>
+                <div class="arna-login-feature">
+                    <span class="arna-login-feature-icon" aria-hidden="true">
+                        <i class="bi bi-box-seam"></i>
+                    </span>
+                    <span class="arna-login-feature-label">Inventory<br />Management</span>
+                </div>
+                <div class="arna-login-feature">
+                    <span class="arna-login-feature-icon" aria-hidden="true">
+                        <i class="bi bi-shield-check"></i>
+                    </span>
+                    <span class="arna-login-feature-label">Quality<br />Control</span>
+                </div>
+                <div class="arna-login-feature">
+                    <span class="arna-login-feature-icon" aria-hidden="true">
+                        <i class="bi bi-bar-chart-fill"></i>
+                    </span>
+                    <span class="arna-login-feature-label">Plant<br />Operations</span>
+                </div>
             </div>
         </div>
+    </section>
 
-        <!-- RIGHT PANEL: HIGH-END ENTERPRISE TELEMETRY & OPERATIONS SHOWCASE -->
-        <div class="col-12 col-lg-7 col-xl-8 d-none d-lg-flex erp-auth-right-panel">
-            <div class="erp-hero-mesh"></div>
-            <div class="erp-hero-glow-1"></div>
-            <div class="erp-hero-glow-2"></div>
-
-            <!-- Top Header Status Badge -->
-            <div class="position-relative z-2">
-                <div class="erp-hero-badge">
-                    <i class="bi bi-cpu-fill text-primary"></i>
-                    <span>Plant Automation & Telemetry Suite</span>
+    <!-- RIGHT SECTION: Clean Enterprise Login Form -->
+    <main class="arna-login-panel">
+        <div class="arna-login-form-wrap">
+            <div class="arna-login-logo-row">
+                <img src="images/ArnaLogoV2.PNG" alt="Arna Technosoft" class="arna-login-logo" />
+                <span class="arna-login-logo-divider" aria-hidden="true"></span>
+                <div class="arna-login-product-name">
+                    <span>Aluminium Extrusion</span>
+                    <span>ERP</span>
                 </div>
             </div>
 
-            <!-- Middle Showcase Content -->
-            <div class="position-relative z-2 my-auto">
-                <h2 class="erp-hero-title">
-                    Precision Aluminium <br />
-                    <span class="erp-hero-highlight">Extrusion & Plant Intelligence</span>
-                </h2>
-                <p class="erp-hero-desc">
-                    Real-time operational control, die inventory lifecycle, press telemetry, and centralized security matrices across all extrusion plants.
-                </p>
+            <h2 class="arna-login-heading">Welcome Back</h2>
+            <p class="arna-login-subtext">Sign in with your corporate credentials to access the ERP.</p>
 
-                <!-- Clean Card-Free Feature List -->
-                <div class="erp-feature-list">
-                    <div class="erp-feature-item">
-                        <div class="erp-feature-icon">
-                            <i class="bi bi-shield-check"></i>
-                        </div>
-                        <div>
-                            <div class="erp-feature-title">Enterprise Access & Governance</div>
-                            <p class="erp-feature-text">Role-based screen matrices, form permissions, and multi-plant segregation.</p>
-                        </div>
-                    </div>
-
-                    <div class="erp-feature-item">
-                        <div class="erp-feature-icon">
-                            <i class="bi bi-cpu"></i>
-                        </div>
-                        <div>
-                            <div class="erp-feature-title">Extrusion & Plant Operations</div>
-                            <p class="erp-feature-text">Comprehensive press logging, temperature controls, and yield recovery analytics.</p>
-                        </div>
-                    </div>
-
-                    <div class="erp-feature-item">
-                        <div class="erp-feature-icon">
-                            <i class="bi bi-diagram-3"></i>
-                        </div>
-                        <div>
-                            <div class="erp-feature-title">Die Life-Cycle & Traceability</div>
-                            <p class="erp-feature-text">Real-time correction history, tonnage thresholds, and scrap prevention.</p>
-                        </div>
-                    </div>
+            @if (!string.IsNullOrEmpty(errorMessage))
+            {
+                <div class="arna-login-alert" role="alert">
+                    <i class="bi bi-exclamation-circle-fill flex-shrink-0" aria-hidden="true"></i>
+                    <span>@errorMessage</span>
                 </div>
-            </div>
+            }
 
-            <!-- Bottom System Telemetry Strip -->
-            <div class="position-relative z-2 d-flex align-items-center justify-content-between text-secondary small" style="max-width: 520px; font-size: 0.78rem;">
-                <div class="d-flex align-items-center gap-2">
-                    <i class="bi bi-check-circle-fill text-success"></i>
-                    <span>All Extrusion Lines & SCADA Gateways Synced</span>
+            <EditForm Model="@loginModel" OnValidSubmit="HandleLogin">
+                <DataAnnotationsValidator />
+
+                <div class="arna-login-field">
+                    <label class="arna-login-label" for="username">Username or Corporate Email</label>
+                    <div class="arna-login-input-wrap">
+                        <i class="bi bi-person arna-login-input-icon" aria-hidden="true"></i>
+                        <InputText id="username"
+                                   class="arna-login-input"
+                                   placeholder="e.g. admin@arna.in"
+                                   @bind-Value="loginModel.Username"
+                                   autocomplete="username" />
+                    </div>
+                    <ValidationMessage For="@(() => loginModel.Username)" class="arna-login-validation" />
                 </div>
-                <span class="text-muted">Arna Technosoft Enterprise</span>
-            </div>
+
+                <div class="arna-login-field">
+                    <label class="arna-login-label" for="password">Password</label>
+                    <div class="arna-login-input-wrap">
+                        <i class="bi bi-lock arna-login-input-icon" aria-hidden="true"></i>
+                        <InputText id="password"
+                                   type="@(showPassword ? "text" : "password")"
+                                   class="arna-login-input"
+                                   placeholder="Enter your password"
+                                   @bind-Value="loginModel.Password"
+                                   autocomplete="current-password" />
+                        <button type="button"
+                                class="arna-login-eye-btn"
+                                @onclick="TogglePasswordVisibility"
+                                tabindex="-1"
+                                aria-label="@(showPassword ? "Hide password" : "Show password")"
+                                title="@(showPassword ? "Hide password" : "Show password")">
+                            <i class="bi @(showPassword ? "bi-eye-slash" : "bi-eye")" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                    <ValidationMessage For="@(() => loginModel.Password)" class="arna-login-validation" />
+                </div>
+
+                <button type="submit" class="arna-login-submit" disabled="@isLoading">
+                    @if (isLoading)
+                    {
+                        <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                        <span>Signing In...</span>
+                    }
+                    else
+                    {
+                        <span>Sign In to ERP</span>
+                        <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                    }
+                </button>
+            </EditForm>
         </div>
 
-    </div>
+        <footer class="arna-login-footer">
+            &copy; @DateTime.Now.Year Arna Technosoft. All Rights Reserved.
+        </footer>
+    </main>
 </div>
 
 @code {
@@ -223,6 +174,8 @@
 
     private async Task HandleLogin()
     {
+        if (isLoading) return;
+
         isLoading = true;
         errorMessage = null;
 
@@ -238,10 +191,10 @@
 
             if (loginResponse != null && loginResponse.UserId > 0)
             {
-                var perms = await PermissionService.GetGroupedRolePermissionsAsync(loginResponse.RoleId) 
+                var perms = await PermissionService.GetGroupedRolePermissionsAsync(loginResponse.RoleId)
                     ?? new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
 
-                var allowedForms = await FormService.GetMenuFormsByRoleAsync(loginResponse.RoleId, loginResponse.BranchId) 
+                var allowedForms = await FormService.GetMenuFormsByRoleAsync(loginResponse.RoleId, loginResponse.BranchId)
                     ?? new List<FormDto>();
 
                 var menuForms = allowedForms.Select(f => new UserMenuFormDto

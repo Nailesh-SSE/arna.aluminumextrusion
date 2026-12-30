@@ -23,10 +23,15 @@ public class UpdateWarehouseCommandHandler : IRequestHandler<UpdateWarehouseComm
     public async Task<Result> Handle(UpdateWarehouseCommand request, CancellationToken cancellationToken)
     {
         var entity = await _context.Warehouse
-            .FirstOrDefaultAsync(w => w.Id == request.Dto.Id && !w.IsDelete, cancellationToken);
+            .FirstOrDefaultAsync(w => w.Id == request.Dto.Id && (request.Dto.BranchId <= 0 || w.BranchId == request.Dto.BranchId) && !w.IsDelete, cancellationToken);
 
         if (entity == null)
             return Result.Failure("Warehouse not found.");
+
+        var plant = await _context.Plant.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == request.Dto.PlantId && !p.IsDelete, cancellationToken);
+        if (plant == null || plant.BranchId != request.Dto.BranchId)
+            return Result.Failure("Selected plant does not belong to the selected branch.");
 
         var exists = await _context.Warehouse
             .AnyAsync(w => w.PlantId == request.Dto.PlantId &&

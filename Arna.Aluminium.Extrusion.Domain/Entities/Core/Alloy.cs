@@ -4,6 +4,7 @@ namespace Arna.Aluminium.Extrusion.Domain.Entities.Core;
 
 public class Alloy : BaseEntity
 {
+    public int? CompanyId { get; set; }
     public int BranchId { get; set; }
     public string AlloyCode { get; set; } = string.Empty;
     public string AlloyName { get; set; } = string.Empty;

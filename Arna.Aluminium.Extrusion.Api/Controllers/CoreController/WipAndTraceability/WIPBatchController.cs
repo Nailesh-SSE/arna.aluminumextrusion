@@ -55,7 +55,7 @@ public class WIPBatchController(ISender sender) : ControllerBase
     {
         var userId = GetAuthenticatedUserId();
         if (userId == null) return Forbid();
-        var (co, pl, allowedPlants) = Request.ResolveScopeWithAllowedPlants();
+        var (co, pl, allowedPlants) = Request.ResolveScopeWithAllowedPlants(dto.BranchId, dto.PlantId);
         if (!IsPlantAuthorized(pl, allowedPlants)) return Forbid();
         var result = await sender.Send(new CreateWIPBatchCommand(dto, co, pl, userId.Value));
         return result.IsSuccess ? Ok(result) : BadRequest(result);
@@ -67,7 +67,7 @@ public class WIPBatchController(ISender sender) : ControllerBase
         var userId = GetAuthenticatedUserId();
         if (userId == null) return Forbid();
         dto.Id = id;
-        var (co, pl, allowedPlants) = Request.ResolveScopeWithAllowedPlants();
+        var (co, pl, allowedPlants) = Request.ResolveScopeWithAllowedPlants(dto.BranchId, dto.PlantId);
         if (!IsPlantAuthorized(pl, allowedPlants)) return Forbid();
         var result = await sender.Send(new UpdateWIPBatchCommand(dto, co, pl, userId.Value));
         return result.IsSuccess ? Ok(result) : BadRequest(result);

@@ -18,7 +18,13 @@ public class DieBluePrintsConfiguration : IEntityTypeConfiguration<DieBluePrints
             .IsRequired()
             .HasMaxLength(50);
 
-        builder.Property(d => d.BranchId).IsRequired();
+                builder.Property(d => d.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(d => d.CompanyId)
+            .HasConstraintName("FK_DieBluePrints_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(d => d.BranchId).IsRequired();
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(d => d.BranchId)

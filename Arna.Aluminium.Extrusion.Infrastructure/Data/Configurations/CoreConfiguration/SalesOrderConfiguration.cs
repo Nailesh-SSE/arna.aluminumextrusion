@@ -14,7 +14,13 @@ public class SalesOrderConfiguration : IEntityTypeConfiguration<SalesOrder>
         builder.HasKey(o => o.Id).HasName("PK_SalesOrder");
         builder.Property(o => o.Id).ValueGeneratedOnAdd();
 
-        builder.Property(o => o.BranchId).IsRequired();
+                builder.Property(o => o.CompanyId);
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(o => o.CompanyId)
+            .HasConstraintName("FK_SalesOrder_Company")
+            .OnDelete(DeleteBehavior.Restrict);
+builder.Property(o => o.BranchId).IsRequired();
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(o => o.BranchId)

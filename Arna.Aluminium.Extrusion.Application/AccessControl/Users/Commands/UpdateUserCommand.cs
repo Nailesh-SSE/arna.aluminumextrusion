@@ -99,6 +99,16 @@ public class UpdateUserCommandHandler : IRequestHandler<UpdateUserCommand, Resul
 
         if (request.Dto.RoleId > 0)
         {
+            int effectiveBranchId = (request.Dto.BranchId.HasValue && request.Dto.BranchId.Value > 0) ? request.Dto.BranchId.Value : 1;
+            int? mappingCompanyId = entity.CompanyId;
+            if (!mappingCompanyId.HasValue && effectiveBranchId > 0)
+            {
+                mappingCompanyId = await _context.Branch.AsNoTracking()
+                    .Where(b => b.Id == effectiveBranchId && !b.IsDelete)
+                    .Select(b => b.CompanyId)
+                    .FirstOrDefaultAsync(cancellationToken);
+            }
+
             var userInRole = await _context.UsersInRole
                 .FirstOrDefaultAsync(ur => ur.UserId == entity.Id && !ur.IsDelete, cancellationToken);
 
@@ -107,6 +117,7 @@ public class UpdateUserCommandHandler : IRequestHandler<UpdateUserCommand, Resul
                 userInRole.RoleId = request.Dto.RoleId;
                 if (request.Dto.BranchId.HasValue && request.Dto.BranchId.Value > 0)
                     userInRole.BranchId = request.Dto.BranchId.Value;
+                userInRole.CompanyId = mappingCompanyId;
                 userInRole.AccessScope = accessScope;
                 userInRole.PlantIds = plantIdsJson;
                 userInRole.IsActive = request.Dto.IsActive;
@@ -119,7 +130,8 @@ public class UpdateUserCommandHandler : IRequestHandler<UpdateUserCommand, Resul
                 {
                     UserId = entity.Id,
                     RoleId = request.Dto.RoleId,
-                    BranchId = (request.Dto.BranchId.HasValue && request.Dto.BranchId.Value > 0) ? request.Dto.BranchId.Value : 1,
+                    CompanyId = mappingCompanyId,
+                    BranchId = effectiveBranchId,
                     AccessScope = accessScope,
                     PlantIds = plantIdsJson,
                     IsActive = request.Dto.IsActive,

@@ -88,6 +88,7 @@ else
                         </div>
 
                         <div class="row g-3">
+                            <OrgScopeSelector @bind-CompanyId="model.CompanyId" @bind-BranchId="model.BranchId" @bind-PlantId="model.PlantId" Disabled="@IsViewMode" />
                             <div class="col-12 col-md-4">
                                 <label class="form-label">Production Batch Id</label>
                                 <input type="number" step="1" class="form-control" @bind="model.ProductionBatchId" disabled="@(IsViewMode || IsEdit)" />
@@ -172,6 +173,9 @@ else
     [Parameter] public int Id { get; set; }
 
     private WIPBatchRecordDto model = new() { IsActive = true };
+    private int _initialCompanyId;
+    private int _initialBranchId;
+    private int _initialPlantId;
     private int? _initialLocationId;
     private int? _initialBarcodeId;
     private bool _initialIsActive;
@@ -186,6 +190,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        await base.OnInitializedAsync();
         if (Id > 0)
         {
             isLoading = true;
@@ -195,6 +200,9 @@ else
                 if (res.IsSuccess && res.Data != null)
                 {
                     model = res.Data;
+                    _initialCompanyId = model.CompanyId;
+                    _initialBranchId = model.BranchId;
+                    _initialPlantId = model.PlantId;
                     _initialLocationId = model.WarehouseLocationId;
                     _initialBarcodeId = model.BarcodeId;
                     _initialIsActive = model.IsActive;
@@ -221,6 +229,9 @@ else
 
         // Zero-change dirty check in edit mode (avoid unnecessary API round-trip)
         if (IsEdit &&
+            model.CompanyId == _initialCompanyId &&
+            model.BranchId == _initialBranchId &&
+            model.PlantId == _initialPlantId &&
             model.WarehouseLocationId == _initialLocationId &&
             model.BarcodeId == _initialBarcodeId &&
             model.IsActive == _initialIsActive)

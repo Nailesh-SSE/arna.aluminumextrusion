@@ -51,8 +51,9 @@ public sealed class CompleteReworkOrderCommandHandler(IApplicationDbContext cont
         {
             var availableStatus = await DownstreamScopeHelper.ResolveStatusIdAsync(
                 context, request.BranchId, StatusConstants.Groups.WipBatch, StatusConstants.Codes.Available, ct);
-            wip.Quantity = dto.GoodQuantity;
-            wip.Weight = dto.GoodWeight;
+            // Deduct only scrapped/rejected rework loss; preserve remaining non-reworked WIP balance
+            wip.Quantity = Math.Max(0, wip.Quantity - dto.RejectedQuantity);
+            wip.Weight = Math.Max(0, wip.Weight - dto.RejectedWeight);
             wip.StatusId = availableStatus;
             wip.UpdatedBy = request.UserId;
             wip.UpdatedOn = DateTime.UtcNow;

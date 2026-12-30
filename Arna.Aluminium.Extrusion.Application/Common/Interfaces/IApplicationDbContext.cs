@@ -173,5 +173,6 @@ public interface IApplicationDbContext
 
     void SetRowVersionOriginalValue<TEntity>(TEntity entity, byte[]? rowVersion) where TEntity : class;
     Task<IDbContextTransaction?> BeginTransactionIfRelationalAsync(CancellationToken cancellationToken = default);
+    Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken = default);
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }
