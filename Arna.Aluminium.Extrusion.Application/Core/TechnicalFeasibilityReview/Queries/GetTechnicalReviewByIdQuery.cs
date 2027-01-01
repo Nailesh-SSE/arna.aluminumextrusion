@@ -114,7 +114,7 @@ public class GetTechnicalReviewByIdQueryHandler : IRequestHandler<GetTechnicalRe
             var cap = await _guardService.GetTechnicalReviewCapabilityAsync(reviewDto.Id, cancellationToken);
             reviewDto.CanEdit = cap.CanEdit;
             reviewDto.CanDelete = cap.CanDelete;
-            reviewDto.CanToggleActive = cap.CanToggleActive;
+            reviewDto.CanToggleActive = cap.CanEdit && cap.CanToggleActive;
             reviewDto.ActionLockReason = cap.ActionLockReason;
         }
 

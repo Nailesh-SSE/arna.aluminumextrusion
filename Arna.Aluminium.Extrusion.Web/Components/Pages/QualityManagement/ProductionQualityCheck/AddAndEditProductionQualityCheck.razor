@@ -186,6 +186,11 @@ else
                     </div>
                 </div>
 
+                @if (Id > 0)
+                {
+                    <EntityRemarksPanel ModuleName="FinishQualityCheck" EntityName="ProductionQualityCheck" EntityId="@Id" BranchId="@model.BranchId" PlantId="@model.PlantId" CurrentRemark="@model.Remarks" ReadOnly="@(IsViewMode || !CanEditPage)" />
+                }
+
                 @if (!IsViewMode)
                 {
                     <div class="erp-form-footer-card">

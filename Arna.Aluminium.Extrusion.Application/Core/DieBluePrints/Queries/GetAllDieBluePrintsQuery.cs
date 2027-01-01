@@ -120,7 +120,7 @@ public class GetAllDieBluePrintsQueryHandler : IRequestHandler<GetAllDieBluePrin
             {
                 item.CanEdit = cap.CanEdit;
                 item.CanDelete = cap.CanDelete;
-                item.CanToggleActive = cap.CanToggleActive;
+                item.CanToggleActive = cap.CanEdit && cap.CanToggleActive;
                 item.ActionLockReason = cap.ActionLockReason;
             }
         }

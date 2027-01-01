@@ -2,6 +2,7 @@
 @rendermode InteractiveServer
 @inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
 @inject IEntityRemarkService RemarkService
+@using Arna.Aluminium.Extrusion.Share.Constants
 @using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
 @using Arna.Aluminium.Extrusion.Share.Models
 @using Arna.Aluminium.Extrusion.Web.Interfaces.Core
@@ -16,10 +17,49 @@
 else
 {
     <PageHeader Title="Remarks Log" Description="Immutable audit trail of remarks across modules, scoped by Company, Branch, and Plant." IconClass="bi bi-chat-square-text">
+        <button type="button" class="btn-modern-secondary" @onclick="ClearFiltersAsync" disabled="@isLoading">
+            <i class="bi bi-x-circle me-1"></i> Clear Filters
+        </button>
         <button type="button" class="btn-modern-secondary" @onclick="LoadData" disabled="@isLoading">
             <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
         </button>
     </PageHeader>
+
+    <div class="erp-section-card mb-3">
+        <div class="row g-2 align-items-end">
+            <div class="col-12 col-md-3">
+                <label class="form-label small fw-semibold text-muted mb-1">Module</label>
+                <select class="form-select form-select-sm" @bind="selectedModule" @bind:after="ApplyFiltersAsync">
+                    <option value="">All Modules</option>
+                    @foreach (var def in RemarkRegistry.Definitions.OrderBy(d => d.DisplayName))
+                    {
+                        <option value="@def.ModuleName">@def.DisplayName</option>
+                    }
+                </select>
+            </div>
+            <div class="col-12 col-md-2">
+                <label class="form-label small fw-semibold text-muted mb-1">Remark Type</label>
+                <select class="form-select form-select-sm" @bind="selectedType" @bind:after="ApplyFiltersAsync">
+                    <option value="">All Types</option>
+                    @foreach (var rt in RemarkRegistry.Types.All)
+                    {
+                        <option value="@rt">@rt</option>
+                    }
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small fw-semibold text-muted mb-1">From Date</label>
+                <input type="date" class="form-control form-control-sm" @bind="fromDate" @bind:after="ApplyFiltersAsync" />
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small fw-semibold text-muted mb-1">To Date</label>
+                <input type="date" class="form-control form-control-sm" @bind="toDate" @bind:after="ApplyFiltersAsync" />
+            </div>
+            <div class="col-12 col-md-3 text-md-end small text-muted pb-1">
+                Showing <strong>@totalCount</strong> total @(totalCount == 1 ? "remark" : "remarks")
+            </div>
+        </div>
+    </div>
 
     <DataGrid TItem="EntityRemarkDto"
               Items="@items"
@@ -27,13 +67,13 @@ else
               ServerSide="true"
               ServerTotalCount="@totalCount"
               OnServerQuery="HandleServerQuery"
-              SearchPlaceholder="Search remark text, module, type..."
+              SearchPlaceholder="Search remark text, reference no., module, type..."
               DefaultPageSize="25"
               ColSpan="7">
         <HeaderContent>
             <th class="text-center" style="width: 55px;">NO</th>
-            <DataGridColumnHeader Title="MODULE / RECORD" PropertyName="ModuleName" Style="width: 170px;" />
-            <DataGridColumnHeader Title="TYPE" PropertyName="RemarkType" Style="width: 110px;" />
+            <DataGridColumnHeader Title="MODULE / RECORD" PropertyName="ModuleName" Style="width: 210px;" />
+            <DataGridColumnHeader Title="TYPE" PropertyName="RemarkType" Style="width: 115px;" />
             <DataGridColumnHeader Title="REMARK" PropertyName="RemarkText" />
             <DataGridColumnHeader Title="USER" PropertyName="UserName" Style="width: 150px;" />
             <DataGridColumnHeader Title="ORG SCOPE" PropertyName="BranchName" Style="width: 210px;" />
@@ -42,11 +82,31 @@ else
         <RowTemplate Context="row">
             <td class="text-center text-muted small fw-semibold">@row.Index</td>
             <td>
-                <div class="fw-semibold small">@row.Item.ModuleName</div>
-                <div class="text-muted" style="font-size: 0.72rem;">@row.Item.EntityName #@row.Item.EntityId</div>
+                <div class="fw-semibold small">@(string.IsNullOrWhiteSpace(row.Item.ModuleDisplayName) ? row.Item.ModuleName : row.Item.ModuleDisplayName)</div>
+                <div class="d-flex flex-wrap align-items-center gap-1 mt-0.5">
+                    @{
+                        var label = !string.IsNullOrWhiteSpace(row.Item.EntityReferenceNo)
+                            ? row.Item.EntityReferenceNo
+                            : $"{row.Item.EntityName} #{row.Item.EntityId}";
+                    }
+                    @if (!row.Item.IsEntityDeleted && !string.IsNullOrWhiteSpace(row.Item.ViewUrl))
+                    {
+                        <a href="@row.Item.ViewUrl" class="text-primary text-decoration-none fw-medium" style="font-size: 0.78rem;">
+                            <i class="bi bi-box-arrow-up-right me-1"></i>@label
+                        </a>
+                    }
+                    else
+                    {
+                        <span class="text-muted" style="font-size: 0.78rem;">@label</span>
+                    }
+                    @if (row.Item.IsEntityDeleted)
+                    {
+                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle" style="font-size: 0.65rem;">Record Deleted</span>
+                    }
+                </div>
             </td>
-            <td><span class="badge bg-secondary-subtle text-secondary">@row.Item.RemarkType</span></td>
-            <td>@row.Item.RemarkText</td>
+            <td><span class="@GetBadgeClass(row.Item.RemarkType)">@row.Item.RemarkType</span></td>
+            <td class="small" style="white-space: pre-wrap;">@row.Item.RemarkText</td>
             <td class="small">@row.Item.UserName</td>
             <td class="small">
                 @if (!string.IsNullOrWhiteSpace(row.Item.CompanyName)) { <div class="text-muted" style="font-size: 0.72rem;">HO: @row.Item.CompanyName</div> }
@@ -63,6 +123,10 @@ else
     private List<EntityRemarkDto> items = new();
     private int totalCount;
     private PagedQueryRequest currentPaging = new(1, 25);
+    private string selectedModule = string.Empty;
+    private string selectedType = string.Empty;
+    private DateTime? fromDate;
+    private DateTime? toDate;
 
     protected override async Task OnPageInitializedAsync() => await LoadData();
 
@@ -72,6 +136,21 @@ else
         return LoadData();
     }
 
+    private Task ApplyFiltersAsync()
+    {
+        currentPaging = new PagedQueryRequest(1, currentPaging.PageSize, currentPaging.SearchTerm, currentPaging.SortBy, currentPaging.SortDescending);
+        return LoadData();
+    }
+
+    private Task ClearFiltersAsync()
+    {
+        selectedModule = string.Empty;
+        selectedType = string.Empty;
+        fromDate = null;
+        toDate = null;
+        return ApplyFiltersAsync();
+    }
+
     private async Task LoadData()
     {
         isLoading = true;
@@ -79,9 +158,13 @@ else
         {
             var paged = await RemarkService.GetPagedAsync(
                 currentPaging,
+                moduleName: string.IsNullOrWhiteSpace(selectedModule) ? null : selectedModule,
                 companyId: UserSessionState.CompanyId ?? 0,
                 branchId: CurrentBranchId,
-                plantId: CurrentPlantId ?? 0);
+                plantId: CurrentPlantId ?? 0,
+                remarkType: string.IsNullOrWhiteSpace(selectedType) ? null : selectedType,
+                fromDate: fromDate,
+                toDate: toDate);
             items = paged.Items;
             totalCount = paged.TotalCount;
         }
@@ -90,4 +173,14 @@ else
             isLoading = false;
         }
     }
+
+    private static string GetBadgeClass(string? type) => (type ?? "").ToUpperInvariant() switch
+    {
+        RemarkRegistry.Types.Approval => "badge bg-success-subtle text-success border border-success-subtle",
+        RemarkRegistry.Types.Rejection => "badge bg-danger-subtle text-danger border border-danger-subtle",
+        RemarkRegistry.Types.Correction => "badge bg-warning-subtle text-warning border border-warning-subtle",
+        RemarkRegistry.Types.Hold => "badge bg-warning-subtle text-dark border border-warning",
+        RemarkRegistry.Types.System => "badge bg-primary-subtle text-primary border border-primary-subtle",
+        _ => "badge bg-secondary-subtle text-secondary border border-secondary-subtle"
+    };
 }

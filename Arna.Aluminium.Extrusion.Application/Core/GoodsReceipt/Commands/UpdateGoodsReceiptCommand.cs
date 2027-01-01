@@ -105,6 +105,7 @@ public class UpdateGoodsReceiptCommandHandler : IRequestHandler<UpdateGoodsRecei
         if (exists)
             return Result.Failure("Another goods receipt with this number already exists.");
 
+        var previousRemark = receipt.Remarks;
         receipt.BranchId = request.Dto.BranchId;
         receipt.PlantId = request.Dto.PlantId;
         receipt.GoodsReceiptNo = request.Dto.GoodsReceiptNo.Trim().ToUpper();
@@ -234,6 +235,14 @@ public class UpdateGoodsReceiptCommandHandler : IRequestHandler<UpdateGoodsRecei
         }
 
         await _context.SaveChangesAsync(cancellationToken);
+
+        await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+            _context,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.GoodsReceipt,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.GoodsReceipt,
+            receipt.Id, receipt.GoodsReceiptNo, previousRemark, receipt.Remarks,
+            receipt.BranchId, receipt.PlantId, receipt.UpdatedBy ?? 1,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General, cancellationToken);
 
         return Result.Success("Goods receipt updated successfully.");
     }

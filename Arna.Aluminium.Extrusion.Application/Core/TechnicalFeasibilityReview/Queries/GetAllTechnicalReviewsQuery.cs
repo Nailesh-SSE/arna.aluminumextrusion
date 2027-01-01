@@ -135,7 +135,7 @@ public class GetAllTechnicalReviewsQueryHandler : IRequestHandler<GetAllTechnica
                 {
                     dto.CanEdit = cap.CanEdit;
                     dto.CanDelete = cap.CanDelete;
-                    dto.CanToggleActive = cap.CanToggleActive;
+                    dto.CanToggleActive = cap.CanEdit && cap.CanToggleActive;
                     dto.ActionLockReason = cap.ActionLockReason;
                 }
             }

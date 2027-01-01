@@ -201,7 +201,17 @@ public class CompanyAndRemarkTests
         db.Users.AddRange(ho1User, plantA1User);
         await db.SaveChangesAsync();
 
-        // Append two remarks on SalesOrder #100 in Branch A / Plant 1
+        var custA = new Arna.Aluminium.Extrusion.Domain.Entities.Core.Customer { BranchId = compA.Id, CustomerCode = "C-REM-A", BusinessName = "Rem Cust A", IsActive = true, CreatedBy = 1, CreatedOn = DateTime.UtcNow };
+        db.Customer.Add(custA);
+        await db.SaveChangesAsync();
+        var addrA = new Arna.Aluminium.Extrusion.Domain.Entities.Core.CustomerDeliveryAddress { BranchId = compA.Id, CustomerId = custA.Id, Address = "Addr", City = "Ahmedabad", IsActive = true, CreatedBy = 1, CreatedOn = DateTime.UtcNow };
+        db.CustomerDeliveryAddress.Add(addrA);
+        await db.SaveChangesAsync();
+        var so100 = new Arna.Aluminium.Extrusion.Domain.Entities.Core.SalesOrder { BranchId = compA.Id, PlantId = 1, OrderNo = "SO-REM-100", CustomerId = custA.Id, ShipToAddressId = addrA.Id, OrderDate = DateTime.UtcNow, StatusId = 1, IsActive = true, CreatedBy = 1, CreatedOn = DateTime.UtcNow };
+        db.SalesOrder.Add(so100);
+        await db.SaveChangesAsync();
+
+        // Append two remarks on SalesOrder in Branch A / Plant 1
         var r1 = await new CreateEntityRemarkCommandHandler(db).Handle(new CreateEntityRemarkCommand(new CreateEntityRemarkDto
         {
             RemarkText = "First remark from Plant 1",
@@ -210,7 +220,7 @@ public class CompanyAndRemarkTests
             PlantId = 1,
             ModuleName = "SalesOrder",
             EntityName = "SalesOrder",
-            EntityId = 100,
+            EntityId = so100.Id,
             RemarkType = "GENERAL"
         }), CancellationToken.None);
         var r2 = await new CreateEntityRemarkCommandHandler(db).Handle(new CreateEntityRemarkCommand(new CreateEntityRemarkDto
@@ -221,7 +231,7 @@ public class CompanyAndRemarkTests
             PlantId = 1,
             ModuleName = "SalesOrder",
             EntityName = "SalesOrder",
-            EntityId = 100,
+            EntityId = so100.Id,
             RemarkType = "APPROVAL"
         }), CancellationToken.None);
         Assert.True(r1.IsSuccess && r2.IsSuccess);
@@ -235,7 +245,7 @@ public class CompanyAndRemarkTests
             PlantId = plantB1.Id,
             ModuleName = "SalesOrder",
             EntityName = "SalesOrder",
-            EntityId = 200
+            EntityId = so100.Id
         }), CancellationToken.None);
         Assert.False(crossHoCreate.IsSuccess);
 
@@ -248,7 +258,7 @@ public class CompanyAndRemarkTests
             PlantId = 2,
             ModuleName = "SalesOrder",
             EntityName = "SalesOrder",
-            EntityId = 101
+            EntityId = so100.Id
         }), CancellationToken.None);
         Assert.False(crossPlantCreate.IsSuccess);
 
@@ -257,13 +267,13 @@ public class CompanyAndRemarkTests
         await db.SaveChangesAsync();
 
         var ho1Remarks = await new GetEntityRemarksQueryHandler(db).Handle(new GetEntityRemarksQuery(
-            "SalesOrder", 100, ScopeCompanyId: ho1.Id, IsCompanyScoped: true, AllowedBranchIds: new List<int> { compA.Id }), CancellationToken.None);
+            "SalesOrder", so100.Id, ScopeCompanyId: ho1.Id, IsCompanyScoped: true, AllowedBranchIds: new List<int> { compA.Id }, EntityName: "SalesOrder"), CancellationToken.None);
         Assert.Equal(2, ho1Remarks.Count);
         Assert.All(ho1Remarks, x => Assert.Equal(ho1.Id, x.CompanyId));
 
         // HO2 cannot read HO1-snapshotted remarks
         var ho2Remarks = await new GetEntityRemarksQueryHandler(db).Handle(new GetEntityRemarksQuery(
-            "SalesOrder", 100, ScopeCompanyId: ho2.Id, IsCompanyScoped: true), CancellationToken.None);
+            "SalesOrder", so100.Id, ScopeCompanyId: ho2.Id, IsCompanyScoped: true, EntityName: "SalesOrder"), CancellationToken.None);
         Assert.Empty(ho2Remarks);
 
         // Global sees all remarks via paged query

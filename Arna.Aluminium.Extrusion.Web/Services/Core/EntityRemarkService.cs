@@ -11,10 +11,25 @@ public class EntityRemarkService : IEntityRemarkService
 
     public EntityRemarkService(HttpService http) => _http = http;
 
-    public async Task<List<EntityRemarkDto>> GetForEntityAsync(string moduleName, int entityId) =>
-        await _http.GetAsync<List<EntityRemarkDto>>($"api/remarks/entity?moduleName={Uri.EscapeDataString(moduleName)}&entityId={entityId}") ?? new();
+    public async Task<List<EntityRemarkDto>> GetForEntityAsync(string moduleName, int entityId, string? entityName = null)
+    {
+        var qs = $"moduleName={Uri.EscapeDataString(moduleName)}&entityId={entityId}";
+        if (!string.IsNullOrWhiteSpace(entityName))
+            qs += $"&entityName={Uri.EscapeDataString(entityName)}";
+        return await _http.GetAsync<List<EntityRemarkDto>>($"api/remarks/entity?{qs}") ?? new();
+    }
 
-    public async Task<PagedResult<EntityRemarkDto>> GetPagedAsync(PagedQueryRequest paging, string? moduleName = null, int? entityId = null, int companyId = 0, int branchId = 0, int plantId = 0)
+    public async Task<PagedResult<EntityRemarkDto>> GetPagedAsync(
+        PagedQueryRequest paging,
+        string? moduleName = null,
+        int? entityId = null,
+        int companyId = 0,
+        int branchId = 0,
+        int plantId = 0,
+        string? entityName = null,
+        string? remarkType = null,
+        DateTime? fromDate = null,
+        DateTime? toDate = null)
     {
         var qs = new List<string>
         {
@@ -25,8 +40,16 @@ public class EntityRemarkService : IEntityRemarkService
             qs.Add($"searchTerm={Uri.EscapeDataString(paging.SearchTerm)}");
         if (!string.IsNullOrWhiteSpace(moduleName))
             qs.Add($"moduleName={Uri.EscapeDataString(moduleName)}");
+        if (!string.IsNullOrWhiteSpace(entityName))
+            qs.Add($"entityName={Uri.EscapeDataString(entityName)}");
         if (entityId.HasValue && entityId.Value > 0)
             qs.Add($"entityId={entityId.Value}");
+        if (!string.IsNullOrWhiteSpace(remarkType))
+            qs.Add($"remarkType={Uri.EscapeDataString(remarkType)}");
+        if (fromDate.HasValue)
+            qs.Add($"fromDate={fromDate.Value:yyyy-MM-dd}");
+        if (toDate.HasValue)
+            qs.Add($"toDate={toDate.Value:yyyy-MM-dd}");
         if (companyId > 0) qs.Add($"companyId={companyId}");
         if (branchId > 0) qs.Add($"branchId={branchId}");
         if (plantId > 0) qs.Add($"plantId={plantId}");

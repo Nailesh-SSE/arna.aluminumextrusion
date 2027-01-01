@@ -80,6 +80,7 @@ public class QualityCheckAndDieWorkflowTests
             ("DIE_PREPARATION", "COMPLETED", "Completed"),
             ("DIE_PREPARATION", "BROKEN", "Broken"),
             ("DIE_TRIAL", "PENDING", "Pending"),
+            ("DIE_TRIAL", "RETRIAL", "Retrial"),
             ("DIE_TRIAL", "PASS", "Passed"),
             ("DIE_TRIAL", "FAIL", "Failed"),
             ("TECHNICAL_REVIEW", "PENDING", "Pending Review"),

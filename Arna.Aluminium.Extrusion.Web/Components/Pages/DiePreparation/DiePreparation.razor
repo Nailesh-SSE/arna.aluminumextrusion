@@ -149,7 +149,7 @@ else
                         <i class="bi bi-file-earmark-ruled"></i> CAD
                     </span>
                 }
-                @if (!string.IsNullOrWhiteSpace(row.Item.BreakdownReason))
+                @if (IsBrokenStatus(row.Item))
                 {
                     <span class="badge bg-danger-subtle text-danger border border-danger-subtle ms-1" title="@row.Item.BreakdownReason">
                         <i class="bi bi-exclamation-triangle-fill"></i> Broken
@@ -200,6 +200,10 @@ else
                             <button type="button" class="action-btn action-btn-view" title="View Preparation" @onclick="() => NavigateToView(row.Item.Id)">
                                 <i class="bi bi-eye"></i>
                             </button>
+                        }
+                        @if (CanEditPage)
+                        {
+                            <Arna.Aluminium.Extrusion.Web.Components.ToolingRecoveryActions Stage="DiePreparation" RecordId="@row.Item.Id" Reload="LoadData" />
                         }
                         @if (CanEditPage && row.Item.CanEdit)
                         {
@@ -375,13 +379,13 @@ else
     }
 
     private static bool IsCompletedStatus(DiePreparationViewModel x) =>
-        x.StatusCode == "COMPLETED" || x.StatusCode == "TRIAL_READY" || x.HasReadyForTrial;
+        x.StatusCode is "APPROVED" or "COMPLETED" or "TRIAL_READY" || x.HasReadyForTrial;
 
     private static bool IsBrokenStatus(DiePreparationViewModel x) =>
-        !IsCompletedStatus(x) && (x.StatusCode == "BROKEN" || !string.IsNullOrWhiteSpace(x.BreakdownReason));
+        x.StatusCode == "BROKEN" || (string.IsNullOrEmpty(x.StatusCode) && !x.HasReadyForTrial && !string.IsNullOrWhiteSpace(x.BreakdownReason));
 
     private static bool IsCorrectionStatus(DiePreparationViewModel x) =>
-        !IsCompletedStatus(x) && !IsBrokenStatus(x) && (x.StatusCode == "UNDER_CORRECTION" || string.Equals(x.PreparationType, "REPAIR", StringComparison.OrdinalIgnoreCase));
+        !IsCompletedStatus(x) && !IsBrokenStatus(x) && (x.StatusCode is "UNDER_CORRECTION" or "CORRECTION" || (x.StatusCode != "PENDING" && string.Equals(x.PreparationType, "REPAIR", StringComparison.OrdinalIgnoreCase)));
 
     private static bool IsCleaningStatus(DiePreparationViewModel x) =>
         !IsCompletedStatus(x) && !IsBrokenStatus(x) && !IsCorrectionStatus(x) && string.Equals(x.PreparationType, "CLEANING", StringComparison.OrdinalIgnoreCase);

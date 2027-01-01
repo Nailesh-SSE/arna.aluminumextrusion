@@ -39,6 +39,7 @@ public sealed class SaveProductionQualityCheckCommandHandler(IApplicationDbConte
             if (existing == null)
                 return Result<int>.Failure("Production quality check not found in your scope.");
 
+            var previousRemark = existing.Remarks;
             existing.SubjectType = subject;
             existing.QualityPlanCheckpointId = dto.QualityPlanCheckpointId;
             existing.ProductionBatchId = dto.ProductionBatchId;
@@ -57,6 +58,15 @@ public sealed class SaveProductionQualityCheckCommandHandler(IApplicationDbConte
             existing.UpdatedOn = DateTime.UtcNow;
 
             await context.SaveChangesAsync(ct);
+
+            await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+                context,
+                Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.FinishQualityCheck,
+                Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.ProductionQualityCheck,
+                existing.Id, existing.CheckNo, previousRemark, existing.Remarks,
+                existing.BranchId, existing.PlantId, request.UserId,
+                Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General, ct);
+
             return Result<int>.Success(existing.Id, $"Production quality check {existing.CheckNo} updated.");
         }
 
@@ -105,6 +115,15 @@ public sealed class SaveProductionQualityCheckCommandHandler(IApplicationDbConte
 
         context.ProductionQualityCheck.Add(entity);
         await context.SaveChangesAsync(ct);
+
+        await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+            context,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.FinishQualityCheck,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.ProductionQualityCheck,
+            entity.Id, entity.CheckNo, null, entity.Remarks,
+            entity.BranchId, entity.PlantId, request.UserId,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General, ct);
+
         return Result<int>.Success(entity.Id, $"Production quality check {entity.CheckNo} created.");
     }
 }

@@ -76,6 +76,14 @@ public class CreateCuttingLogCommandHandler : IRequestHandler<CreateCuttingLogCo
         _context.CuttingLog.Add(entity);
         await _context.SaveChangesAsync(cancellationToken);
 
+        await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+            _context,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.CuttingLog,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.CuttingLog,
+            entity.Id, $"CUT-#{entity.Id}", null, entity.Remarks,
+            entity.BranchId, entity.PlantId, userId,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General, cancellationToken);
+
         foreach (var it in dto.Items.Where(i => i.ProductionBatchId > 0))
         {
             _context.CuttingLogItem.Add(new CuttingLogItem

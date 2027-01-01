@@ -187,7 +187,7 @@ public class GetAllSalesOrdersQueryHandler : IRequestHandler<GetAllSalesOrdersQu
             {
                 o.CanEdit = cap.CanEdit;
                 o.CanDelete = cap.CanDelete;
-                o.CanToggleActive = cap.CanToggleActive;
+                o.CanToggleActive = cap.CanEdit && cap.CanToggleActive;
                 o.ActionLockReason = cap.ActionLockReason;
             }
         }

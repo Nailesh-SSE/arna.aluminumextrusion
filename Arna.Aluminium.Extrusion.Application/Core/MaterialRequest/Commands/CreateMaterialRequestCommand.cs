@@ -128,6 +128,14 @@ public class CreateMaterialRequestCommandHandler : IRequestHandler<CreateMateria
 
         await _context.SaveChangesAsync(cancellationToken);
 
+        await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+            _context,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.MaterialRequest,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.MaterialRequest,
+            entity.Id, entity.RequestNo, null, entity.Remarks,
+            entity.BranchId, entity.PlantId, entity.CreatedBy,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General, cancellationToken);
+
         return Result<int>.Success(entity.Id, "Material request created successfully.");
     }
 }

@@ -120,15 +120,27 @@ public sealed class WorkflowGuardService : IWorkflowGuardService
                 continue;
             }
 
+            var trCode = codeMap.GetValueOrDefault(rev.StatusId);
+            if (string.Equals(trCode, StatusConstants.Codes.Pass, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(trCode, "TR_PASS", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(trCode, StatusConstants.Codes.Approved, StringComparison.OrdinalIgnoreCase))
+            {
+                result[rev.Id] = new WorkflowCapability(
+                    false,
+                    false,
+                    false,
+                    "Approved Technical Review cannot be edited, deactivated, or deleted. Use Revert or Restart to recover.");
+                continue;
+            }
+
             var bpLock = EvaluateNonPending(bpLookup[rev.Id], codeMap, "Die Blueprint");
             if (bpLock != null)
             {
                 // If TR itself is still Pending while Die Blueprint has moved ahead, engineer still needs Edit to attach approved Die/BOM/Profile,
                 // but technical baseline & Delete are locked.
-                var trCode = codeMap.GetValueOrDefault(rev.StatusId);
                 bool isTrStillPending = IsPendingCode(trCode) || string.Equals(trCode, StatusConstants.Codes.Manufacture, StringComparison.OrdinalIgnoreCase);
                 result[rev.Id] = isTrStillPending
-                    ? new WorkflowCapability(true, false, true, "Downstream Die Blueprint has moved past Pending; deletion is locked until resolved.")
+                    ? new WorkflowCapability(true, false, false, "Downstream Die Blueprint has moved past Pending; deletion is locked until resolved.")
                     : bpLock;
             }
         }
@@ -150,20 +162,22 @@ public sealed class WorkflowGuardService : IWorkflowGuardService
 
         var bps = await _context.DieBluePrints.AsNoTracking()
             .Where(b => !b.IsDelete && ids.Contains(b.Id))
-            .Select(b => new { b.Id, b.StatusId, b.DieId })
+            .Select(b => new { b.Id, b.BranchId, b.DevelopmentNo, b.StatusId, b.DieId })
             .ToListAsync(cancellationToken);
 
-        var dieIds = bps.Where(b => b.DieId.HasValue).Select(b => b.DieId!.Value).Distinct().ToList();
-        var preps = dieIds.Count == 0
-            ? new List<(int DieId, int StatusId)>()
+        var dieIds = bps.Where(b => b.DieId.HasValue && b.DieId.Value > 0).Select(b => b.DieId!.Value).Distinct().ToList();
+        var devNos = bps.Where(b => !string.IsNullOrWhiteSpace(b.DevelopmentNo)).Select(b => b.DevelopmentNo).Distinct().ToList();
+        var preps = (dieIds.Count == 0 && devNos.Count == 0)
+            ? new List<(int BranchId, int DieId, string? ProofReference, int StatusId)>()
             : (await _context.DiePreparation.AsNoTracking()
-                .Where(p => !p.IsDelete && dieIds.Contains(p.DieId))
-                .Select(p => new { p.DieId, p.StatusId })
+                .Where(p => !p.IsDelete &&
+                    ((dieIds.Count > 0 && dieIds.Contains(p.DieId)) ||
+                     (devNos.Count > 0 && p.ProofReference != null && devNos.Contains(p.ProofReference))))
+                .Select(p => new { p.BranchId, p.DieId, p.ProofReference, p.StatusId })
                 .ToListAsync(cancellationToken))
-                .Select(x => (x.DieId, x.StatusId)).ToList();
+                .Select(x => (x.BranchId, x.DieId, x.ProofReference, x.StatusId)).ToList();
 
         var codeMap = await LoadStatusCodeMapAsync(bps.Select(b => b.StatusId).Concat(preps.Select(p => p.StatusId)), cancellationToken);
-        var prepLookup = preps.ToLookup(p => p.DieId, p => p.StatusId);
 
         foreach (var bp in bps)
         {
@@ -177,8 +191,14 @@ public sealed class WorkflowGuardService : IWorkflowGuardService
                 continue;
             }
 
-            var downStatuses = bp.DieId.HasValue ? prepLookup[bp.DieId.Value] : Enumerable.Empty<int>();
-            var cap = EvaluateNonPending(downStatuses, codeMap, "Die Preparation") ?? FullAccess;
+            var linkedPreps = preps
+                .Where(p => p.BranchId == bp.BranchId &&
+                    ((bp.DieId.HasValue && bp.DieId.Value > 0 && p.DieId == bp.DieId.Value) ||
+                     (!string.IsNullOrWhiteSpace(bp.DevelopmentNo) && string.Equals(p.ProofReference, bp.DevelopmentNo, StringComparison.OrdinalIgnoreCase))))
+                .ToList();
+            var cap = EvaluateNonPending(linkedPreps.Select(p => p.StatusId), codeMap, "Die Preparation") ?? FullAccess;
+            if (linkedPreps.Count > 0 || bpCode is "COMPLETED" or "APPROVED" or "CANCELLED")
+                cap = cap with { CanDelete = false, ActionLockReason = cap.ActionLockReason ?? (linkedPreps.Count > 0 ? "Cannot delete Die Blueprint because a linked Die Preparation exists." : null) };
             result[bp.Id] = canToggleActive
                 ? cap
                 : cap with { CanToggleActive = false, ActionLockReason = cap.ActionLockReason ?? $"Cannot deactivate Die Blueprint while status is '{bpCode}'." };
@@ -224,6 +244,8 @@ public sealed class WorkflowGuardService : IWorkflowGuardService
             }
 
             var cap = EvaluateNonPending(trialLookup[prep.Id], codeMap, "Die Trial") ?? FullAccess;
+            if (trialLookup.Contains(prep.Id) || prepCode is "COMPLETED" or "TRIAL_READY" or "CANCELLED")
+                cap = cap with { CanDelete = false };
             result[prep.Id] = canToggleActive
                 ? cap
                 : cap with { CanToggleActive = false, ActionLockReason = cap.ActionLockReason ?? $"Cannot deactivate Die Preparation while status is '{prepCode}'." };
@@ -246,7 +268,7 @@ public sealed class WorkflowGuardService : IWorkflowGuardService
 
         var trials = await _context.DieTrial.AsNoTracking()
             .Where(t => !t.IsDelete && ids.Contains(t.Id))
-            .Select(t => new { t.Id, t.ResultStatusId })
+            .Select(t => new { t.Id, t.ResultStatusId, t.RecoveryToken, t.RecoveryHistory, t.IsActive })
             .ToListAsync(cancellationToken);
 
         var codeMap = await LoadStatusCodeMapAsync(trials.Select(t => t.ResultStatusId), cancellationToken);
@@ -257,8 +279,12 @@ public sealed class WorkflowGuardService : IWorkflowGuardService
             bool isApproved = string.Equals(code, StatusConstants.Codes.Approved, StringComparison.OrdinalIgnoreCase)
                            || string.Equals(code, StatusConstants.Codes.Pass, StringComparison.OrdinalIgnoreCase);
 
-            if (isApproved)
-                result[t.Id] = new WorkflowCapability(false, false, canToggleActive, "Approved Die Trial cannot be edited or deleted.");
+            if (t.RecoveryToken != null || (!t.IsActive && t.RecoveryHistory != null))
+                result[t.Id] = new WorkflowCapability(false, false, false, "Recover the decision or complete preparation before editing.");
+            else if (isApproved)
+                result[t.Id] = new WorkflowCapability(false, false, false, "Approved Die Trial cannot be edited or deleted.");
+            else if (code is "BROKEN" or "FAIL" or "CANCELLED")
+                result[t.Id] = new WorkflowCapability(false, false, false, "Use the recovery process for a closed trial.");
             else if (!canToggleActive)
                 result[t.Id] = new WorkflowCapability(true, true, false, $"Cannot deactivate Die Trial while status is '{code}'.");
             else

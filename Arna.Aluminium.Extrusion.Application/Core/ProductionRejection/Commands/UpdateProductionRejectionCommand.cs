@@ -38,6 +38,7 @@ public class UpdateProductionRejectionCommandHandler : IRequestHandler<UpdatePro
         var timingCheck = await ProductionExecutionDateHelper.ValidateOutputOrRejectionAgainstCuttingAsync(_context, dto.ProductionOperationId, dto.ProductionBatchId, dto.RejectedQuantity, dto.RejectionDateTime, null, entity.Id, "Production Rejection", cancellationToken);
         if (!timingCheck.IsSuccess) return timingCheck;
 
+        var previousRemark = entity.Remarks;
         int userId = dto.UpdatedBy > 0 ? dto.UpdatedBy : 1;
         entity.BranchId = dto.BranchId;
         entity.PlantId = dto.PlantId;
@@ -58,6 +59,17 @@ public class UpdateProductionRejectionCommandHandler : IRequestHandler<UpdatePro
 
         await _context.SaveChangesAsync(cancellationToken);
         bool isQualityHold = string.Equals(entity.DispositionType, "QUALITY_HOLD", StringComparison.OrdinalIgnoreCase);
+
+        await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+            _context,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.ProductionRejection,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.ProductionRejection,
+            entity.Id, $"REJ-#{entity.Id}", previousRemark, entity.Remarks,
+            entity.BranchId, entity.PlantId, userId,
+            isQualityHold
+                ? Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.Hold
+                : Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.Rejection,
+            cancellationToken);
         await OperationSyncHelper.SyncOperationAndJobCardAsync(
             _context,
             new OperationSyncRequest(entity.ProductionOperationId, false, userId, null, entity.RejectionDateTime, null, null, false, false, null, isQualityHold),

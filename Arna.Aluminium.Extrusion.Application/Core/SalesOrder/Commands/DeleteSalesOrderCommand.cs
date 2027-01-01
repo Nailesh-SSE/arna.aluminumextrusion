@@ -72,6 +72,29 @@ public class DeleteSalesOrderCommandHandler : IRequestHandler<DeleteSalesOrderCo
         if (hasApprovedReviews)
             return Result.Failure($"Cannot delete Sales Order '{order.OrderNo}' because engineering technical review has already been approved for its order lines.");
 
+        // Soft-delete any pending/unapproved technical reviews (and unstarted pending blueprints) so they disappear from the next stage
+        var pendingReviews = await _context.TechnicalFeasibilityReview
+            .Where(r => orderItemIds.Contains(r.SalesOrderItemId) && !r.IsDelete)
+            .ToListAsync(cancellationToken);
+
+        var pendingReviewIds = pendingReviews.Select(r => r.Id).ToList();
+        var linkedBlueprints = pendingReviewIds.Count == 0
+            ? new System.Collections.Generic.List<Domain.Entities.Core.DieBluePrints>()
+            : await _context.DieBluePrints
+                .Where(b => pendingReviewIds.Contains(b.TechnicalFeasibilityReviewId) && !b.IsDelete)
+                .ToListAsync(cancellationToken);
+
+        foreach (var bp in linkedBlueprints)
+        {
+            var hasPrep = await _context.DiePreparation.AsNoTracking()
+                .AnyAsync(p => !p.IsDelete && p.BranchId == bp.BranchId &&
+                    ((bp.DieId.HasValue && bp.DieId.Value > 0 && p.DieId == bp.DieId.Value) ||
+                     (!string.IsNullOrWhiteSpace(bp.DevelopmentNo) && p.ProofReference == bp.DevelopmentNo)),
+                    cancellationToken);
+            if (hasPrep)
+                return Result.Failure($"Cannot delete Sales Order '{order.OrderNo}' because Die Blueprint '{bp.DevelopmentNo}' already has a Die Preparation record.");
+        }
+
         order.IsDelete = true;
         order.IsActive = false;
         order.UpdatedBy = request.DeletedBy > 0 ? request.DeletedBy : 1;
@@ -89,10 +112,13 @@ public class DeleteSalesOrderCommandHandler : IRequestHandler<DeleteSalesOrderCo
             item.UpdatedOn = DateTime.Now;
         }
 
-        // Soft-delete any pending/unapproved technical reviews so they disappear from the next stage
-        var pendingReviews = await _context.TechnicalFeasibilityReview
-            .Where(r => orderItemIds.Contains(r.SalesOrderItemId) && !r.IsDelete)
-            .ToListAsync(cancellationToken);
+        foreach (var bp in linkedBlueprints)
+        {
+            bp.IsDelete = true;
+            bp.IsActive = false;
+            bp.UpdatedBy = order.UpdatedBy;
+            bp.UpdatedOn = DateTime.Now;
+        }
 
         foreach (var rev in pendingReviews)
         {

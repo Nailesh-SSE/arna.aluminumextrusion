@@ -180,6 +180,11 @@ else
                 </div>
             </div>
 
+            @if (Id.HasValue && Id.Value > 0)
+            {
+                <EntityRemarksPanel ModuleName="Supplier" EntityName="Supplier" EntityId="@Id.Value" BranchId="@model.BranchId" CurrentRemark="@model.Remarks" ReadOnly="@(IsViewMode || !CanEditPage)" />
+            }
+
             @if (!IsViewMode)
             {
                 <div class="erp-form-footer">

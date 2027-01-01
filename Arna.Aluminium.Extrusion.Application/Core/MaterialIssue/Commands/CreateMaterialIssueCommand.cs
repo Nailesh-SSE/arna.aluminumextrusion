@@ -148,6 +148,14 @@ public class CreateMaterialIssueCommandHandler : IRequestHandler<CreateMaterialI
 
         await _context.SaveChangesAsync(cancellationToken);
 
+        await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+            _context,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.MaterialIssue,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.MaterialIssue,
+            issue.Id, issue.IssueNo, null, issue.Remarks,
+            issue.BranchId, issue.PlantId, issue.CreatedBy,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General, cancellationToken);
+
         // If created directly in ISSUED or COMPLETED status, fulfill the Material Request
         if (issue.MaterialRequestId.HasValue && issue.MaterialRequestId.Value > 0)
         {

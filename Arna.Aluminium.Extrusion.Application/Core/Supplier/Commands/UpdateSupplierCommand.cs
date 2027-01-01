@@ -40,6 +40,7 @@ public class UpdateSupplierCommandHandler : IRequestHandler<UpdateSupplierComman
         if (exists)
             return Result.Failure("Another supplier with this code already exists for the branch.");
 
+        var previousRemark = entity.Remarks;
         entity.BranchId = request.Dto.BranchId;
         entity.SupplierCode = request.Dto.SupplierCode.Trim().ToUpper();
         entity.SupplierName = request.Dto.SupplierName.Trim();
@@ -56,6 +57,14 @@ public class UpdateSupplierCommandHandler : IRequestHandler<UpdateSupplierComman
         entity.UpdatedOn = DateTime.Now;
 
         await _context.SaveChangesAsync(cancellationToken);
+
+        await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+            _context,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.Supplier,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.Supplier,
+            entity.Id, entity.SupplierCode, previousRemark, entity.Remarks,
+            entity.BranchId, null, entity.UpdatedBy ?? 1,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General, cancellationToken);
 
         return Result.Success("Supplier updated successfully.");
     }

@@ -137,8 +137,10 @@ public class Flow1HardeningEndToEndTests
     private static IWorkflowGuardService CreateGuard(ApplicationDbContext db)
         => new WorkflowGuardService(db, new StatusLookupService(db, new MemoryCache(new MemoryCacheOptions())));
 
-    [Fact]
-    public async Task Scenario1_Flow1HappyPath_NoAutoBomOnTrialPass_AndRequiresDieBomProfileForPo()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Scenario1_Flow1HappyPath_NoAutoBomOnTrialPass_AndRequiresDieBomProfileForPo(bool undoBeforeApproval)
     {
         using var db = await TestDbContextFactory.CreateAsync();
         var s = await SeedFullFlowStatusesAsync(db);
@@ -207,6 +209,21 @@ public class Flow1HardeningEndToEndTests
         Assert.Equal(s["DIE_PREPARATION:APPROVED"].Id, (await db.DiePreparation.AsNoTracking().FirstAsync(p => p.Id == prep.Id)).StatusId);
         Assert.True((await db.DieMaster.AsNoTracking().FirstAsync(d => d.Id == bp.DieId)).IsActive);
 
+        var token = (await db.DieTrial.AsNoTracking().SingleAsync(t => t.Id == trial.Id)).RecoveryToken;
+        Assert.NotNull(token);
+        var recovery = new RecoverDieTrialCommandHandler(db);
+        var undo = new RecoverDieTrialCommand(trial.Id, token.Value, false, "Incorrect inspection decision", 1);
+        if (undoBeforeApproval)
+        {
+            db.ChangeTracker.Clear();
+            var result = await recovery.Handle(undo, default);
+            Assert.True(result.IsSuccess, result.Message);
+            Assert.False((await db.DieMaster.AsNoTracking().SingleAsync(d => d.Id == bp.DieId)).IsActive);
+            Assert.Equal(s["DIE_TRIAL:PENDING"].Id, (await db.DieTrial.AsNoTracking().SingleAsync(t => t.Id == trial.Id)).ResultStatusId);
+            Assert.Equal(s["DIE_DEVELOPMENT:COMPLETED"].Id, (await db.DieBluePrints.AsNoTracking().SingleAsync(b => b.Id == bp.Id)).StatusId);
+            return;
+        }
+
         // Manual BOM added; missing BOM must fail Technical Review PASS
         var missingBomRes = await new UpdateTechnicalFeasibilityReviewCommandHandler(db).Handle(new UpdateTechnicalFeasibilityReviewCommand(new UpdateTechnicalFeasibilityReviewDto
         {
@@ -238,10 +255,15 @@ public class Flow1HardeningEndToEndTests
         var po = await db.ProductionOrder.FirstOrDefaultAsync(p => p.SalesOrderId == so.Id);
         Assert.NotNull(po);
         Assert.Equal(s["PRODUCTION_ORDER:PENDING"].Id, po!.StatusId);
+        Assert.False((await recovery.Handle(undo, default)).IsSuccess);
     }
 
-    [Fact]
-    public async Task Scenario2And3_DieTrialCorrectionAndBrokenLoops_ReuseRowsAndResetAllFlags()
+    [Theory]
+    [InlineData("repair")]
+    [InlineData("revert")]
+    [InlineData("restart")]
+    [InlineData("stale")]
+    public async Task Scenario2And3_DieTrialCorrectionAndBrokenLoops_ReuseRowsAndResetAllFlags(string mode)
     {
         using var db = await TestDbContextFactory.CreateAsync();
         var s = await SeedFullFlowStatusesAsync(db);
@@ -321,6 +343,38 @@ public class Flow1HardeningEndToEndTests
         Assert.False(brokenPrep.HasReadyForTrial);
         Assert.Equal(s["DIE_DEVELOPMENT:COMPLETED"].Id, (await db.DieBluePrints.AsNoTracking().FirstAsync(b => b.Id == bp.Id)).StatusId);
 
+        Assert.True(brokenPrep.IsActive);
+        Assert.False((await db.DieMaster.AsNoTracking().FirstAsync(x => x.Id == die.Id)).IsActive);
+        if (mode != "repair")
+        {
+            var token = (await db.DieTrial.AsNoTracking().SingleAsync(x => x.Id == trial.Id)).RecoveryToken;
+            Assert.NotNull(token);
+            var recovery = new RecoverDieTrialCommandHandler(db);
+            var command = new RecoverDieTrialCommand(trial.Id, token.Value, mode == "restart", "Wrong flag", 1);
+            Assert.False((await recovery.Handle(command with { Reason = " " }, default)).IsSuccess);
+            if (mode == "stale")
+            {
+                var changed = await db.DiePreparation.SingleAsync(p => p.Id == prep.Id);
+                changed.WorkDescription = "Another shift has begun repair";
+                await db.SaveChangesAsync();
+                Assert.False((await recovery.Handle(command, default)).IsSuccess);
+                return;
+            }
+            var recovered = await recovery.Handle(command, default);
+            Assert.True(recovered.IsSuccess, recovered.Message);
+            Assert.False((await recovery.Handle(command, default)).IsSuccess);
+            var restored = await db.DieTrial.AsNoTracking().SingleAsync(x => x.Id == trial.Id);
+            Assert.Contains("Wrong flag", restored.RecoveryHistory);
+            if (mode == "revert")
+            {
+                Assert.Equal(retrial.ResultStatusId, restored.ResultStatusId);
+                Assert.True((await db.DiePreparation.AsNoTracking().SingleAsync(p => p.Id == prep.Id)).HasReadyForTrial);
+                return;
+            }
+            Assert.False(restored.IsActive);
+            brokenPrep = await db.DiePreparation.AsNoTracking().SingleAsync(p => p.Id == prep.Id);
+            Assert.Equal(s["DIE_PREPARATION:PENDING"].Id, brokenPrep.StatusId);
+        }
         // Reopen broken prep and mark Ready for Trial -> Trial moves to RETRIAL
         await new UpdateDiePreparationCommandHandler(db, CreateGuard(db)).Handle(new UpdateDiePreparationCommand(new UpdateDiePreparationDto
         {

@@ -5,6 +5,7 @@ namespace Arna.Aluminium.Extrusion.Web.ViewModels.CoreViewModel;
 
 public class DieTrialViewModel
 {
+    public System.Guid? RecoveryToken { get; set; }
     public int Id { get; set; }
 
     [Required(ErrorMessage = "Trial Number is required")]

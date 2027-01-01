@@ -104,6 +104,7 @@ public class UpdateDieBluePrintsCommandHandler : IRequestHandler<UpdateDieBluePr
             if (exists)
                 return Result.Failure($"Development No '{request.Dto.DevelopmentNo}' already exists in this branch.");
 
+            var previousRemark = entity.Remarks;
             entity.DevelopmentNo = request.Dto.DevelopmentNo.Trim();
             entity.BranchId = request.Dto.BranchId;
             entity.PlantId = request.Dto.PlantId;
@@ -123,11 +124,13 @@ public class UpdateDieBluePrintsCommandHandler : IRequestHandler<UpdateDieBluePr
             entity.UpdatedOn = DateTime.UtcNow;
 
             // Auto-promote status to COMPLETED (or APPROVED) when flag is set, regardless of what status user sent
+            if (!request.Dto.IsActive && request.Dto.HasReadyForPreparation)
+                return Result.Failure("Activate the blueprint before releasing preparation.");
             if (request.Dto.HasReadyForPreparation)
             {
                 var completedStatus = await _context.StatusMaster.AsNoTracking()
                     .Where(s => s.StatusGroup == "DIE_DEVELOPMENT" && (s.StatusCode == "COMPLETED" || s.StatusCode == "APPROVED")
-                             && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1))
+                             && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null))
                     .OrderByDescending(s => s.StatusCode == "COMPLETED")
                     .ThenByDescending(s => s.BranchId == entity.BranchId)
                     .FirstOrDefaultAsync(ct);
@@ -179,7 +182,7 @@ public class UpdateDieBluePrintsCommandHandler : IRequestHandler<UpdateDieBluePr
                     }
 
                     var trialStatus = await _context.StatusMaster.AsNoTracking()
-                        .Where(s => s.StatusGroup == StatusConstants.Groups.Die && s.StatusCode == StatusConstants.Codes.Trial && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1))
+                        .Where(s => s.StatusGroup == StatusConstants.Groups.Die && s.StatusCode == StatusConstants.Codes.Trial && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null))
                         .OrderByDescending(s => s.BranchId == entity.BranchId)
                         .FirstOrDefaultAsync(ct);
                     if (trialStatus == null)
@@ -229,11 +232,11 @@ public class UpdateDieBluePrintsCommandHandler : IRequestHandler<UpdateDieBluePr
                         string.Equals(existingPrepCode, StatusConstants.Codes.TrialReady, StringComparison.OrdinalIgnoreCase))
                     {
                         var correctionPrepStatus = await _context.StatusMaster.AsNoTracking()
-                            .Where(s => s.StatusGroup == StatusConstants.Groups.DiePreparation && s.StatusCode == StatusConstants.Codes.Correction && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1))
+                            .Where(s => s.StatusGroup == StatusConstants.Groups.DiePreparation && s.StatusCode == StatusConstants.Codes.Correction && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null))
                             .OrderByDescending(s => s.BranchId == entity.BranchId)
                             .FirstOrDefaultAsync(ct)
                             ?? await _context.StatusMaster.AsNoTracking()
-                                .Where(s => s.StatusGroup == StatusConstants.Groups.DiePreparation && s.StatusCode == StatusConstants.Codes.Pending && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1))
+                                .Where(s => s.StatusGroup == StatusConstants.Groups.DiePreparation && s.StatusCode == StatusConstants.Codes.Pending && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null))
                                 .OrderByDescending(s => s.BranchId == entity.BranchId)
                                 .FirstOrDefaultAsync(ct);
 
@@ -263,7 +266,7 @@ public class UpdateDieBluePrintsCommandHandler : IRequestHandler<UpdateDieBluePr
                     var prepStatus = await _context.StatusMaster.AsNoTracking()
                         .Where(s => s.StatusGroup == StatusConstants.Groups.DiePreparation &&
                                     s.StatusCode == StatusConstants.Codes.Pending &&
-                                    !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1))
+                                    !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null))
                         .OrderByDescending(s => s.BranchId == entity.BranchId)
                         .FirstOrDefaultAsync(ct);
                     if (prepStatus == null)
@@ -303,6 +306,15 @@ public class UpdateDieBluePrintsCommandHandler : IRequestHandler<UpdateDieBluePr
             }
 
             await _context.SaveChangesAsync(ct);
+
+            await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+                _context,
+                Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.DieBluePrints,
+                Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.DieBluePrints,
+                entity.Id, entity.DevelopmentNo, previousRemark, entity.Remarks,
+                entity.BranchId, entity.PlantId, entity.UpdatedBy ?? 1,
+                Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General, ct);
+
             return Result.Success();
         }, cancellationToken);
     }

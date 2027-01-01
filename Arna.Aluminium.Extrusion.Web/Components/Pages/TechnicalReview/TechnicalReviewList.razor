@@ -220,7 +220,11 @@ else
 
                         @if (row.Item.TechnicalReviewId.HasValue)
                         {
-                            @if (CanEditPage && row.Item.CanEdit)
+                            @if (CanEditPage)
+                        {
+                            <Arna.Aluminium.Extrusion.Web.Components.ToolingRecoveryActions Stage="TechnicalFeasibilityReview" RecordId="@row.Item.TechnicalReviewId.Value" Reload="LoadData" />
+                        }
+                        @if (CanEditPage && row.Item.CanEdit)
                             {
                                 <button type="button" class="action-btn action-btn-review" @onclick="@(() => NavigateToReviewDetails(row.Item.TechnicalReviewId.Value))" disabled="@isActionInProgress" title="Edit Full Engineering Review">
                                     <i class="bi bi-sliders"></i>

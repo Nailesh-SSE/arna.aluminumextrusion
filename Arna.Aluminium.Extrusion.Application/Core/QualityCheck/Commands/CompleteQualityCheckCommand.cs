@@ -78,6 +78,7 @@ public class CompleteQualityCheckCommandHandler : IRequestHandler<CompleteQualit
         var actor = dto.UpdatedBy > 0 ? dto.UpdatedBy : 1;
         var now = DateTime.UtcNow;
 
+        var previousRemark = qc.Remarks;
         qc.InspectorUserId = dto.InspectorUserId ?? actor;
         qc.InspectedDate = dto.InspectedDate ?? now;
         qc.IsConditionalApproval = dto.IsConditionalApproval;
@@ -185,6 +186,19 @@ public class CompleteQualityCheckCommandHandler : IRequestHandler<CompleteQualit
             qc.StatusId = rejectedStatus.Id;
 
         await _context.SaveChangesAsync(cancellationToken);
+
+        var qcRemarkType = anyAccepted && !anyRejected
+            ? (dto.IsConditionalApproval ? Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.Hold : Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.Approval)
+            : anyRejected && !anyAccepted
+                ? Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.Rejection
+                : Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.Correction;
+
+        await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+            _context,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.InwardQualityCheck,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.QualityCheck,
+            qc.Id, qc.CheckNo, previousRemark, qc.Remarks,
+            qc.BranchId, qc.PlantId, actor, qcRemarkType, cancellationToken);
 
         var autoCreateCfg = await _context.Configuration.AsNoTracking()
             .FirstOrDefaultAsync(c => c.BranchId == qc.BranchId && c.Configkey == "AUTO_CREATE_RETURN_ON_QA_REJECT" && !c.IsDelete, cancellationToken);

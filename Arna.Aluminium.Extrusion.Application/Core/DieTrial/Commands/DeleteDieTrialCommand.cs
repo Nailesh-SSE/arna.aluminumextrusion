@@ -40,8 +40,8 @@ public class DeleteDieTrialCommandHandler : IRequestHandler<DeleteDieTrialComman
             .Where(s => s.Id == entity.ResultStatusId && !s.IsDelete)
             .Select(s => new { s.StatusCode, s.StatusName })
             .FirstOrDefaultAsync(cancellationToken);
-        if (trialStatus?.StatusCode is "PASS" or "BROKEN" or "FAIL" or "CANCELLED")
-            return Result.Failure($"Cannot delete Die Trial because its outcome is '{trialStatus.StatusName}'.");
+        if (entity.RecoveryToken != null || trialStatus?.StatusCode is "APPROVED" or "PASS" or "BROKEN" or "FAIL" or "CANCELLED")
+            return Result.Failure($"Cannot delete Die Trial because its outcome is '{trialStatus?.StatusName}'.");
 
         var hasRetest = await _context.DieTrial.AsNoTracking()
             .AnyAsync(t => t.RetestOfDieTrialId == request.Id && !t.IsDelete, cancellationToken);

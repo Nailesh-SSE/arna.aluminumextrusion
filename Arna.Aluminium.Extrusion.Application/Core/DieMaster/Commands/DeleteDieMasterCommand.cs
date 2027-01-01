@@ -30,6 +30,13 @@ public class DeleteDieMasterCommandHandler : IRequestHandler<DeleteDieMasterComm
         if (inBOMs)
             return Result.Failure("Cannot delete Die as it is actively assigned to a Bill of Material (BOM).");
 
+        if (await _context.DieBluePrints.AnyAsync(x => x.DieId == request.Id && !x.IsDelete, cancellationToken) ||
+            await _context.DiePreparation.AnyAsync(x => x.DieId == request.Id && !x.IsDelete, cancellationToken) ||
+            await _context.DieTrial.AnyAsync(x => x.DieId == request.Id && !x.IsDelete, cancellationToken) ||
+            await _context.TechnicalFeasibilityReview.AnyAsync(x => x.RequiredDieId == request.Id && !x.IsDelete, cancellationToken) ||
+            await _context.ProductionOrderItem.AnyAsync(x => x.DieId == request.Id && !x.IsDelete, cancellationToken))
+            return Result.Failure("Die is referenced by tooling, review or production records.");
+
         entity.IsDelete = true;
         entity.IsActive = false;
         entity.UpdatedBy = request.DeletedBy > 0 ? request.DeletedBy : 1;

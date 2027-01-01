@@ -32,6 +32,10 @@ public class CreateProductionOrderDto
 
     public int? ReleasedByUserId { get; set; }
     public DateTime? ReleasedOn { get; set; }
+
+    [StringLength(1000, ErrorMessage = "Remarks cannot exceed 1000 characters.")]
+    public string? Remarks { get; set; }
+
     public bool IsActive { get; set; } = true;
     public int CreatedBy { get; set; } = 1;
 
@@ -70,6 +74,10 @@ public class UpdateProductionOrderDto
 
     public int? ReleasedByUserId { get; set; }
     public DateTime? ReleasedOn { get; set; }
+
+    [StringLength(1000, ErrorMessage = "Remarks cannot exceed 1000 characters.")]
+    public string? Remarks { get; set; }
+
     public bool IsActive { get; set; } = true;
     public int UpdatedBy { get; set; } = 1;
 

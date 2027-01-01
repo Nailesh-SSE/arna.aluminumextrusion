@@ -52,6 +52,17 @@ public class CreateProductionRejectionCommandHandler : IRequestHandler<CreatePro
         _context.ProductionRejection.Add(entity);
         await _context.SaveChangesAsync(cancellationToken);
         bool isQualityHold = string.Equals(entity.DispositionType, "QUALITY_HOLD", StringComparison.OrdinalIgnoreCase);
+
+        await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+            _context,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.ProductionRejection,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.ProductionRejection,
+            entity.Id, $"REJ-#{entity.Id}", null, entity.Remarks,
+            entity.BranchId, entity.PlantId, userId,
+            isQualityHold
+                ? Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.Hold
+                : Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.Rejection,
+            cancellationToken);
         await OperationSyncHelper.SyncOperationAndJobCardAsync(
             _context,
             new OperationSyncRequest(entity.ProductionOperationId, false, userId, null, entity.RejectionDateTime, null, null, false, false, null, isQualityHold),

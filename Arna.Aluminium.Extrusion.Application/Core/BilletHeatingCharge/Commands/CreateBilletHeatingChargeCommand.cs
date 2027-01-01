@@ -94,6 +94,14 @@ public class CreateBilletHeatingChargeCommandHandler : IRequestHandler<CreateBil
         _context.BilletHeatingCharge.Add(entity);
         await _context.SaveChangesAsync(cancellationToken);
 
+        await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+            _context,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.BilletHeatingCharge,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.BilletHeatingCharge,
+            entity.Id, entity.ChargeNo, null, entity.Remarks,
+            entity.BranchId, entity.PlantId, userId,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General, cancellationToken);
+
         foreach (var it in dto.Items.Where(i => i.MaterialIssueItemId > 0))
         {
             _context.BilletHeatingChargeItem.Add(new BilletHeatingChargeItem

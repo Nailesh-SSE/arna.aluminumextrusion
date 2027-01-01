@@ -112,6 +112,7 @@ public class UpdateSalesOrderCommandHandler : IRequestHandler<UpdateSalesOrderCo
             if (orderNoExists)
                 return Result.Failure("A sales order with this order number already exists for the branch.");
 
+            var previousRemark = order.Remarks;
             order.BranchId = request.Dto.BranchId;
             order.PlantId = request.Dto.PlantId;
             order.OrderNo = request.Dto.OrderNo.Trim().ToUpper();
@@ -261,6 +262,18 @@ public class UpdateSalesOrderCommandHandler : IRequestHandler<UpdateSalesOrderCo
             }
 
             await _context.SaveChangesAsync(ct);
+
+            await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+                _context,
+                Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.SalesOrder,
+                Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.SalesOrder,
+                order.Id, order.OrderNo, previousRemark, order.Remarks,
+                order.BranchId, order.PlantId, order.UpdatedBy ?? 1,
+                isCancelling
+                    ? Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.Rejection
+                    : Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General,
+                ct);
+
             return Result.Success("Sales order updated successfully.");
         }, cancellationToken);
     }

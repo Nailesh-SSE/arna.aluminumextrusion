@@ -49,6 +49,7 @@ public class GetDieTrialByIdQueryHandler : IRequestHandler<GetDieTrialByIdQuery,
                           select new DieTrialDto
                           {
                               Id = d.Id,
+                              RecoveryToken = d.RecoveryToken,
                               TrialNo = d.TrialNo,
                               BranchId = d.BranchId,
                               BranchName = c != null ? c.Name : string.Empty,
@@ -93,7 +94,7 @@ public class GetDieTrialByIdQueryHandler : IRequestHandler<GetDieTrialByIdQuery,
             var cap = await _guardService.GetDieTrialCapabilityAsync(item.Id, cancellationToken);
             item.CanEdit = cap.CanEdit;
             item.CanDelete = cap.CanDelete;
-            item.CanToggleActive = cap.CanToggleActive;
+            item.CanToggleActive = cap.CanEdit && cap.CanToggleActive;
             item.ActionLockReason = cap.ActionLockReason;
         }
 

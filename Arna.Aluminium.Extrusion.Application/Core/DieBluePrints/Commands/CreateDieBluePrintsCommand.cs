@@ -76,11 +76,13 @@ public class CreateDieBluePrintsCommandHandler : IRequestHandler<CreateDieBluePr
             return Result<int>.Failure($"Development No '{request.Dto.DevelopmentNo}' already exists in this branch.");
 
         int finalStatusId = request.Dto.StatusId;
+        if (!request.Dto.IsActive && request.Dto.HasReadyForPreparation)
+            return Result<int>.Failure("Activate the blueprint before releasing preparation.");
         if (request.Dto.HasReadyForPreparation)
         {
             var completedStatus = await _context.StatusMaster.AsNoTracking()
                 .Where(s => s.StatusGroup == "DIE_DEVELOPMENT" && (s.StatusCode == "COMPLETED" || s.StatusCode == "APPROVED")
-                         && !s.IsDelete && (s.BranchId == request.Dto.BranchId || s.BranchId == 1))
+                         && !s.IsDelete && (s.BranchId == request.Dto.BranchId || s.BranchId == 1 || s.BranchId == null))
                 .OrderByDescending(s => s.StatusCode == "COMPLETED")
                 .ThenByDescending(s => s.BranchId == request.Dto.BranchId)
                 .FirstOrDefaultAsync(cancellationToken);
@@ -117,6 +119,14 @@ public class CreateDieBluePrintsCommandHandler : IRequestHandler<CreateDieBluePr
 
         _context.DieBluePrints.Add(entity);
         await _context.SaveChangesAsync(cancellationToken);
+
+        await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+            _context,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.DieBluePrints,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.DieBluePrints,
+            entity.Id, entity.DevelopmentNo, null, entity.Remarks,
+            entity.BranchId, entity.PlantId, entity.CreatedBy,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General, cancellationToken);
 
         // D-Auto-1: Inherit DieId from TechnicalFeasibilityReview if explicitly linked there and none selected.
         int? resolvedDieId = entity.DieId.HasValue && entity.DieId.Value > 0 ? entity.DieId : null;
@@ -156,7 +166,7 @@ public class CreateDieBluePrintsCommandHandler : IRequestHandler<CreateDieBluePr
                 }
 
                 var trialStatus = await _context.StatusMaster.AsNoTracking()
-                    .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && s.StatusCode == "TRIAL" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1), cancellationToken);
+                    .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && s.StatusCode == "TRIAL" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), cancellationToken);
 
                 var newDie = new Domain.Entities.Core.DieMaster
                 {
@@ -210,7 +220,7 @@ public class CreateDieBluePrintsCommandHandler : IRequestHandler<CreateDieBluePr
                 var prepStatus = await _context.StatusMaster.AsNoTracking()
                     .FirstOrDefaultAsync(s => s.StatusGroup == "DIE_PREPARATION" &&
                                              s.StatusCode == "PENDING" &&
-                                             !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1), cancellationToken);
+                                             !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), cancellationToken);
 
                 string prepType = string.IsNullOrWhiteSpace(entity.RequestedCorrection) ? "NEW_MANUFACTURE" : "REPAIR";
                 string workDesc = string.IsNullOrWhiteSpace(entity.RequestedCorrection)

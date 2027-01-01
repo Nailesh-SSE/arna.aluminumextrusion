@@ -2,6 +2,8 @@ using System;
 
 namespace Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos;
 
+public record RecoverDieTrialDto(int Id, Guid Token, bool Restart, string Reason);
+
 public class CreateDieTrialDto
 {
     public string TrialNo { get; set; } = string.Empty;

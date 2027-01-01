@@ -95,6 +95,7 @@ public class CreateProductionOrderCommandHandler : IRequestHandler<CreateProduct
                 StatusId = statusId,
                 ReleasedByUserId = request.Dto.ReleasedByUserId > 0 ? request.Dto.ReleasedByUserId : null,
                 ReleasedOn = request.Dto.ReleasedOn,
+                Remarks = string.IsNullOrWhiteSpace(request.Dto.Remarks) ? null : request.Dto.Remarks.Trim(),
                 IsActive = request.Dto.IsActive,
                 IsDelete = false,
                 CreatedBy = request.Dto.CreatedBy > 0 ? request.Dto.CreatedBy : 1,
@@ -157,6 +158,14 @@ public class CreateProductionOrderCommandHandler : IRequestHandler<CreateProduct
             }
 
             await _context.SaveChangesAsync(ct);
+
+            await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+                _context,
+                Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.ProductionOrder,
+                Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.ProductionOrder,
+                order.Id, order.ProductionOrderNo, null, order.Remarks,
+                order.BranchId, order.PlantId, order.CreatedBy,
+                Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General, ct);
 
             await ProductionOrderMaterialHelper.EnsurePendingMaterialRequestAndReservationAsync(
                 _context, _statusLookup, order, order.CreatedBy, ct, _docNoGenerator);

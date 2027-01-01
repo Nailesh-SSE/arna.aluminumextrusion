@@ -127,7 +127,7 @@ internal static class DieTrialWorkflowHelper
         }
 
         var activeDieStatus = await context.StatusMaster.AsNoTracking()
-            .Where(s => s.StatusGroup == StatusConstants.Groups.Die && s.StatusCode == StatusConstants.Codes.Active && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1))
+            .Where(s => s.StatusGroup == StatusConstants.Groups.Die && s.StatusCode == StatusConstants.Codes.Active && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null))
             .OrderByDescending(s => s.BranchId == entity.BranchId)
             .FirstOrDefaultAsync(cancellationToken);
         if (activeDieStatus == null)
@@ -223,40 +223,15 @@ internal static class DieTrialWorkflowHelper
 
         // 2. BOM is NOT auto-created on trial pass; users add/link BOM manually in Die Master / BOM module if needed.
 
-        // 3. If TechnicalFeasibilityReview already has this die selected and BOM is approved, promote review if ready
-        int tfrId = entity.TechnicalFeasibilityReviewId ?? bp?.TechnicalFeasibilityReviewId ?? 0;
-        if (tfrId > 0)
-        {
-            var tfr = await context.TechnicalFeasibilityReview
-                .FirstOrDefaultAsync(t => t.Id == tfrId && !t.IsDelete, cancellationToken);
-            if (tfr != null && tfr.RequiredDieId.HasValue && tfr.RequiredDieId.Value == activeDieId && tfr.RequiredBOMId.HasValue)
-            {
-                var bomIsApproved = await context.BillOfMaterial.AsNoTracking()
-                    .AnyAsync(b => b.Id == tfr.RequiredBOMId.Value && b.IsActive && !b.IsDelete &&
-                                   (context.StatusMaster.Any(s => s.Id == b.StatusId && s.StatusCode == "APPROVED")), cancellationToken);
-                if (bomIsApproved)
-                {
-                    var approvedTfrStatus = await context.StatusMaster.AsNoTracking()
-                        .FirstOrDefaultAsync(s => s.StatusGroup == "TECHNICAL_REVIEW" && s.StatusCode == "APPROVED" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1), cancellationToken);
-                    if (approvedTfrStatus != null)
-                    {
-                        tfr.StatusId = approvedTfrStatus.Id;
-                    }
-                    tfr.UpdatedBy = effectiveUserId;
-                    tfr.UpdatedOn = DateTime.UtcNow;
-                }
-            }
-        }
-
         // 4. Synchronize matching DieBluePrints to APPROVED (fallback COMPLETED)
         if (bp != null)
         {
             var approvedBpStatus = await context.StatusMaster.AsNoTracking()
-                .Where(s => s.StatusGroup == StatusConstants.Groups.DieDevelopment && s.StatusCode == StatusConstants.Codes.Approved && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1))
+                .Where(s => s.StatusGroup == StatusConstants.Groups.DieDevelopment && s.StatusCode == StatusConstants.Codes.Approved && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null))
                 .OrderByDescending(s => s.BranchId == entity.BranchId)
                 .FirstOrDefaultAsync(cancellationToken)
                 ?? await context.StatusMaster.AsNoTracking()
-                    .Where(s => s.StatusGroup == StatusConstants.Groups.DieDevelopment && s.StatusCode == StatusConstants.Codes.Completed && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1))
+                    .Where(s => s.StatusGroup == StatusConstants.Groups.DieDevelopment && s.StatusCode == StatusConstants.Codes.Completed && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null))
                     .OrderByDescending(s => s.BranchId == entity.BranchId)
                     .FirstOrDefaultAsync(cancellationToken);
             if (approvedBpStatus != null)
@@ -280,11 +255,11 @@ internal static class DieTrialWorkflowHelper
             if (prep != null)
             {
                 var approvedPrepStatus = await context.StatusMaster.AsNoTracking()
-                    .Where(s => s.StatusGroup == StatusConstants.Groups.DiePreparation && s.StatusCode == StatusConstants.Codes.Approved && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1))
+                    .Where(s => s.StatusGroup == StatusConstants.Groups.DiePreparation && s.StatusCode == StatusConstants.Codes.Approved && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null))
                     .OrderByDescending(s => s.BranchId == entity.BranchId)
                     .FirstOrDefaultAsync(cancellationToken)
                     ?? await context.StatusMaster.AsNoTracking()
-                        .Where(s => s.StatusGroup == StatusConstants.Groups.DiePreparation && s.StatusCode == StatusConstants.Codes.Completed && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1))
+                        .Where(s => s.StatusGroup == StatusConstants.Groups.DiePreparation && s.StatusCode == StatusConstants.Codes.Completed && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null))
                         .OrderByDescending(s => s.BranchId == entity.BranchId)
                         .FirstOrDefaultAsync(cancellationToken);
                 if (approvedPrepStatus != null)
@@ -323,11 +298,11 @@ internal static class DieTrialWorkflowHelper
         if (dieToCorrect != null)
         {
             var repairStatus = await context.StatusMaster.AsNoTracking()
-                .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && s.StatusCode == "REPAIRING" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1), cancellationToken);
+                .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && s.StatusCode == "REPAIRING" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), cancellationToken);
             if (repairStatus == null)
             {
                 repairStatus = await context.StatusMaster.AsNoTracking()
-                    .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && (s.StatusCode == "CORRECTION" || s.StatusCode == "UNDER_CORRECTION") && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1), cancellationToken);
+                    .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && (s.StatusCode == "CORRECTION" || s.StatusCode == "UNDER_CORRECTION") && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), cancellationToken);
             }
             if (repairStatus != null)
             {
@@ -343,7 +318,7 @@ internal static class DieTrialWorkflowHelper
             .FirstOrDefaultAsync(s => s.StatusGroup == "DIE_PREPARATION" &&
                                      s.StatusCode == "PENDING" &&
                                      !s.IsDelete &&
-                                     (s.BranchId == entity.BranchId || s.BranchId == 1), cancellationToken);
+                                     (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), cancellationToken);
 
         string prepNo;
         if (docNoGenerator != null)
@@ -399,11 +374,11 @@ internal static class DieTrialWorkflowHelper
             if (brokenDie != null)
             {
                 var brokenStatus = await context.StatusMaster.AsNoTracking()
-                    .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && s.StatusCode == "BROKEN" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1), cancellationToken);
+                    .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && s.StatusCode == "BROKEN" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), cancellationToken);
                 if (brokenStatus == null)
                 {
                     brokenStatus = await context.StatusMaster.AsNoTracking()
-                        .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && s.StatusCode == "RETIRED" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1), cancellationToken);
+                        .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && s.StatusCode == "RETIRED" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), cancellationToken);
                 }
                 if (brokenStatus != null)
                 {
@@ -420,7 +395,7 @@ internal static class DieTrialWorkflowHelper
             .FirstOrDefaultAsync(s => s.StatusGroup == "DIE_PREPARATION" &&
                                      s.StatusCode == "PENDING" &&
                                      !s.IsDelete &&
-                                     (s.BranchId == entity.BranchId || s.BranchId == 1), cancellationToken);
+                                     (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), cancellationToken);
 
         string prepNoRemake;
         if (docNoGenerator != null)
@@ -481,11 +456,12 @@ internal static class DieTrialWorkflowHelper
                     .FirstOrDefaultAsync(s => s.StatusGroup == "DIE_PREPARATION" &&
                                              s.StatusCode == "BROKEN" &&
                                              !s.IsDelete &&
-                                             (s.BranchId == entity.BranchId || s.BranchId == 1), cancellationToken);
+                                             (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), cancellationToken);
 
                 if (brokenPrepStatus != null)
                 {
                     prep.StatusId = brokenPrepStatus.Id;
+                    prep.IsActive = true;
                 }
                 prep.HasReadyForTrial = false;
                 prep.BreakdownReason = notes;
@@ -506,7 +482,7 @@ internal static class DieTrialWorkflowHelper
                     .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" &&
                                              s.StatusCode == "BROKEN" &&
                                              !s.IsDelete &&
-                                             (s.BranchId == entity.BranchId || s.BranchId == 1), cancellationToken);
+                                             (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), cancellationToken);
 
                 if (brokenDieStatus != null)
                 {
@@ -535,11 +511,11 @@ internal static class DieTrialWorkflowHelper
             if (dieToCorrect != null)
             {
                 var repairStatus = await context.StatusMaster.AsNoTracking()
-                    .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && s.StatusCode == "REPAIRING" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1), cancellationToken);
+                    .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && s.StatusCode == "REPAIRING" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), cancellationToken);
                 if (repairStatus == null)
                 {
                     repairStatus = await context.StatusMaster.AsNoTracking()
-                        .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && (s.StatusCode == "CORRECTION" || s.StatusCode == "UNDER_CORRECTION") && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1), cancellationToken);
+                        .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && (s.StatusCode == "CORRECTION" || s.StatusCode == "UNDER_CORRECTION") && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), cancellationToken);
                 }
                 if (repairStatus != null)
                 {
@@ -566,7 +542,7 @@ internal static class DieTrialWorkflowHelper
                 if (prep != null)
                 {
                     var prepPendingStatus = await context.StatusMaster.AsNoTracking()
-                        .FirstOrDefaultAsync(s => s.StatusGroup == "DIE_PREPARATION" && (s.StatusCode == "CORRECTION" || s.StatusCode == "PENDING" || s.StatusCode == "IN_PROGRESS") && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1), cancellationToken);
+                        .FirstOrDefaultAsync(s => s.StatusGroup == "DIE_PREPARATION" && (s.StatusCode == "CORRECTION" || s.StatusCode == "PENDING" || s.StatusCode == "IN_PROGRESS") && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), cancellationToken);
                     if (prepPendingStatus != null)
                     {
                         prep.StatusId = prepPendingStatus.Id;
@@ -614,11 +590,11 @@ internal static class DieTrialWorkflowHelper
         if (bp != null)
         {
             var bpCorrectionStatus = await context.StatusMaster.AsNoTracking()
-                .Where(s => s.StatusGroup == StatusConstants.Groups.DieDevelopment && s.StatusCode == StatusConstants.Codes.Correction && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1))
+                .Where(s => s.StatusGroup == StatusConstants.Groups.DieDevelopment && s.StatusCode == StatusConstants.Codes.Correction && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null))
                 .OrderByDescending(s => s.BranchId == entity.BranchId)
                 .FirstOrDefaultAsync(cancellationToken)
                 ?? await context.StatusMaster.AsNoTracking()
-                    .FirstOrDefaultAsync(s => s.StatusGroup == StatusConstants.Groups.DieDevelopment && (s.StatusCode == StatusConstants.Codes.UnderCorrection || s.StatusCode == StatusConstants.Codes.Pending || s.StatusCode == StatusConstants.Codes.InDesign) && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1), cancellationToken);
+                    .FirstOrDefaultAsync(s => s.StatusGroup == StatusConstants.Groups.DieDevelopment && (s.StatusCode == StatusConstants.Codes.UnderCorrection || s.StatusCode == StatusConstants.Codes.Pending || s.StatusCode == StatusConstants.Codes.InDesign) && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), cancellationToken);
             if (bpCorrectionStatus != null)
             {
                 bp.StatusId = bpCorrectionStatus.Id;
@@ -646,7 +622,7 @@ internal static class DieTrialWorkflowHelper
             if (prep != null)
             {
                 var compPrepStatus = await context.StatusMaster.AsNoTracking()
-                    .FirstOrDefaultAsync(s => s.StatusGroup == "DIE_PREPARATION" && s.StatusCode == "COMPLETED" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1), cancellationToken);
+                    .FirstOrDefaultAsync(s => s.StatusGroup == "DIE_PREPARATION" && s.StatusCode == "COMPLETED" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), cancellationToken);
                 if (compPrepStatus != null)
                 {
                     prep.StatusId = compPrepStatus.Id;
@@ -666,17 +642,19 @@ internal static class DieTrialWorkflowHelper
         int effectiveUserId,
         CancellationToken cancellationToken)
     {
+        // A permanent failure also closes the preparation gate. Keep it visible to the toolroom.
+        await HandleBrokenOutcomeAsync(context, entity, dieId, effectiveUserId, cancellationToken);
         var dieToRetire = await context.DieMaster.FirstOrDefaultAsync(d => d.Id == dieId, cancellationToken);
         if (dieToRetire != null)
         {
             var retiredStatus = await context.StatusMaster.AsNoTracking()
-                .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && (s.StatusCode == "RETIRED" || s.StatusCode == "BROKEN") && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1), cancellationToken);
+                .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && (s.StatusCode == "RETIRED" || s.StatusCode == "BROKEN") && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), cancellationToken);
             if (retiredStatus != null)
             {
                 dieToRetire.StatusId = retiredStatus.Id;
             }
             dieToRetire.IsActive = false;
-            dieToRetire.BreakdownReason = entity.Remarks;
+            dieToRetire.BreakdownReason = entity.Remarks ?? "Permanent trial failure";
             dieToRetire.UpdatedBy = effectiveUserId;
             dieToRetire.UpdatedOn = DateTime.UtcNow;
         }

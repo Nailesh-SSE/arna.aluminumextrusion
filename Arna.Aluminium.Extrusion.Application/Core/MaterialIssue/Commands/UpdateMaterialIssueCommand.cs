@@ -70,6 +70,7 @@ public class UpdateMaterialIssueCommandHandler : IRequestHandler<UpdateMaterialI
         if (exists)
             return Result.Failure("Another material issue with this number already exists.");
 
+        var previousRemark = issue.Remarks;
         issue.BranchId = request.Dto.BranchId;
         issue.PlantId = request.Dto.PlantId;
         issue.IssueNo = request.Dto.IssueNo.Trim().ToUpper();
@@ -145,6 +146,14 @@ public class UpdateMaterialIssueCommandHandler : IRequestHandler<UpdateMaterialI
         }
 
         await _context.SaveChangesAsync(cancellationToken);
+
+        await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+            _context,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.MaterialIssue,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.MaterialIssue,
+            issue.Id, issue.IssueNo, previousRemark, issue.Remarks,
+            issue.BranchId, issue.PlantId, issue.UpdatedBy ?? 1,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General, cancellationToken);
 
         return Result.Success("Material issue updated successfully.");
     }

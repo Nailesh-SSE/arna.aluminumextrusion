@@ -171,6 +171,15 @@ public class CreateSalesOrderCommandHandler : IRequestHandler<CreateSalesOrderCo
             }
 
             await _context.SaveChangesAsync(ct);
+
+            await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+                _context,
+                Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.SalesOrder,
+                Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.SalesOrder,
+                order.Id, order.OrderNo, null, order.Remarks,
+                order.BranchId, order.PlantId, order.CreatedBy,
+                Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General, ct);
+
             return Result<int>.Success(order.Id, "Sales order created successfully.");
         }, cancellationToken);
     }

@@ -107,6 +107,14 @@ public class CreateInwardReturnCommandHandler : IRequestHandler<CreateInwardRetu
 
         await _context.SaveChangesAsync(cancellationToken);
 
+        await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+            _context,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.InwardReturn,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.InwardReturn,
+            entity.Id, entity.ReturnNo, null, entity.Remarks,
+            entity.BranchId, entity.PlantId, actor,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.Rejection, cancellationToken);
+
         var resultDto = await new Queries.GetInwardReturnByIdQueryHandler(_context)
             .Handle(new Queries.GetInwardReturnByIdQuery(entity.Id, entity.BranchId), cancellationToken);
 

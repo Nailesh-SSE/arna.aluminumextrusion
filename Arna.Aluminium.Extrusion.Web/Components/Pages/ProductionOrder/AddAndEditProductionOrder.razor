@@ -336,7 +336,7 @@ else
 
             @if (Id.HasValue && Id.Value > 0)
             {
-                <EntityRemarksPanel ModuleName="ProductionOrder" EntityName="ProductionOrder" EntityId="@Id.Value" BranchId="@model.BranchId" PlantId="@model.PlantId" ReadOnly="@(IsViewMode || !CanEditPage)" />
+                <EntityRemarksPanel ModuleName="ProductionOrder" EntityName="ProductionOrder" EntityId="@Id.Value" BranchId="@model.BranchId" PlantId="@model.PlantId" CurrentRemark="@model.Remarks" ReadOnly="@(IsViewMode || !CanEditPage)" />
             }
 
             <div class="erp-form-footer">
@@ -877,6 +877,7 @@ else
                     StatusId = model.StatusId,
                     ReleasedByUserId = model.ReleasedByUserId,
                     ReleasedOn = model.ReleasedOn,
+                    Remarks = model.Remarks,
                     IsActive = model.IsActive,
                     UpdatedBy = CurrentUserId,
                     Items = model.Items.Select(i => new UpdateProductionOrderItemDto
@@ -925,6 +926,7 @@ else
                     PlannedStartDateTime = model.PlannedStartDateTime,
                     PlannedFinishDateTime = model.PlannedFinishDateTime,
                     StatusId = model.StatusId,
+                    Remarks = model.Remarks,
                     IsActive = true,
                     CreatedBy = CurrentUserId,
                     Items = model.Items.Select(i => new CreateProductionOrderItemDto

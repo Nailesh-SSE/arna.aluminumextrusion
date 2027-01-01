@@ -40,6 +40,10 @@ public class DieTrialService : IDieTrialService
         return res?.IsSuccess ?? false;
     }
 
+    public async Task<Result> RecoverAsync(RecoverDieTrialDto model) =>
+        await _http.PostAsync<RecoverDieTrialDto, Result>($"{BaseUrl}/update/recover", model)
+        ?? Result.Failure("Recovery failed. Refresh and try again.");
+
     public async Task<bool> DeleteAsync(int id)
     {
         var res = await _http.PostAsync<object, Result>($"{BaseUrl}/delete/{id}", new { });

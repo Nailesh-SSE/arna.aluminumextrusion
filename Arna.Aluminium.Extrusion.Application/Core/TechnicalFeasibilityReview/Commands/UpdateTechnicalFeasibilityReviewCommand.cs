@@ -79,11 +79,16 @@ public class UpdateTechnicalFeasibilityReviewCommandHandler : IRequestHandler<Up
         if (!isToolingLocked)
         {
             isToolingLocked = await _context.DiePreparation.AsNoTracking()
-                .AnyAsync(dp => !dp.IsDelete && _context.DieBluePrints.Any(b => b.TechnicalFeasibilityReviewId == review.Id && b.DieId == dp.DieId && !b.IsDelete), cancellationToken);
+                .AnyAsync(dp => !dp.IsDelete && _context.DieBluePrints.Any(b => b.TechnicalFeasibilityReviewId == review.Id && !b.IsDelete && b.BranchId == dp.BranchId &&
+                    ((b.DieId.HasValue && b.DieId.Value > 0 && b.DieId == dp.DieId) ||
+                     (!string.IsNullOrWhiteSpace(b.DevelopmentNo) && dp.ProofReference == b.DevelopmentNo))), cancellationToken);
         }
 
+        var previousRemark = review.Remarks;
         if (isToolingLocked)
         {
+            if (review.IsActive != request.Dto.IsActive)
+                return Result.Failure("The active flag is locked once tooling has started.");
             request.Dto.RequiredAlloyId ??= review.RequiredAlloyId;
             request.Dto.RequiredTemperId ??= review.RequiredTemperId;
         }
@@ -110,6 +115,8 @@ public class UpdateTechnicalFeasibilityReviewCommandHandler : IRequestHandler<Up
         var statusCodeUpper = status.StatusCode.ToUpper();
         if (statusCodeUpper == "TR_PASS" || statusCodeUpper == "PASS")
         {
+            if (!request.Dto.IsActive)
+                return Result.Failure("An inactive review cannot approve a sales order line.");
             int effectiveProfileId = (request.Dto.ConfirmedProfileId.HasValue && request.Dto.ConfirmedProfileId.Value > 0)
                 ? request.Dto.ConfirmedProfileId.Value
                 : (orderItem.ProfileId ?? 0);
@@ -133,7 +140,7 @@ public class UpdateTechnicalFeasibilityReviewCommandHandler : IRequestHandler<Up
             // Verify the selected die is ACTIVE and matches the confirmed profile
             var selectedDie = await _context.DieMaster.AsNoTracking()
                 .FirstOrDefaultAsync(d => d.Id == request.Dto.RequiredDieId.Value && !d.IsDelete, cancellationToken);
-            if (selectedDie == null || selectedDie.BranchId != request.Dto.BranchId)
+            if (selectedDie == null || !selectedDie.IsActive || selectedDie.BranchId != request.Dto.BranchId)
                 return Result.Failure("Selected extrusion die does not belong to the selected branch.");
 
             if (selectedDie.ProfileId != effectiveProfileId)
@@ -156,7 +163,7 @@ public class UpdateTechnicalFeasibilityReviewCommandHandler : IRequestHandler<Up
 
             var selectedBOM = await _context.BillOfMaterial.AsNoTracking()
                 .FirstOrDefaultAsync(b => b.Id == request.Dto.RequiredBOMId.Value && !b.IsDelete, cancellationToken);
-            if (selectedBOM == null || selectedBOM.BranchId != request.Dto.BranchId)
+            if (selectedBOM == null || !selectedBOM.IsActive || selectedBOM.BranchId != request.Dto.BranchId)
                 return Result.Failure("Selected Bill of Materials (BOM) does not belong to the selected branch.");
 
             if (selectedBOM.ProfileId != effectiveProfileId)
@@ -173,6 +180,10 @@ public class UpdateTechnicalFeasibilityReviewCommandHandler : IRequestHandler<Up
             {
                 return Result.Failure($"Cannot give final PASS approval: Selected BOM '{selectedBOM.BOMCode}' is currently '{bomStatus?.StatusName ?? "Draft"}'. The BOM must be approved by engineering methods/costing.");
             }
+            if (!await _context.StatusMaster.AnyAsync(s => s.StatusGroup == "PRODUCTION_ORDER" &&
+                (s.StatusCode == "PENDING" || s.StatusCode == "DRAFT") && !s.IsDelete && s.IsActive &&
+                (s.BranchId == request.Dto.BranchId || s.BranchId == 1 || s.BranchId == null), cancellationToken))
+                return Result.Failure("Configure an active Pending or Draft production order status before approval.");
         }
         else if (statusCodeUpper == "TR_CONDITIONAL" || statusCodeUpper == "CONDITIONAL")
         {
@@ -303,11 +314,11 @@ public class UpdateTechnicalFeasibilityReviewCommandHandler : IRequestHandler<Up
                 if (parentSo != null)
                 {
                     var confirmedStatus = await _context.StatusMaster.AsNoTracking()
-                        .FirstOrDefaultAsync(s => s.BranchId == parentSo.BranchId && s.StatusGroup == "SALES_ORDER" && s.StatusCode == "CONFIRMED" && !s.IsDelete && s.IsActive, cancellationToken);
+                        .FirstOrDefaultAsync(s => (s.BranchId == parentSo.BranchId || s.BranchId == null) && s.StatusGroup == "SALES_ORDER" && s.StatusCode == "CONFIRMED" && !s.IsDelete && s.IsActive, cancellationToken);
                     if (confirmedStatus != null && parentSo.StatusId != confirmedStatus.Id)
                     {
                         var draftStatus = await _context.StatusMaster.AsNoTracking()
-                            .FirstOrDefaultAsync(s => s.BranchId == parentSo.BranchId && s.StatusGroup == "SALES_ORDER" && s.StatusCode == "DRAFT" && !s.IsDelete && s.IsActive, cancellationToken);
+                            .FirstOrDefaultAsync(s => (s.BranchId == parentSo.BranchId || s.BranchId == null) && s.StatusGroup == "SALES_ORDER" && s.StatusCode == "DRAFT" && !s.IsDelete && s.IsActive, cancellationToken);
                         if (draftStatus != null && parentSo.StatusId == draftStatus.Id)
                         {
                             parentSo.StatusId = confirmedStatus.Id;
@@ -319,6 +330,19 @@ public class UpdateTechnicalFeasibilityReviewCommandHandler : IRequestHandler<Up
         }
 
         await _context.SaveChangesAsync(cancellationToken);
+
+        await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+            _context,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.TechnicalFeasibilityReview,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.TechnicalFeasibilityReview,
+            review.Id, review.ReviewNo, previousRemark, review.Remarks,
+            review.BranchId, review.PlantId, review.UpdatedBy ?? 1,
+            statusCodeUpper is "TR_FAIL" or "FAIL"
+                ? Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.Rejection
+                : statusCodeUpper is "TR_PASS" or "PASS"
+                    ? Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.Approval
+                    : Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General,
+            cancellationToken);
 
         return Result.Success("Technical review updated successfully.");
     }

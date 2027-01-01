@@ -75,6 +75,8 @@ public class CreateTechnicalFeasibilityReviewCommandHandler : IRequestHandler<Cr
         var statusCodeUpper = status.StatusCode.ToUpper();
         if (statusCodeUpper == "TR_PASS" || statusCodeUpper == "PASS")
         {
+            if (!request.Dto.IsActive)
+                return Result<int>.Failure("An inactive review cannot approve a sales order line.");
             int effectiveProfileId = (request.Dto.ConfirmedProfileId.HasValue && request.Dto.ConfirmedProfileId.Value > 0)
                 ? request.Dto.ConfirmedProfileId.Value
                 : (orderItem.ProfileId ?? 0);
@@ -97,7 +99,7 @@ public class CreateTechnicalFeasibilityReviewCommandHandler : IRequestHandler<Cr
 
             var selectedDie = await _context.DieMaster.AsNoTracking()
                 .FirstOrDefaultAsync(d => d.Id == request.Dto.RequiredDieId.Value && !d.IsDelete, cancellationToken);
-            if (selectedDie == null || selectedDie.BranchId != request.Dto.BranchId)
+            if (selectedDie == null || !selectedDie.IsActive || selectedDie.BranchId != request.Dto.BranchId)
                 return Result<int>.Failure("Selected extrusion die does not belong to the selected branch.");
 
             if (selectedDie.ProfileId != effectiveProfileId)
@@ -120,7 +122,7 @@ public class CreateTechnicalFeasibilityReviewCommandHandler : IRequestHandler<Cr
 
             var selectedBOM = await _context.BillOfMaterial.AsNoTracking()
                 .FirstOrDefaultAsync(b => b.Id == request.Dto.RequiredBOMId.Value && !b.IsDelete, cancellationToken);
-            if (selectedBOM == null || selectedBOM.BranchId != request.Dto.BranchId)
+            if (selectedBOM == null || !selectedBOM.IsActive || selectedBOM.BranchId != request.Dto.BranchId)
                 return Result<int>.Failure("Selected Bill of Materials (BOM) does not belong to the selected branch.");
 
             if (selectedBOM.ProfileId != effectiveProfileId)
@@ -137,6 +139,10 @@ public class CreateTechnicalFeasibilityReviewCommandHandler : IRequestHandler<Cr
             {
                 return Result<int>.Failure($"Cannot give final PASS approval: Selected BOM '{selectedBOM.BOMCode}' is currently '{bomStatus?.StatusName ?? "Draft"}'. The BOM must be approved by engineering methods/costing.");
             }
+            if (!await _context.StatusMaster.AnyAsync(s => s.StatusGroup == "PRODUCTION_ORDER" &&
+                (s.StatusCode == "PENDING" || s.StatusCode == "DRAFT") && !s.IsDelete && s.IsActive &&
+                (s.BranchId == request.Dto.BranchId || s.BranchId == 1 || s.BranchId == null), cancellationToken))
+                return Result<int>.Failure("Configure an active Pending or Draft production order status before approval.");
         }
         else if (statusCodeUpper == "TR_CONDITIONAL" || statusCodeUpper == "CONDITIONAL")
         {
@@ -210,6 +216,19 @@ public class CreateTechnicalFeasibilityReviewCommandHandler : IRequestHandler<Cr
 
         // Save review first to generate database Identity review.Id before child blueprint references it
         await _context.SaveChangesAsync(cancellationToken);
+
+        await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+            _context,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.TechnicalFeasibilityReview,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.TechnicalFeasibilityReview,
+            review.Id, review.ReviewNo, null, review.Remarks,
+            review.BranchId, review.PlantId, review.CreatedBy,
+            statusCodeUpper is "TR_FAIL" or "FAIL"
+                ? Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.Rejection
+                : statusCodeUpper is "TR_PASS" or "PASS"
+                    ? Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.Approval
+                    : Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General,
+            cancellationToken);
 
         // Auto-generate Die Blueprint & Auto-Commission DieMaster in TRIAL status (leaving RequiredDieId unselected for manual choice)
         if (review.IsActive && (request.Dto.NewCustomDieRequired || request.Dto.NewCustomProfileRequired))

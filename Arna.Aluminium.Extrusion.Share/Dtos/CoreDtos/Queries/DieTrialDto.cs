@@ -4,6 +4,7 @@ namespace Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos;
 
 public class DieTrialDto
 {
+    public System.Guid? RecoveryToken { get; set; }
     public int Id { get; set; }
     public string TrialNo { get; set; } = string.Empty;
     public int BranchId { get; set; }

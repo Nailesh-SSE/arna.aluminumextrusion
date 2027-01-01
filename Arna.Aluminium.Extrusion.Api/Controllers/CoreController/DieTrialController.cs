@@ -68,6 +68,24 @@ public class DieTrialController : ControllerBase
         return result.IsSuccess ? Ok(result) : BadRequest(result);
     }
 
+    [Microsoft.AspNetCore.Authorization.Authorize(AuthenticationSchemes = "ProductionSession")]
+    [HttpPost("update/recover")]
+    public async Task<ActionResult<Result>> Recover([FromBody] RecoverDieTrialDto dto, [FromServices] Application.Common.Interfaces.IApplicationDbContext context)
+    {
+        var (branch, plant, plants) = Request.ResolveScopeWithAllowedPlants();
+        var branches = await Request.ResolveCompanyBranchIdsAsync(branch);
+        var trial = await _sender.Send(new GetDieTrialByIdQuery(dto.Id));
+        if (trial == null || (branch > 0 && trial.BranchId != branch) || (plant > 0 && trial.PlantId != plant) ||
+            (branches != null && !branches.Contains(trial.BranchId)) ||
+            (plants != null && plants.Any() && !plants.Contains(trial.PlantId)))
+            return NotFound();
+        if (!int.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actor) ||
+            !await new Application.Common.Workflows.ToolingRecovery(context).CanRecoverAsync(actor, Request.ResolveRoleId(),
+                "DieTrial", trial.BranchId, trial.PlantId, HttpContext.RequestAborted))
+            return Ok(Result.Failure("You need trial edit permission for this plant."));
+        return Ok(await _sender.Send(new RecoverDieTrialCommand(dto.Id, dto.Token, dto.Restart, dto.Reason, actor)));
+    }
+
     [HttpPost("delete/{id:int}")]
     public async Task<ActionResult<Result>> Delete(int id)
     {

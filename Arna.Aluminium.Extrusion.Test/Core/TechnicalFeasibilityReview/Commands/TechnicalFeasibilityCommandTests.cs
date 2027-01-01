@@ -99,7 +99,8 @@ public class TechnicalFeasibilityCommandTests
             IsActive = true,
             CreatedBy = 1
         };
-        context.StatusMaster.AddRange(passStatus, condStatus, dieActiveStatus, bomApprovedStatus);
+        context.StatusMaster.AddRange(passStatus, condStatus, dieActiveStatus, bomApprovedStatus,
+            new StatusMasterEntity { BranchId = 1, StatusGroup = "PRODUCTION_ORDER", StatusCode = "PENDING", StatusName = "Pending", IsActive = true });
         await context.SaveChangesAsync();
 
         var profile = new ProfileMasterEntity
@@ -205,6 +206,33 @@ public class TechnicalFeasibilityCommandTests
         Assert.Equal(passStatusId, saved.StatusId);
     }
 
+    [Theory]
+    [InlineData("review")]
+    [InlineData("die")]
+    [InlineData("bom")]
+    [InlineData("production status")]
+    public async Task InactiveApprovalDependency_BlocksSignOffAndProduction(string inactive)
+    {
+        using var context = await TestDbContextFactory.CreateAsync();
+        var (item, pass, _, employee) = await SeedPrerequisitesAsync(context);
+        if (inactive == "die") (await context.DieMaster.FindAsync(1))!.IsActive = false;
+        if (inactive == "bom") (await context.BillOfMaterial.FindAsync(1))!.IsActive = false;
+        if (inactive == "production status")
+            foreach (var status in context.StatusMaster.Where(x => x.StatusGroup == "PRODUCTION_ORDER")) status.IsActive = false;
+        await context.SaveChangesAsync();
+        var dto = new CreateTechnicalFeasibilityReviewDto
+        {
+            BranchId = 1, PlantId = 1, SalesOrderItemId = item, ReviewNo = "TR-NEG",
+            ReviewedByEmployeeId = employee, ReviewDate = DateTime.Today, StatusId = pass,
+            ConfirmedProfileId = 1, RequiredAlloyId = 1, RequiredTemperId = 1, RequiredDieId = 1,
+            RequiredBOMId = 1, RequiredProcessRouteId = 1, IsActive = inactive != "review"
+        };
+        var result = await new CreateTechnicalFeasibilityReviewCommandHandler(context)
+            .Handle(new CreateTechnicalFeasibilityReviewCommand(dto), default);
+        Assert.False(result.IsSuccess);
+        Assert.Empty(context.ProductionOrder);
+        Assert.Empty(context.TechnicalFeasibilityReview);
+    }
     [Fact]
     public async Task CreateTechnicalReview_WhenPassingWithoutQualifiedDie_ShouldFail()
     {

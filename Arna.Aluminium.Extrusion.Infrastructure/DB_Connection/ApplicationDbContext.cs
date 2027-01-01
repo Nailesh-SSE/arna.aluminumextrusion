@@ -8,11 +8,23 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Arna.Aluminium.Extrusion.Infrastructure.DB_Connection;
 
-public class ApplicationDbContext : DbContext, IApplicationDbContext
+public class ApplicationDbContext : DbContext, IApplicationDbContext, Application.Common.Behaviors.IToolingLock
 {
     public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
         : base(options)
     {
+    }
+
+    // Serialize tooling transitions across API instances. The SQL lock is released on commit or rollback.
+    public async Task LockToolingAsync(CancellationToken ct)
+    {
+        if (!Database.IsSqlServer()) return;
+        await Database.ExecuteSqlRawAsync("""
+            DECLARE @result int;
+            EXEC @result = sys.sp_getapplock @Resource = 'Arna.Tooling.Workflow',
+                @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 15000;
+            IF @result < 0 THROW 50102, 'Tooling workflow busy. Refresh before retrying.', 1;
+            """, ct);
     }
 
     public void SetRowVersionOriginalValue<TEntity>(TEntity entity, byte[]? rowVersion) where TEntity : class
@@ -42,7 +54,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             try
             {
                 var result = await operation(cancellationToken);
-                if (result is Arna.Aluminium.Extrusion.Share.Models.Result r && !r.IsSuccess)
+                if (result is Arna.Aluminium.Extrusion.Share.Models.Result { IsSuccess: false } or Arna.Aluminium.Extrusion.Share.Models.Result<int> { IsSuccess: false })
                 {
                     await tx.RollbackAsync(cancellationToken);
                     return result;
@@ -330,6 +342,11 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<DieWorkflowDecision>(b =>
+        {
+            b.Property(x => x.Stage).HasMaxLength(32);
+            b.HasIndex(x => new { x.Stage, x.RecordId, x.Id });
+        });
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ApplicationDbContext).Assembly);
         modelBuilder.ConfigurePerformanceIndexes();
     }

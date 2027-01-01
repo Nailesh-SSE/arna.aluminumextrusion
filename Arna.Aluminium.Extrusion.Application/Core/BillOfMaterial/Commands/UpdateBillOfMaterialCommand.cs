@@ -98,6 +98,9 @@ public class UpdateBillOfMaterialCommandHandler : IRequestHandler<UpdateBillOfMa
         bom.EffectiveTo = request.Dto.EffectiveTo;
         if (request.Dto.StatusId > 0) bom.StatusId = request.Dto.StatusId;
         bom.IsDefault = request.Dto.IsDefault;
+        if (!request.Dto.IsActive && await _context.TechnicalFeasibilityReview.AnyAsync(
+            r => r.RequiredBOMId == bom.Id && !r.IsDelete && r.IsActive, cancellationToken))
+            return Result.Failure("Remove this BOM from active technical reviews before deactivating it.");
         bom.IsActive = request.Dto.IsActive;
         bom.UpdatedBy = request.Dto.UpdatedBy > 0 ? request.Dto.UpdatedBy : 1;
         bom.UpdatedOn = DateTime.Now;

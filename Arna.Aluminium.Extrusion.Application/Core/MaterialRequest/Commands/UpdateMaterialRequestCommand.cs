@@ -80,6 +80,7 @@ public class UpdateMaterialRequestCommandHandler : IRequestHandler<UpdateMateria
                 return Result.Failure($"Material Request status cannot be manually changed to '{targetStatus.StatusName}'. Use Material Reservation, Approve, or Material Issue actions.");
         }
 
+        var previousRemark = entity.Remarks;
         entity.BranchId = request.Dto.BranchId;
         entity.PlantId = request.Dto.PlantId;
         entity.RequestNo = request.Dto.RequestNo.Trim().ToUpper();
@@ -163,6 +164,14 @@ public class UpdateMaterialRequestCommandHandler : IRequestHandler<UpdateMateria
         }
 
         await _context.SaveChangesAsync(cancellationToken);
+
+        await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+            _context,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.MaterialRequest,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.MaterialRequest,
+            entity.Id, entity.RequestNo, previousRemark, entity.Remarks,
+            entity.BranchId, entity.PlantId, entity.UpdatedBy ?? 1,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General, cancellationToken);
 
         return Result.Success("Material request updated successfully.");
     }

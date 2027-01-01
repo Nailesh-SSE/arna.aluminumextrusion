@@ -60,6 +60,7 @@ public class UpdateCoolingLogCommandHandler : IRequestHandler<UpdateCoolingLogCo
 
         _context.SetRowVersionOriginalValue(entity, dto.RowVersion);
 
+        var previousRemark = entity.Remarks;
         entity.BranchId = dto.BranchId;
         entity.PlantId = dto.PlantId;
         entity.ProductionOperationId = dto.ProductionOperationId;
@@ -94,6 +95,14 @@ public class UpdateCoolingLogCommandHandler : IRequestHandler<UpdateCoolingLogCo
         {
             return Result.Failure("This cooling log was modified or claimed by another worker. Please refresh.");
         }
+
+        await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+            _context,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.CoolingLog,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.CoolingLog,
+            entity.Id, $"COOL-#{entity.Id}", previousRemark, entity.Remarks,
+            entity.BranchId, entity.PlantId, userId,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General, cancellationToken);
 
         if (entity.EndTime.HasValue || dto.IsFinalConfirmation)
         {

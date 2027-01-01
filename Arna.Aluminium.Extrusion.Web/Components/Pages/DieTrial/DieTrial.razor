@@ -66,6 +66,12 @@ else
                     <span class="erp-filter-badge bg-primary-subtle text-primary">@allList.Count(x => IsPendingStatus(x))</span>
                 </button>
                 <button type="button"
+                        class="erp-filter-tab @(selectedResult == "RETRIAL" ? "active" : "")"
+                        @onclick='@(() => SetResultFilter("RETRIAL"))'>
+                    <span class="text-primary">Retrial</span>
+                    <span class="erp-filter-badge bg-primary-subtle text-primary">@allList.Count(x => x.IsActive && x.StatusCode == "RETRIAL")</span>
+                </button>
+                <button type="button"
                         class="erp-filter-tab @(selectedResult == "PASS" ? "active" : "")"
                         @onclick='@(() => SetResultFilter("PASS"))'>
                     <span class="text-success">Passed</span>
@@ -107,7 +113,19 @@ else
             <td class="text-center text-muted fw-semibold" style="font-size: 12px;">@row.Index</td>
             <td>
                 <code class="code-badge">@row.Item.TrialNo</code>
-                @if (row.Item.HasPass || row.Item.StatusCode == "PASS")
+                @if (!row.Item.IsActive)
+                {
+                    <span class="badge bg-secondary">Inactive</span>
+                }
+                else if (row.Item.StatusCode == "RETRIAL")
+                {
+                    <span class="badge bg-info text-dark">Retrial</span>
+                }
+                else if (row.Item.StatusCode == "FAIL")
+                {
+                    <span class="badge bg-danger">Failed</span>
+                }
+                else if (IsPassStatus(row.Item))
                 {
                     <span class="badge bg-success-subtle text-success border border-success-subtle ms-1" title="Trial Passed & Tooling Qualified">
                         <i class="bi bi-check-circle-fill"></i> Passed
@@ -119,7 +137,7 @@ else
                         <i class="bi bi-exclamation-octagon-fill"></i> Broken
                     </span>
                 }
-                else if (row.Item.CorrectionRequired || row.Item.StatusCode == "CONDITIONAL" || row.Item.StatusCode == "RETEST_REQUIRED")
+                else if (IsCorrectionStatus(row.Item))
                 {
                     <span class="badge bg-warning-subtle text-warning border border-warning-subtle ms-1" title="Correction Required">
                         <i class="bi bi-wrench"></i> Correction
@@ -183,11 +201,20 @@ else
                                 <i class="bi bi-eye"></i>
                             </button>
                         }
+                        @if (CanEditPage && !row.Item.RecoveryToken.HasValue && (IsBrokenStatus(row.Item) || IsPassStatus(row.Item) || IsCorrectionStatus(row.Item) || row.Item.StatusCode == "FAIL"))
+                        {
+                            <Arna.Aluminium.Extrusion.Web.Components.ToolingRecoveryActions Stage="DieTrial" RecordId="@row.Item.Id" Reload="LoadData" Historical="true" />
+                        }
                         @if (CanEditPage && row.Item.CanEdit)
                         {
                             <button type="button" class="action-btn action-btn-edit" title="Edit Trial" @onclick="() => NavigateToEdit(row.Item.Id)">
                                 <i class="bi bi-pencil"></i>
                             </button>
+                        }
+                        @if (CanEditPage && row.Item.RecoveryToken.HasValue)
+                        {
+                            <Arna.Aluminium.Extrusion.Web.Components.ToolingRecoveryActions @key="row.Item.RecoveryToken" Stage="DieTrial"
+                                RecordId="@row.Item.Id" TrialToken="@row.Item.RecoveryToken" Reload="LoadData" />
                         }
                         @if (CanDeletePage && row.Item.CanDelete)
                         {
@@ -227,6 +254,7 @@ else
             allList = dtos?.Select(d => new DieTrialViewModel
             {
                 Id = d.Id,
+                RecoveryToken = d.RecoveryToken,
                 TrialNo = d.TrialNo,
                 BranchId = d.BranchId,
                 BranchName = d.BranchName,
@@ -288,6 +316,10 @@ else
         {
             query = query.Where(x => IsPendingStatus(x));
         }
+        else if (selectedResult == "RETRIAL")
+        {
+            query = query.Where(x => x.IsActive && x.StatusCode == "RETRIAL");
+        }
         else if (selectedResult == "PASS")
         {
             query = query.Where(x => IsPassStatus(x));
@@ -331,16 +363,16 @@ else
     }
 
     private static bool IsPassStatus(DieTrialViewModel x) =>
-        x.StatusCode == "PASS" || x.HasPass;
+        x.StatusCode is "PASS" or "APPROVED" || x.HasPass;
 
     private static bool IsBrokenStatus(DieTrialViewModel x) =>
         !IsPassStatus(x) && (x.HasBrock || x.IsDieBroken || x.StatusCode == "BROKEN");
 
     private static bool IsCorrectionStatus(DieTrialViewModel x) =>
-        !IsPassStatus(x) && !IsBrokenStatus(x) && (x.CorrectionRequired || x.StatusCode == "CONDITIONAL" || x.StatusCode == "RETEST_REQUIRED");
+        !IsPassStatus(x) && !IsBrokenStatus(x) && (x.CorrectionRequired || x.StatusCode == "CORRECTION" || x.StatusCode == "CONDITIONAL" || x.StatusCode == "RETEST_REQUIRED");
 
     private static bool IsPendingStatus(DieTrialViewModel x) =>
-        !IsPassStatus(x) && !IsBrokenStatus(x) && !IsCorrectionStatus(x) && x.StatusCode != "CANCELLED";
+        x.IsActive && (x.StatusCode is "PENDING" or "DRAFT") && !IsPassStatus(x) && !IsBrokenStatus(x) && !IsCorrectionStatus(x);
 
     private string GetResultBadgeClass(string? code) => code switch
     {

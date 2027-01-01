@@ -33,7 +33,7 @@ public class GetBOMByIdQueryHandler : IRequestHandler<GetBOMByIdQuery, BillOfMat
                          from route in routeGroup.DefaultIfEmpty()
                          join st in _context.StatusMaster.AsNoTracking() on b.StatusId equals st.Id into stGroup
                          from st in stGroup.DefaultIfEmpty()
-                         where b.Id == request.Id && (request.BranchId <= 0 || b.BranchId == request.BranchId) && !b.IsDelete && b.IsActive
+                         where b.Id == request.Id && (request.BranchId <= 0 || b.BranchId == request.BranchId) && !b.IsDelete
                          select new BillOfMaterialDto
                          {
                              Id = b.Id,
@@ -81,7 +81,7 @@ public class GetBOMByIdQueryHandler : IRequestHandler<GetBOMByIdQuery, BillOfMat
                            from u in uGroup.DefaultIfEmpty()
                            join proc in _context.ProcessMaster.AsNoTracking() on bi.IssueStageProcessId equals proc.Id into procGroup
                            from proc in procGroup.DefaultIfEmpty()
-                           where bi.BillOfMaterialId == bom.Id && !bi.IsDelete && bi.IsActive
+                           where bi.BillOfMaterialId == bom.Id && !bi.IsDelete
                            select new BillOfMaterialItemDto
                            {
                                Id = bi.Id,
@@ -107,7 +107,7 @@ public class GetBOMByIdQueryHandler : IRequestHandler<GetBOMByIdQuery, BillOfMat
         bom.DieAssignments = await (from d in _context.BOMDieAssignment.AsNoTracking()
                                     join dm in _context.DieMaster.AsNoTracking() on d.DieId equals dm.Id into dmGroup
                                     from dm in dmGroup.DefaultIfEmpty()
-                                    where d.BillOfMaterialId == bom.Id && !d.IsDelete && d.IsActive
+                                    where d.BillOfMaterialId == bom.Id && !d.IsDelete
                                     select new BOMDieAssignmentDto
                                     {
                                         Id = d.Id,

@@ -86,6 +86,7 @@ public class UpdateProductionOrderCommandHandler : IRequestHandler<UpdateProduct
                     return Result.Failure($"Production Order status cannot be manually changed to '{targetStatus.StatusName}'. Use the Release or Cancel action.");
             }
 
+            var previousRemark = order.Remarks;
             order.BranchId = request.Dto.BranchId;
             order.PlantId = request.Dto.PlantId;
             order.ProductionOrderNo = request.Dto.ProductionOrderNo.Trim().ToUpper();
@@ -96,6 +97,7 @@ public class UpdateProductionOrderCommandHandler : IRequestHandler<UpdateProduct
             order.StatusId = request.Dto.StatusId;
             order.ReleasedByUserId = request.Dto.ReleasedByUserId > 0 ? request.Dto.ReleasedByUserId : null;
             order.ReleasedOn = request.Dto.ReleasedOn;
+            order.Remarks = string.IsNullOrWhiteSpace(request.Dto.Remarks) ? null : request.Dto.Remarks.Trim();
             order.IsActive = request.Dto.IsActive;
             order.UpdatedBy = request.Dto.UpdatedBy > 0 ? request.Dto.UpdatedBy : 1;
             order.UpdatedOn = DateTime.Now;
@@ -177,6 +179,14 @@ public class UpdateProductionOrderCommandHandler : IRequestHandler<UpdateProduct
             }
 
             await _context.SaveChangesAsync(ct);
+
+            await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+                _context,
+                Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.ProductionOrder,
+                Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.ProductionOrder,
+                order.Id, order.ProductionOrderNo, previousRemark, order.Remarks,
+                order.BranchId, order.PlantId, order.UpdatedBy ?? 1,
+                Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General, ct);
 
             if (order.IsActive)
             {

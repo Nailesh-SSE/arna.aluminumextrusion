@@ -82,7 +82,7 @@ public class GetSalesOrderByIdQueryHandler : IRequestHandler<GetSalesOrderByIdQu
                 var cap = await _guardService.GetSalesOrderCapabilityAsync(order.Id, cancellationToken);
                 order.CanEdit = cap.CanEdit;
                 order.CanDelete = cap.CanDelete;
-                order.CanToggleActive = cap.CanToggleActive;
+                order.CanToggleActive = cap.CanEdit && cap.CanToggleActive;
                 order.ActionLockReason = cap.ActionLockReason;
             }
             return order;
@@ -199,7 +199,7 @@ public class GetSalesOrderByIdQueryHandler : IRequestHandler<GetSalesOrderByIdQu
             var cap = await _guardService.GetSalesOrderCapabilityAsync(order.Id, cancellationToken);
             order.CanEdit = cap.CanEdit;
             order.CanDelete = cap.CanDelete;
-            order.CanToggleActive = cap.CanToggleActive;
+            order.CanToggleActive = cap.CanEdit && cap.CanToggleActive;
             order.ActionLockReason = cap.ActionLockReason;
         }
 

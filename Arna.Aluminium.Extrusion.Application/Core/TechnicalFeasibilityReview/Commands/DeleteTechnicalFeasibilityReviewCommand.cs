@@ -39,13 +39,28 @@ public class DeleteTechnicalFeasibilityReviewCommandHandler : IRequestHandler<De
 
         var status = await _context.StatusMaster.AsNoTracking()
             .FirstOrDefaultAsync(s => s.Id == review.StatusId && !s.IsDelete, cancellationToken);
-        if (status != null && (status.StatusCode == "TR_PASS" || status.StatusCode == "PASS"))
+        if (status != null && status.StatusCode is "TR_PASS" or "PASS" or "APPROVED")
             return Result.Failure($"Cannot delete an approved Technical Review '{review.ReviewNo}'. Approved reviews cannot be deleted.");
 
         var poExists = await _context.ProductionOrderItem
-            .AnyAsync(p => p.TechnicalFeasibilityReviewId == review.Id && !p.IsDelete, cancellationToken);
+            .AnyAsync(p => !p.IsDelete && (p.TechnicalFeasibilityReviewId == review.Id || p.SalesOrderItemId == review.SalesOrderItemId), cancellationToken);
         if (poExists)
             return Result.Failure($"Cannot delete Technical Review '{review.ReviewNo}' because a Production Order has already been generated from it.");
+
+        var linkedBps = await _context.DieBluePrints
+            .Where(b => b.TechnicalFeasibilityReviewId == review.Id && !b.IsDelete)
+            .ToListAsync(cancellationToken);
+
+        foreach (var bp in linkedBps)
+        {
+            var hasPrep = await _context.DiePreparation.AsNoTracking()
+                .AnyAsync(p => !p.IsDelete && p.BranchId == bp.BranchId &&
+                    ((bp.DieId.HasValue && bp.DieId.Value > 0 && p.DieId == bp.DieId.Value) ||
+                     (!string.IsNullOrWhiteSpace(bp.DevelopmentNo) && p.ProofReference == bp.DevelopmentNo)),
+                    cancellationToken);
+            if (hasPrep)
+                return Result.Failure($"Cannot delete Technical Review '{review.ReviewNo}' because linked Die Blueprint '{bp.DevelopmentNo}' already has a Die Preparation record.");
+        }
 
         review.IsDelete = true;
         review.IsActive = false;
@@ -53,10 +68,7 @@ public class DeleteTechnicalFeasibilityReviewCommandHandler : IRequestHandler<De
         review.UpdatedOn = DateTime.Now;
 
         // Cascade soft-delete to still-Pending DieBluePrints linked to this Technical Review
-        var pendingBps = await _context.DieBluePrints
-            .Where(b => b.TechnicalFeasibilityReviewId == review.Id && !b.IsDelete)
-            .ToListAsync(cancellationToken);
-        foreach (var bp in pendingBps)
+        foreach (var bp in linkedBps)
         {
             bp.IsDelete = true;
             bp.IsActive = false;

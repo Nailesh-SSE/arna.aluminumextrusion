@@ -42,6 +42,7 @@ public sealed class CompleteProductionQualityCheckCommandHandler(IApplicationDbC
             _ => StatusConstants.Codes.Conditional
         };
 
+        var previousRemark = entity.Remarks;
         entity.OverallResult = result;
         entity.StatusId = await DownstreamScopeHelper.ResolveStatusIdAsync(
             context, request.BranchId, StatusConstants.Groups.Quality, statusCode, ct);
@@ -55,6 +56,22 @@ public sealed class CompleteProductionQualityCheckCommandHandler(IApplicationDbC
         entity.UpdatedOn = DateTime.UtcNow;
 
         await context.SaveChangesAsync(ct);
+
+        var pqcRemarkType = result switch
+        {
+            "PASS" => Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.Approval,
+            "FAIL" => Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.Rejection,
+            "HOLD" => Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.Hold,
+            _ => Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.Correction
+        };
+
+        await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+            context,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.FinishQualityCheck,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.ProductionQualityCheck,
+            entity.Id, entity.CheckNo, previousRemark, entity.Remarks,
+            entity.BranchId, entity.PlantId, request.UserId, pqcRemarkType, ct);
+
         return Result<int>.Success(entity.Id, $"Production quality check {entity.CheckNo} completed as {result}.");
     }
 }

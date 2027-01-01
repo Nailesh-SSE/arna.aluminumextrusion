@@ -97,7 +97,7 @@ internal static class TechnicalFeasibilityToolingHelper
         string profileCode = !string.IsNullOrWhiteSpace(profile?.ProfileCode) ? profile.ProfileCode.Trim() : $"PR-{confirmedProfileId}";
 
         var trialStatus = await context.StatusMaster.AsNoTracking()
-            .Where(s => s.StatusGroup == StatusConstants.Groups.Die && s.StatusCode == StatusConstants.Codes.Trial && !s.IsDelete && (s.BranchId == review.BranchId || s.BranchId == 1))
+            .Where(s => s.StatusGroup == StatusConstants.Groups.Die && s.StatusCode == StatusConstants.Codes.Trial && !s.IsDelete && (s.BranchId == review.BranchId || s.BranchId == 1 || s.BranchId == null))
             .OrderByDescending(s => s.BranchId == review.BranchId)
             .FirstOrDefaultAsync(cancellationToken);
         if (trialStatus == null)
@@ -132,7 +132,7 @@ internal static class TechnicalFeasibilityToolingHelper
 
         // Keep Technical Review in PENDING status while new die/profile tooling is in progress
         var pendingReviewStatus = await context.StatusMaster.AsNoTracking()
-            .Where(s => s.StatusGroup == StatusConstants.Groups.TechnicalReview && s.StatusCode == StatusConstants.Codes.Pending && !s.IsDelete && (s.BranchId == review.BranchId || s.BranchId == 1))
+            .Where(s => s.StatusGroup == StatusConstants.Groups.TechnicalReview && s.StatusCode == StatusConstants.Codes.Pending && !s.IsDelete && (s.BranchId == review.BranchId || s.BranchId == 1 || s.BranchId == null))
             .OrderByDescending(s => s.BranchId == review.BranchId)
             .FirstOrDefaultAsync(cancellationToken);
         if (pendingReviewStatus != null)
@@ -147,13 +147,13 @@ internal static class TechnicalFeasibilityToolingHelper
         var devStatus = await context.StatusMaster.AsNoTracking()
             .Where(s => s.StatusGroup == StatusConstants.Groups.DieDevelopment &&
                        s.StatusCode == StatusConstants.Codes.Pending &&
-                       !s.IsDelete && (s.BranchId == review.BranchId || s.BranchId == 1))
+                       !s.IsDelete && (s.BranchId == review.BranchId || s.BranchId == 1 || s.BranchId == null))
             .OrderByDescending(s => s.BranchId == review.BranchId)
             .FirstOrDefaultAsync(cancellationToken)
             ?? await context.StatusMaster.AsNoTracking()
                 .Where(s => s.StatusGroup == StatusConstants.Groups.DieDevelopment &&
                            (s.StatusCode == StatusConstants.Codes.Draft || s.StatusCode == StatusConstants.Codes.InDesign) &&
-                           !s.IsDelete && (s.BranchId == review.BranchId || s.BranchId == 1))
+                           !s.IsDelete && (s.BranchId == review.BranchId || s.BranchId == 1 || s.BranchId == null))
                 .OrderByDescending(s => s.BranchId == review.BranchId)
                 .FirstOrDefaultAsync(cancellationToken);
         if (devStatus == null)
@@ -209,8 +209,8 @@ internal static class TechnicalFeasibilityToolingHelper
         var pendingPoStatus = await context.StatusMaster.AsNoTracking()
             .Where(s => s.StatusGroup == StatusConstants.Groups.ProductionOrder
                         && (s.StatusCode == StatusConstants.Codes.Pending || s.StatusCode == StatusConstants.Codes.Draft)
-                        && !s.IsDelete
-                        && (s.BranchId == review.BranchId || s.BranchId == 1))
+                        && !s.IsDelete && s.IsActive
+                        && (s.BranchId == review.BranchId || s.BranchId == 1 || s.BranchId == null))
             .OrderByDescending(s => s.StatusCode == StatusConstants.Codes.Pending)
             .ThenByDescending(s => s.BranchId == review.BranchId)
             .FirstOrDefaultAsync(cancellationToken);

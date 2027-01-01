@@ -66,13 +66,16 @@ public class EntityRemarkConfiguration : IEntityTypeConfiguration<EntityRemark>
         builder.Property(r => r.EntityId)
             .IsRequired();
 
+        builder.Property(r => r.EntityReferenceNo)
+            .HasMaxLength(80);
+
         builder.Property(r => r.RemarkType)
             .IsRequired()
             .HasMaxLength(40)
             .HasDefaultValue("GENERAL");
 
-        // Fast per-record remark history timeline
-        builder.HasIndex(r => new { r.ModuleName, r.EntityId, r.IsDelete, r.CreatedOn });
+        // Fast per-record remark history timeline (includes EntityName to prevent cross-table ID collisions)
+        builder.HasIndex(r => new { r.ModuleName, r.EntityName, r.EntityId, r.IsDelete, r.CreatedOn });
         // Fast org-scoped remarks list/report filtering
         builder.HasIndex(r => new { r.CompanyId, r.BranchId, r.PlantId, r.IsDelete, r.CreatedOn });
         // Fast per-user audit lookup

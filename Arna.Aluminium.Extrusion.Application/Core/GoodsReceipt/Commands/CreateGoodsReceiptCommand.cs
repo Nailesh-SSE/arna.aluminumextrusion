@@ -141,6 +141,14 @@ public class CreateGoodsReceiptCommandHandler : IRequestHandler<CreateGoodsRecei
 
         await _context.SaveChangesAsync(cancellationToken);
 
+        await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+            _context,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.GoodsReceipt,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.GoodsReceipt,
+            receipt.Id, receipt.GoodsReceiptNo, null, receipt.Remarks,
+            receipt.BranchId, receipt.PlantId, receipt.CreatedBy,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General, cancellationToken);
+
         return Result<int>.Success(receipt.Id, "Goods receipt created successfully.");
     }
 }

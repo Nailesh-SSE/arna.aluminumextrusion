@@ -64,6 +64,8 @@ builder.Property(p => p.BranchId).IsRequired();
 
         builder.Property(p => p.ReleasedOn);
 
+        builder.Property(p => p.Remarks).HasMaxLength(1000);
+
         builder.Property(p => p.IsActive).IsRequired().HasDefaultValue(true);
         builder.Property(p => p.IsDelete).IsRequired().HasDefaultValue(false);
         builder.Property(p => p.CreatedBy).IsRequired();

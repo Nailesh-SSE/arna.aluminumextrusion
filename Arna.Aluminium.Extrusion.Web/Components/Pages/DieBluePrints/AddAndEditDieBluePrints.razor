@@ -344,6 +344,11 @@ else
                     }
                 </div>
 
+                @if (Id.HasValue && Id.Value > 0)
+                {
+                    <EntityRemarksPanel ModuleName="DieBluePrints" EntityName="DieBluePrints" EntityId="@Id.Value" BranchId="@model.BranchId" PlantId="@model.PlantId" CurrentRemark="@model.Remarks" ReadOnly="@(IsViewMode || !CanEditPage)" />
+                }
+
                 @if (!IsViewMode)
                 {
                     <div class="erp-form-footer">

@@ -90,6 +90,8 @@ public class UpdateDiePreparationCommandHandler : IRequestHandler<UpdateDiePrepa
 
             bool isExistingWashing = string.Equals(existingStatusCode, StatusConstants.Codes.Washing, StringComparison.OrdinalIgnoreCase);
 
+            if (!request.Dto.IsActive && request.Dto.HasReadyForTrial)
+                return Result.Failure("Activate preparation before releasing a trial.");
             if (isExistingWashing && request.Dto.HasReadyForTrial)
             {
                 return Result.Failure("Cannot mark 'Ready for Trial' while Die Preparation is in WASHING status.");
@@ -133,9 +135,9 @@ public class UpdateDiePreparationCommandHandler : IRequestHandler<UpdateDiePrepa
                 if (!wasBrokenDuringWashing && request.Dto.SendToRepair)
                 {
                     var repairingStatus = await _context.StatusMaster.AsNoTracking()
-                        .FirstOrDefaultAsync(s => s.StatusGroup == StatusConstants.Groups.Die && s.StatusCode == StatusConstants.Codes.Repairing && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1), ct)
+                        .FirstOrDefaultAsync(s => s.StatusGroup == StatusConstants.Groups.Die && s.StatusCode == StatusConstants.Codes.Repairing && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), ct)
                         ?? await _context.StatusMaster.AsNoTracking()
-                            .FirstOrDefaultAsync(s => s.StatusGroup == StatusConstants.Groups.Die && s.StatusCode == StatusConstants.Codes.Correction && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1), ct);
+                            .FirstOrDefaultAsync(s => s.StatusGroup == StatusConstants.Groups.Die && s.StatusCode == StatusConstants.Codes.Correction && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), ct);
                     if (repairingStatus != null)
                     {
                         die.StatusId = repairingStatus.Id;
@@ -144,14 +146,14 @@ public class UpdateDiePreparationCommandHandler : IRequestHandler<UpdateDiePrepa
                 else
                 {
                     var brokenDieStatus = await _context.StatusMaster.AsNoTracking()
-                        .FirstOrDefaultAsync(s => s.StatusGroup == StatusConstants.Groups.Die && s.StatusCode == StatusConstants.Codes.Broken && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1), ct);
+                        .FirstOrDefaultAsync(s => s.StatusGroup == StatusConstants.Groups.Die && s.StatusCode == StatusConstants.Codes.Broken && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), ct);
                     if (brokenDieStatus != null)
                     {
                         die.StatusId = brokenDieStatus.Id;
                     }
                 }
                 var brokenPrepStatus = await _context.StatusMaster.AsNoTracking()
-                    .FirstOrDefaultAsync(s => s.StatusGroup == StatusConstants.Groups.DiePreparation && s.StatusCode == StatusConstants.Codes.Broken && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1), ct);
+                    .FirstOrDefaultAsync(s => s.StatusGroup == StatusConstants.Groups.DiePreparation && s.StatusCode == StatusConstants.Codes.Broken && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), ct);
                 if (brokenPrepStatus != null)
                 {
                     entity.StatusId = brokenPrepStatus.Id;
@@ -163,7 +165,7 @@ public class UpdateDiePreparationCommandHandler : IRequestHandler<UpdateDiePrepa
                 if (!string.Equals(status.StatusCode, "COMPLETED", StringComparison.OrdinalIgnoreCase))
                 {
                     var washingStatus = await _context.StatusMaster.AsNoTracking()
-                        .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && s.StatusCode == "WASHING" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1), ct);
+                        .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && s.StatusCode == "WASHING" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), ct);
                     if (washingStatus != null)
                     {
                         die.StatusId = washingStatus.Id;
@@ -175,11 +177,11 @@ public class UpdateDiePreparationCommandHandler : IRequestHandler<UpdateDiePrepa
             else if (prepTypeUpper == "REPAIR" || prepTypeUpper == "MODIFICATION")
             {
                 var repairingStatus = await _context.StatusMaster.AsNoTracking()
-                    .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && s.StatusCode == "REPAIRING" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1), ct);
+                    .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && s.StatusCode == "REPAIRING" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), ct);
                 if (repairingStatus == null)
                 {
                     repairingStatus = await _context.StatusMaster.AsNoTracking()
-                        .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && s.StatusCode == "CORRECTION" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1), ct);
+                        .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && s.StatusCode == "CORRECTION" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), ct);
                 }
                 if (repairingStatus != null)
                 {
@@ -214,12 +216,12 @@ public class UpdateDiePreparationCommandHandler : IRequestHandler<UpdateDiePrepa
             {
                 var completedReadyStatus = await _context.StatusMaster.AsNoTracking()
                     .Where(s => s.StatusGroup == StatusConstants.Groups.DiePreparation && s.StatusCode == StatusConstants.Codes.Completed
-                             && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1))
+                             && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null))
                     .OrderByDescending(s => s.BranchId == entity.BranchId)
                     .FirstOrDefaultAsync(ct)
                     ?? await _context.StatusMaster.AsNoTracking()
                         .Where(s => s.StatusGroup == StatusConstants.Groups.DiePreparation && s.StatusCode == StatusConstants.Codes.TrialReady
-                                 && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1))
+                                 && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null))
                         .OrderByDescending(s => s.BranchId == entity.BranchId)
                         .FirstOrDefaultAsync(ct);
                 if (completedReadyStatus != null)
@@ -258,7 +260,7 @@ public class UpdateDiePreparationCommandHandler : IRequestHandler<UpdateDiePrepa
                 if (existingChildRepair == null)
                 {
                     var pendingPrepStatus = await _context.StatusMaster.AsNoTracking()
-                        .FirstOrDefaultAsync(s => s.StatusGroup == "DIE_PREPARATION" && s.StatusCode == "PENDING" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1), ct);
+                        .FirstOrDefaultAsync(s => s.StatusGroup == "DIE_PREPARATION" && s.StatusCode == "PENDING" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), ct);
 
                     string repairPrepNo;
                     if (_docNoGenerator != null)
@@ -304,7 +306,7 @@ public class UpdateDiePreparationCommandHandler : IRequestHandler<UpdateDiePrepa
             if (isCompleted && string.Equals(entity.PreparationType, "CLEANING", StringComparison.OrdinalIgnoreCase) && !isBroken)
             {
                 var activeStatus = await _context.StatusMaster.AsNoTracking()
-                    .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && s.StatusCode == "ACTIVE" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1), ct);
+                    .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && s.StatusCode == "ACTIVE" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), ct);
                 if (activeStatus != null)
                 {
                     die.StatusId = activeStatus.Id;
@@ -333,31 +335,30 @@ public class UpdateDiePreparationCommandHandler : IRequestHandler<UpdateDiePrepa
 
                 // Update DieMaster status to TRIAL when preparation is ready for trial
                 var trialStatus = await _context.StatusMaster.AsNoTracking()
-                    .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && s.StatusCode == "TRIAL" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1), ct);
+                    .FirstOrDefaultAsync(s => s.StatusGroup == "DIE" && s.StatusCode == "TRIAL" && !s.IsDelete && (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null), ct);
                 if (trialStatus != null)
                 {
+                    die.IsActive = false;
                     die.StatusId = trialStatus.Id;
                     die.UpdatedBy = request.Dto.UpdatedBy > 0 ? request.Dto.UpdatedBy : 1;
                     die.UpdatedOn = DateTime.UtcNow;
                 }
 
-                var retrialOrPendingTrialStatus = await _context.StatusMaster.AsNoTracking()
+                var retrialStatus = await _context.StatusMaster.AsNoTracking()
                     .Where(s => s.StatusGroup == StatusConstants.Groups.DieTrial &&
-                                (s.StatusCode == StatusConstants.Codes.Retrial || s.StatusCode == StatusConstants.Codes.Pending) &&
+                                s.StatusCode == StatusConstants.Codes.Retrial && s.IsActive &&
                                 !s.IsDelete &&
-                                (s.BranchId == entity.BranchId || s.BranchId == 1))
-                    .OrderByDescending(s => s.StatusCode == StatusConstants.Codes.Retrial)
-                    .ThenByDescending(s => s.BranchId == entity.BranchId)
+                                (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null))
+                    .OrderByDescending(s => s.BranchId == entity.BranchId)
                     .FirstOrDefaultAsync(ct);
 
                 var pendingTrialStatus = await _context.StatusMaster.AsNoTracking()
                     .Where(s => s.StatusGroup == StatusConstants.Groups.DieTrial &&
                                 s.StatusCode == StatusConstants.Codes.Pending &&
                                 !s.IsDelete &&
-                                (s.BranchId == entity.BranchId || s.BranchId == 1))
+                                (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null))
                     .OrderByDescending(s => s.BranchId == entity.BranchId)
-                    .FirstOrDefaultAsync(ct)
-                    ?? retrialOrPendingTrialStatus;
+                    .FirstOrDefaultAsync(ct);
 
                 // Transition existing trial (e.g. from Correction or Broken) to RETRIAL with ALL trial flags reset to false
                 var existingTrialToRetest = await _context.DieTrial
@@ -365,12 +366,31 @@ public class UpdateDiePreparationCommandHandler : IRequestHandler<UpdateDiePrepa
                     .OrderByDescending(dt => dt.Id)
                     .FirstOrDefaultAsync(ct);
 
+                // Re-saving an already released preparation must not consume the first trial
+                // or erase notes on a queued retrial. Restart holds its trial inactive until release.
+                if (existingTrialToRetest is { IsActive: true, RecoveryToken: null } &&
+                    existingTrialToRetest.DiePreparationId == entity.Id &&
+                    (existingTrialToRetest.ResultStatusId == pendingTrialStatus?.Id ||
+                     existingTrialToRetest.ResultStatusId == retrialStatus?.Id) &&
+                    existingStatusCode is "COMPLETED" or "TRIAL_READY")
+                {
+                    await _context.SaveChangesAsync(ct);
+                    return Result.Success();
+                }
+                if (existingTrialToRetest != null && existingTrialToRetest.HasPass && !existingTrialToRetest.IsDieBroken && !existingTrialToRetest.HasBrock)
+                {
+                    if (existingTrialToRetest.DiePreparationId == entity.Id)
+                        return Result.Failure("This preparation already passed trial. Use Revert or Restart on the trial.");
+                    existingTrialToRetest = null;
+                }
                 if (existingTrialToRetest != null)
                 {
-                    if (retrialOrPendingTrialStatus != null)
-                    {
-                        existingTrialToRetest.ResultStatusId = retrialOrPendingTrialStatus.Id;
-                    }
+                    if (retrialStatus == null)
+                        return Result.Failure("Configure an active DIE_TRIAL / RETRIAL status before releasing the repaired die.");
+                    existingTrialToRetest.ResultStatusId = retrialStatus.Id;
+                    existingTrialToRetest.IsActive = true;
+                    existingTrialToRetest.RecoveryData = null;
+                    existingTrialToRetest.RecoveryToken = null;
                     existingTrialToRetest.DiePreparationId = entity.Id;
                     existingTrialToRetest.CorrectionRequired = false;
                     existingTrialToRetest.IsDieBroken = false;

@@ -416,5 +416,7 @@ public class DiePreparationCommandTests
         var trials = await context.DieTrial.Where(t => t.DiePreparationId == entity.Id && !t.IsDelete).ToListAsync();
         Assert.Single(trials); // Still exactly 1 trial
         Assert.Equal("TRL-2026-EXISTING", trials.First().TrialNo);
+        Assert.Equal(106, trials.Single().ResultStatusId);
+        Assert.Null(trials.Single().Remarks);
     }
 }

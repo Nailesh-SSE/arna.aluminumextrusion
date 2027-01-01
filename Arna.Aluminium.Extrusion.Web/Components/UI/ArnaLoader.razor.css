@@ -44,8 +44,8 @@
     align-items: center;
     justify-content: center;
     width: 100%;
-    min-height: 200px;
-    padding: 2.5rem 1rem;
+    min-height: 110px;
+    padding: 1.25rem 0.75rem;
     text-align: center;
 }
 
@@ -76,15 +76,15 @@
         0 12px 30px rgba(0, 162, 232, 0.16),
         0 2px 6px rgba(2, 132, 199, 0.10),
         inset 0 1px 1px rgba(255, 255, 255, 1);
-    margin-bottom: 1.05rem;
+    margin-bottom: 0.6rem;
     animation: arna-orb-float 2.6s ease-in-out infinite;
 }
 
 .arna-loader-ring {
     position: absolute;
-    inset: -7px;
+    inset: -4px;
     border-radius: inherit;
-    border: 1.75px solid rgba(0, 180, 255, 0.42);
+    border: 1.5px solid rgba(0, 180, 255, 0.38);
     animation: arna-ring-pulse 2s cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
     pointer-events: none;
 }
@@ -121,96 +121,96 @@
     filter: none;
 }
 
-/* Sizes */
+/* Sizes (compact & balanced) */
 .arna-size-xs .arna-mark {
     width: 15px;
     height: 15px;
 }
 
 .arna-size-sm .arna-mark {
-    width: 22px;
-    height: 22px;
+    width: 20px;
+    height: 20px;
 }
 
 .arna-size-md .arna-mark {
-    width: 38px;
-    height: 38px;
+    width: 26px;
+    height: 26px;
 }
 
 .arna-size-lg .arna-mark {
-    width: 54px;
-    height: 54px;
+    width: 34px;
+    height: 34px;
 }
 
 .arna-size-xl .arna-mark {
-    width: 72px;
-    height: 72px;
+    width: 44px;
+    height: 44px;
 }
 
 .arna-size-xs.arna-loader-orb,
 .arna-size-xs .arna-loader-orb {
-    width: 30px;
-    height: 30px;
+    width: 28px;
+    height: 28px;
     border-radius: 9px;
 }
 
 .arna-size-sm.arna-loader-orb,
 .arna-size-sm .arna-loader-orb {
-    width: 46px;
-    height: 46px;
-    border-radius: 14px;
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
 }
 
 .arna-size-md.arna-loader-orb,
 .arna-size-md .arna-loader-orb {
-    width: 70px;
-    height: 70px;
-    border-radius: 19px;
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
 }
 
 .arna-size-lg.arna-loader-orb,
 .arna-size-lg .arna-loader-orb {
-    width: 94px;
-    height: 94px;
-    border-radius: 25px;
+    width: 62px;
+    height: 62px;
+    border-radius: 18px;
 }
 
 .arna-size-xl.arna-loader-orb,
 .arna-size-xl .arna-loader-orb {
-    width: 118px;
-    height: 118px;
-    border-radius: 30px;
+    width: 78px;
+    height: 78px;
+    border-radius: 22px;
 }
 
 /* Wordmark & typography */
 .arna-loader-wordmark {
-    height: 30px;
+    height: 24px;
     width: auto;
     object-fit: contain;
-    margin-bottom: 0.75rem;
+    margin-bottom: 0.5rem;
     animation: arna-wordmark-breathe 2.4s ease-in-out infinite;
 }
 
 .arna-loader-text {
     margin: 0;
-    font-size: 0.9rem;
+    font-size: 0.82rem;
     font-weight: 600;
     color: #0f172a;
     letter-spacing: -0.01em;
 }
 
 .arna-loader-subtext {
-    margin: 0.25rem 0 0;
-    font-size: 0.78rem;
+    margin: 0.2rem 0 0;
+    font-size: 0.74rem;
     color: #64748b;
 }
 
 /* Indeterminate luminous progress bar */
 .arna-loader-progress {
     position: relative;
-    width: 176px;
-    height: 4px;
-    margin-top: 1rem;
+    width: 132px;
+    height: 3px;
+    margin-top: 0.65rem;
     border-radius: 999px;
     background: rgba(148, 163, 184, 0.24);
     overflow: hidden;

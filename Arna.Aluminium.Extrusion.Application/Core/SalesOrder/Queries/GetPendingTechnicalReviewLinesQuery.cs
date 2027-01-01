@@ -26,7 +26,7 @@ public class GetPendingTechnicalReviewLinesQueryHandler : IRequestHandler<GetPen
     public async Task<List<SalesOrderPendingReviewItemDto>> Handle(GetPendingTechnicalReviewLinesQuery request, CancellationToken cancellationToken)
     {
         var orderQuery = _context.SalesOrder.AsNoTracking()
-            .Where(o => !o.IsDelete);
+            .Where(o => !o.IsDelete && o.IsActive);
 
         if (request.BranchId > 0)
             orderQuery = orderQuery.Where(x => x.BranchId == request.BranchId);

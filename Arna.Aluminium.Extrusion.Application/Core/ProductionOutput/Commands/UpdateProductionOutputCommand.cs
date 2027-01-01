@@ -62,11 +62,12 @@ public class UpdateProductionOutputCommandHandler : IRequestHandler<UpdateProduc
             entity.UpdatedOn = DateTime.UtcNow;
 
             bool isQualityHold = false;
+            Domain.Entities.Core.ProductionRejection? createdRejection = null;
             if (rejQty > 0m)
             {
                 var disposition = string.IsNullOrWhiteSpace(dto.DispositionType) ? "SCRAP" : dto.DispositionType.Trim().ToUpperInvariant();
                 isQualityHold = string.Equals(disposition, "QUALITY_HOLD", StringComparison.OrdinalIgnoreCase);
-                _context.ProductionRejection.Add(new Domain.Entities.Core.ProductionRejection
+                createdRejection = new Domain.Entities.Core.ProductionRejection
                 {
                     BranchId = entity.BranchId,
                     PlantId = entity.PlantId,
@@ -86,10 +87,25 @@ public class UpdateProductionOutputCommandHandler : IRequestHandler<UpdateProduc
                     CreatedOn = DateTime.UtcNow,
                     UpdatedBy = userId,
                     UpdatedOn = DateTime.UtcNow
-                });
+                };
+                _context.ProductionRejection.Add(createdRejection);
             }
 
             await _context.SaveChangesAsync(ct);
+
+            if (createdRejection != null)
+            {
+                await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+                    _context,
+                    Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.ProductionRejection,
+                    Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.ProductionRejection,
+                    createdRejection.Id, $"REJ-#{createdRejection.Id}", null, createdRejection.Remarks,
+                    createdRejection.BranchId, createdRejection.PlantId, userId,
+                    isQualityHold
+                        ? Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.Hold
+                        : Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.Rejection,
+                    ct);
+            }
             await OperationSyncHelper.SyncOperationAndJobCardAsync(
                 _context,
                 new OperationSyncRequest(entity.ProductionOperationId, dto.IsFinalConfirmation, userId, null, entity.OutputDateTime, entity.OutputDateTime, null, true, dto.AllowShortageClosure, dto.ShortageClosureReason, isQualityHold),

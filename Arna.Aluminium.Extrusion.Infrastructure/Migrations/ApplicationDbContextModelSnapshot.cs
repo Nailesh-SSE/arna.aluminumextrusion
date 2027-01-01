@@ -3687,6 +3687,16 @@ namespace Arna.Aluminium.Extrusion.Infrastructure.Migrations
                     b.Property<int?>("ReasonCodeId")
                         .HasColumnType("int");
 
+                    b.Property<string>("RecoveryData")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("RecoveryHistory")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("RecoveryToken")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<bool>("RemakeRequired")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bit")
@@ -3753,6 +3763,52 @@ namespace Arna.Aluminium.Extrusion.Infrastructure.Migrations
                     b.HasIndex("BranchId", "PlantId", "IsDelete", "CreatedOn");
 
                     b.ToTable("DieTrial", (string)null);
+                });
+
+            modelBuilder.Entity("Arna.Aluminium.Extrusion.Domain.Entities.Core.DieWorkflowDecision", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Action")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Changes")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("RecordId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("RecoveredBy")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("RecoveredUtc")
+                        .IsConcurrencyToken()
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("SavedBy")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("SavedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Stage")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Stage", "RecordId", "Id");
+
+                    b.ToTable("DieWorkflowDecision");
                 });
 
             modelBuilder.Entity("Arna.Aluminium.Extrusion.Domain.Entities.Core.DocumentSequence", b =>
@@ -3830,6 +3886,10 @@ namespace Arna.Aluminium.Extrusion.Infrastructure.Migrations
                         .HasMaxLength(80)
                         .HasColumnType("nvarchar(80)");
 
+                    b.Property<string>("EntityReferenceNo")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
                     b.Property<bool>("IsActive")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bit")
@@ -3877,9 +3937,9 @@ namespace Arna.Aluminium.Extrusion.Infrastructure.Migrations
 
                     b.HasIndex("UserId", "IsDelete", "CreatedOn");
 
-                    b.HasIndex("ModuleName", "EntityId", "IsDelete", "CreatedOn");
-
                     b.HasIndex("CompanyId", "BranchId", "PlantId", "IsDelete", "CreatedOn");
+
+                    b.HasIndex("ModuleName", "EntityName", "EntityId", "IsDelete", "CreatedOn");
 
                     b.ToTable("EntityRemark", (string)null);
                 });
@@ -8328,6 +8388,10 @@ namespace Arna.Aluminium.Extrusion.Infrastructure.Migrations
 
                     b.Property<DateTime?>("ReleasedOn")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("Remarks")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
 
                     b.Property<int?>("SalesOrderId")
                         .HasColumnType("int");

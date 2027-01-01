@@ -72,6 +72,7 @@ public class GetProductionOrderByIdQueryHandler : IRequestHandler<GetProductionO
             ReleasedByUserId = p.ReleasedByUserId,
             ReleasedByUserName = u?.UserName ?? string.Empty,
             ReleasedOn = p.ReleasedOn,
+            Remarks = p.Remarks,
             IsActive = p.IsActive,
             CreatedOn = p.CreatedOn
         };

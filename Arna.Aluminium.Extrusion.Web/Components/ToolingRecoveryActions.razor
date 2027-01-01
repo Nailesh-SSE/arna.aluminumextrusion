@@ -1,0 +1,96 @@
+@using Arna.Aluminium.Extrusion.Share.Models
+@using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
+@inject Arna.Aluminium.Extrusion.Web.Services.Http.HttpService Http
+
+@if (!Historical)
+{
+    <button class="btn btn-sm btn-outline-secondary" type="button" disabled="@busy" @onclick="() => Open(false)">Revert</button>
+}
+<button class="btn btn-sm btn-outline-warning" type="button" disabled="@busy" @onclick="() => Open(true)">Restart</button>
+@if (open)
+{
+    <div role="dialog" aria-modal="true" aria-label="Recover tooling decision" class="modal d-block text-start"
+         style="background:#10243980;white-space:normal;z-index:1090" @onclick:stopPropagation>
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content shadow p-4 text-dark">
+                <h5>@(restart ? "Restart" : "Revert") · @Stage #@RecordId</h5>
+                @if (message != null)
+                {
+                    <p role="status">@message</p>
+                }
+                else if (busy) { <p>Checking decision…</p> }
+                else
+                {
+                    <p>@Description</p>
+                    <label>Reason for recovery
+                        <textarea class="form-control mt-1" rows="3" maxlength="500" @bind="reason" @bind:event="oninput"></textarea>
+                    </label>
+                    <small class="text-muted">Your name, reason and action will be recorded.</small>
+                }
+                <div class="d-flex justify-content-end gap-2 mt-3">
+                    <button type="button" class="btn btn-light" disabled="@busy" @onclick="Close">@(message == null ? "Cancel" : "Close")</button>
+                    @if (message == null)
+                    {
+                        <button type="button" class="btn btn-primary" disabled="@(busy || string.IsNullOrWhiteSpace(reason))"
+                                @onclick="Submit">@(restart ? "Confirm restart" : "Confirm revert")</button>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+@code {
+    [Parameter] public string Stage { get; set; } = "";
+    [Parameter] public int RecordId { get; set; }
+    [Parameter] public Guid? TrialToken { get; set; }
+    [Parameter] public bool Historical { get; set; }
+    [Parameter] public EventCallback Reload { get; set; }
+    private string Url => $"api/tooling-recovery/{Stage}/{RecordId}";
+    private bool busy, open, restart;
+    private string? message, stamp;
+    private string reason = "";
+    private string Description => (Historical || (TrialToken.HasValue && restart))
+        ? "Hold the die out of production and reopen preparation. Complete preparation before retrial."
+        : restart ? "Return this stage to Pending and withdraw unused automatic entries."
+                  : "Restore the previous decision and withdraw its unused automatic entries.";
+
+    private async Task Open(bool reset)
+    {
+        if (busy) return;
+        restart = reset;
+        reason = "";
+        message = stamp = null;
+        open = true;
+        if (TrialToken.HasValue) return;
+        busy = true;
+        try
+        {
+            var check = await Http.GetAsync<Result<string>>(Url);
+            if (check?.IsSuccess == true) stamp = check.Data;
+            else message = check?.Message ?? "Sign in again to check recovery access.";
+        }
+        catch (Exception) { message = "Unable to verify this decision. Refresh and try again."; }
+        finally { busy = false; }
+    }
+
+    private async Task Submit()
+    {
+        if (busy || string.IsNullOrWhiteSpace(reason)) return;
+        busy = true;
+        try
+        {
+            var result = TrialToken is Guid token
+                ? await Http.PostAsync<RecoverDieTrialDto, Result>("api/dietrial/update/recover", new(RecordId, token, restart, reason.Trim()))
+                : await Http.PostAsync<object, Result>(Url, new { Stamp = stamp, Restart = restart, Reason = reason.Trim() });
+            message = result?.Message ?? "Refresh to verify the result.";
+        }
+        catch (Exception) { message = "Could not verify the outcome. Refresh before retrying."; }
+        finally { busy = false; }
+    }
+
+    private async Task Close()
+    {
+        open = false;
+        if (message != null) await Reload.InvokeAsync();
+    }
+}

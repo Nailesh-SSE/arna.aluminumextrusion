@@ -183,7 +183,11 @@ else
                                     <i class="bi bi-eye"></i>
                                 </button>
                             }
-                            @if (CanEditPage && row.Item.CanEdit)
+                            @if (CanEditPage)
+                        {
+                            <Arna.Aluminium.Extrusion.Web.Components.ToolingRecoveryActions Stage="DieBluePrints" RecordId="@row.Item.Id" Reload="LoadData" />
+                        }
+                        @if (CanEditPage && row.Item.CanEdit)
                             {
                                 <button type="button" class="action-btn action-btn-edit" title="Edit Blueprint" @onclick="() => NavigateToEdit(row.Item.Id)">
                                     <i class="bi bi-pencil"></i>

@@ -10,5 +10,6 @@ public class CreateEntityRemarkDto
     public string ModuleName { get; set; } = string.Empty;
     public string EntityName { get; set; } = string.Empty;
     public int EntityId { get; set; }
+    public string? EntityReferenceNo { get; set; }
     public string RemarkType { get; set; } = "GENERAL";
 }

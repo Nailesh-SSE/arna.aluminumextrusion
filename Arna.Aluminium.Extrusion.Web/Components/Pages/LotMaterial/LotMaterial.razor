@@ -218,12 +218,10 @@ else
                             </div>
                         </div>
 
-                        @if (!string.IsNullOrWhiteSpace(selectedLot.Remarks))
+                        @if (selectedLot.Id > 0)
                         {
                             <div class="col-12">
-                                <div class="p-2 border rounded small bg-white">
-                                    <strong>Inspection Remarks / Notes:</strong> @selectedLot.Remarks
-                                </div>
+                                <EntityRemarksPanel ModuleName="RawMaterialLot" EntityName="RawMaterialLot" EntityId="@selectedLot.Id" BranchId="@selectedLot.BranchId" PlantId="@selectedLot.PlantId" CurrentRemark="@selectedLot.Remarks" ReadOnly="@(!CanEditPage)" />
                             </div>
                         }
                     </div>

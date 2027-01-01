@@ -5,6 +5,10 @@ namespace Arna.Aluminium.Extrusion.Domain.Entities.Core;
 
 public class DieTrial : BaseEntity
 {
+    [System.ComponentModel.DataAnnotations.ConcurrencyCheck]
+    public Guid? RecoveryToken { get; set; }
+    public string? RecoveryData { get; set; }
+    public string? RecoveryHistory { get; set; }
     public string TrialNo { get; set; } = string.Empty;
     public int? CompanyId { get; set; }
     public int BranchId { get; set; }

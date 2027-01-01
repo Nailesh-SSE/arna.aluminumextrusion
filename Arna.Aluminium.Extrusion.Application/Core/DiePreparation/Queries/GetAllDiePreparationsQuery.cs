@@ -154,7 +154,7 @@ public class GetAllDiePreparationsQueryHandler : IRequestHandler<GetAllDiePrepar
             {
                 row.Dto.CanEdit = cap.CanEdit;
                 row.Dto.CanDelete = cap.CanDelete;
-                row.Dto.CanToggleActive = cap.CanToggleActive;
+                row.Dto.CanToggleActive = cap.CanEdit && cap.CanToggleActive;
                 row.Dto.ActionLockReason = cap.ActionLockReason;
             }
             visible.Add(row.Dto);

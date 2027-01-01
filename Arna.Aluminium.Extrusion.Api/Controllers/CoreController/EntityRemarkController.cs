@@ -19,7 +19,8 @@ public class EntityRemarkController : ControllerBase
     [HttpGet("entity")]
     public async Task<ActionResult<List<EntityRemarkDto>>> GetForEntity(
         [FromQuery] string moduleName,
-        [FromQuery] int entityId)
+        [FromQuery] int entityId,
+        [FromQuery] string? entityName = null)
     {
         bool isGlobal = string.Equals(Request.Headers["X-Is-Global"].FirstOrDefault(), "true", StringComparison.OrdinalIgnoreCase);
         bool isHoScoped = Request.IsCompanyScoped();
@@ -36,7 +37,8 @@ public class EntityRemarkController : ControllerBase
             IsGlobal: isGlobal,
             IsCompanyScoped: isHoScoped,
             AllowedBranchIds: allowedBranches,
-            AllowedPlantIds: allowedPlants));
+            AllowedPlantIds: allowedPlants,
+            EntityName: entityName));
 
         return Ok(result);
     }
@@ -48,6 +50,10 @@ public class EntityRemarkController : ControllerBase
         [FromQuery] string? searchTerm = null,
         [FromQuery] string? moduleName = null,
         [FromQuery] int? entityId = null,
+        [FromQuery] string? entityName = null,
+        [FromQuery] string? remarkType = null,
+        [FromQuery] DateTime? fromDate = null,
+        [FromQuery] DateTime? toDate = null,
         [FromQuery] int companyId = 0,
         [FromQuery] int branchId = 0,
         [FromQuery] int plantId = 0)
@@ -69,7 +75,11 @@ public class EntityRemarkController : ControllerBase
             AllowedBranchIds: allowedBranches,
             AllowedPlantIds: allowedPlants,
             ModuleName: moduleName,
-            EntityId: entityId));
+            EntityId: entityId,
+            EntityName: entityName,
+            RemarkType: remarkType,
+            FromDate: fromDate,
+            ToDate: toDate));
 
         return Ok(result);
     }

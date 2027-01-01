@@ -512,6 +512,11 @@ else
                     <FormSwitch @bind-Value="model.IsActive" Label="Active" Disabled="@IsViewMode" />
                 </div>
 
+                @if (Id > 0)
+                {
+                    <EntityRemarksPanel ModuleName="BillOfMaterial" EntityName="BillOfMaterial" EntityId="@Id" BranchId="@model.BranchId" PlantId="@model.PlantId" ReadOnly="@(IsViewMode || !CanEditPage)" />
+                }
+
                 <!-- Footer Bar -->
                 <div class="erp-form-footer">
                     @if (IsViewMode)

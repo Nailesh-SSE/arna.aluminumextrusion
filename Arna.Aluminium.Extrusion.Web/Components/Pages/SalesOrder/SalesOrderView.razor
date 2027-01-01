@@ -318,6 +318,11 @@ else
             </div>
         </div>
 
+        @if (order.Id > 0)
+        {
+            <EntityRemarksPanel ModuleName="SalesOrder" EntityName="SalesOrder" EntityId="@order.Id" BranchId="@order.BranchId" PlantId="@order.PlantId" CurrentRemark="@order.Remarks" ReadOnly="true" />
+        }
+
         @if (showDrawingModal && !string.IsNullOrWhiteSpace(previewDrawingPath))
         {
             <div class="modal fade show d-block no-print" tabindex="-1" style="background-color: rgba(0,0,0,0.65); z-index: 1060;" @onclick="CloseDrawingModal">

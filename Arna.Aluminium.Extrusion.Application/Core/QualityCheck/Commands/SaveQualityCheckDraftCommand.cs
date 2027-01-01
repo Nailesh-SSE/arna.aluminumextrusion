@@ -67,6 +67,7 @@ public class SaveQualityCheckDraftCommandHandler : IRequestHandler<SaveQualityCh
         var now = DateTime.UtcNow;
         var actor = dto.UpdatedBy > 0 ? dto.UpdatedBy : 1;
 
+        var previousRemark = qc.Remarks;
         qc.InspectorUserId = dto.InspectorUserId ?? actor;
         qc.InspectedDate = dto.InspectedDate ?? qc.InspectedDate ?? now;
         qc.IsConditionalApproval = dto.IsConditionalApproval;
@@ -150,6 +151,15 @@ public class SaveQualityCheckDraftCommandHandler : IRequestHandler<SaveQualityCh
         }
 
         await _context.SaveChangesAsync(cancellationToken);
+
+        await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+            _context,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.InwardQualityCheck,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.QualityCheck,
+            qc.Id, qc.CheckNo, previousRemark, qc.Remarks,
+            qc.BranchId, qc.PlantId, actor,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General, cancellationToken);
+
         return Result.Success($"Quality Check {qc.CheckNo} draft saved.");
     }
 }

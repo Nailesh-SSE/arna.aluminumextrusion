@@ -78,6 +78,7 @@ public class UpdateBilletHeatingChargeCommandHandler : IRequestHandler<UpdateBil
 
         _context.SetRowVersionOriginalValue(entity, dto.RowVersion);
 
+        var previousRemark = entity.Remarks;
         entity.BranchId = dto.BranchId;
         entity.PlantId = dto.PlantId;
         entity.ChargeNo = chargeNo;
@@ -144,6 +145,14 @@ public class UpdateBilletHeatingChargeCommandHandler : IRequestHandler<UpdateBil
         {
             return Result.Failure("This heating charge was modified or claimed by another worker. Please refresh.");
         }
+
+        await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+            _context,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.BilletHeatingCharge,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.BilletHeatingCharge,
+            entity.Id, entity.ChargeNo, previousRemark, entity.Remarks,
+            entity.BranchId, entity.PlantId, userId,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General, cancellationToken);
 
         if (entity.ProductionOperationId is > 0)
         {

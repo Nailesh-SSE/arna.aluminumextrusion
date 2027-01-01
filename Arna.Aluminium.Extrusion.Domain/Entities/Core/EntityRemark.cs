@@ -28,6 +28,9 @@ public class EntityRemark : BaseEntity
     /// <summary>Primary key ID of the related record.</summary>
     public int EntityId { get; set; }
 
-    /// <summary>Classification (e.g. GENERAL, APPROVAL, REJECTION, CORRECTION, SYSTEM).</summary>
+    /// <summary>Human-readable reference number of the related record (e.g. SO-2026-0042, GRN-0012).</summary>
+    public string? EntityReferenceNo { get; set; }
+
+    /// <summary>Classification (e.g. GENERAL, APPROVAL, REJECTION, CORRECTION, HOLD, SYSTEM).</summary>
     public string RemarkType { get; set; } = "GENERAL";
 }

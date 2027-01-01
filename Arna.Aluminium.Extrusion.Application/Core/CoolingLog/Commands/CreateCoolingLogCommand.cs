@@ -61,6 +61,14 @@ public class CreateCoolingLogCommandHandler : IRequestHandler<CreateCoolingLogCo
 
         _context.CoolingLog.Add(entity);
         await _context.SaveChangesAsync(cancellationToken);
+
+        await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+            _context,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.CoolingLog,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.CoolingLog,
+            entity.Id, $"COOL-#{entity.Id}", null, entity.Remarks,
+            entity.BranchId, entity.PlantId, userId,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General, cancellationToken);
         await OperationSyncHelper.SyncOperationAndJobCardAsync(
             _context,
             new OperationSyncRequest(entity.ProductionOperationId, dto.IsFinalConfirmation, userId, entity.MachineId, entity.StartTime, entity.EndTime, null, entity.EndTime.HasValue, dto.AllowShortageClosure, dto.ShortageClosureReason),

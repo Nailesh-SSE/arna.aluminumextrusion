@@ -41,6 +41,9 @@ public class UpdateDieTrialCommandHandler : IRequestHandler<UpdateDieTrialComman
             if (entity == null)
                 return Result.Failure("Die Trial record not found.");
 
+            if (entity.BranchId != request.Dto.BranchId || entity.PlantId != request.Dto.PlantId ||
+                entity.DiePreparationId != request.Dto.DiePreparationId)
+                return Result.Failure("A trial cannot be moved to a different branch, plant or preparation.");
             if (_guardService != null)
             {
                 var cap = await _guardService.GetDieTrialCapabilityAsync(entity.Id, ct);
@@ -60,6 +63,8 @@ public class UpdateDieTrialCommandHandler : IRequestHandler<UpdateDieTrialComman
             if (prep == null || prep.BranchId != request.Dto.BranchId)
                 return Result.Failure("Selected die preparation does not belong to the selected branch.");
 
+            if (!entity.IsActive && !prep.HasReadyForTrial && entity.RecoveryHistory != null)
+                return Result.Failure("Complete the restarted preparation before performing the retrial.");
             bool isNewManufacture = string.Equals(prep.PreparationType, "NEW_MANUFACTURE", StringComparison.OrdinalIgnoreCase);
             int effectiveTfrId = isNewManufacture ? request.Dto.TechnicalFeasibilityReviewId : 0;
 
@@ -100,14 +105,22 @@ public class UpdateDieTrialCommandHandler : IRequestHandler<UpdateDieTrialComman
             if (exists)
                 return Result.Failure($"Trial No '{request.Dto.TrialNo}' already exists in this branch.");
 
-            bool isPass = request.Dto.HasPass ||
+            bool isPass = request.Dto.HasPass || resultStatus.StatusCode == "APPROVED" ||
                           string.Equals(resultStatus.StatusCode, "PASS", StringComparison.OrdinalIgnoreCase) ||
                           string.Equals(resultStatus.StatusName, "Feasible (Passed)", StringComparison.OrdinalIgnoreCase);
 
-            bool isDieBroken = request.Dto.HasBrock || request.Dto.IsDieBroken;
-            bool correctionRequired = request.Dto.CorrectionRequired;
+            bool isDieBroken = request.Dto.HasBrock || request.Dto.IsDieBroken || resultStatus.StatusCode == "BROKEN";
+            bool correctionRequired = request.Dto.CorrectionRequired || resultStatus.StatusCode == "CORRECTION";
             bool directPreparationRequired = request.Dto.DirectPreparationRequired;
             bool remakeRequired = request.Dto.RemakeRequired;
+            var hasDecision = isPass || isDieBroken || correctionRequired || directPreparationRequired ||
+                remakeRequired || resultStatus.StatusCode is "FAIL" or "RETEST_REQUIRED" or "BROKEN" or "APPROVED";
+            if (hasDecision && (!request.Dto.IsActive || !prep.IsActive))
+                return Result.Failure("Reactivate the trial and its preparation before recording an outcome.");
+            if (hasDecision && request.Dto.DieId > 0 && prep.DieId > 0 && request.Dto.DieId != prep.DieId)
+                return Result.Failure("The die must match the preparation.");
+            if (isPass && (isDieBroken || correctionRequired || directPreparationRequired || remakeRequired))
+                return Result.Failure("Choose only one outcome before saving.");
 
             if (!request.Dto.IsActive &&
                 (isDieBroken || correctionRequired ||
@@ -129,11 +142,11 @@ public class UpdateDieTrialCommandHandler : IRequestHandler<UpdateDieTrialComman
                 isDieBroken = false;
 
                 var approvedStatus = await _context.StatusMaster.AsNoTracking()
-                    .Where(s => s.StatusGroup == StatusConstants.Groups.DieTrial && s.StatusCode == StatusConstants.Codes.Approved && !s.IsDelete && (s.BranchId == request.Dto.BranchId || s.BranchId == 1))
+                    .Where(s => s.StatusGroup == StatusConstants.Groups.DieTrial && s.StatusCode == StatusConstants.Codes.Approved && !s.IsDelete && (s.BranchId == request.Dto.BranchId || s.BranchId == 1 || s.BranchId == null))
                     .OrderByDescending(s => s.BranchId == request.Dto.BranchId)
                     .FirstOrDefaultAsync(ct)
                     ?? await _context.StatusMaster.AsNoTracking()
-                        .FirstOrDefaultAsync(s => s.StatusGroup == StatusConstants.Groups.DieTrial && s.StatusCode == StatusConstants.Codes.Pass && !s.IsDelete && (s.BranchId == request.Dto.BranchId || s.BranchId == 1), ct);
+                        .FirstOrDefaultAsync(s => s.StatusGroup == StatusConstants.Groups.DieTrial && s.StatusCode == StatusConstants.Codes.Pass && !s.IsDelete && (s.BranchId == request.Dto.BranchId || s.BranchId == 1 || s.BranchId == null), ct);
                 if (approvedStatus != null)
                 {
                     finalResultStatusId = approvedStatus.Id;
@@ -144,7 +157,7 @@ public class UpdateDieTrialCommandHandler : IRequestHandler<UpdateDieTrialComman
                 isPass = false;
                 correctionRequired = false;
                 var brokenStatus = await _context.StatusMaster.AsNoTracking()
-                    .Where(s => s.StatusGroup == StatusConstants.Groups.DieTrial && (s.StatusCode == StatusConstants.Codes.Broken || s.StatusCode == StatusConstants.Codes.Fail) && !s.IsDelete && (s.BranchId == request.Dto.BranchId || s.BranchId == 1))
+                    .Where(s => s.StatusGroup == StatusConstants.Groups.DieTrial && (s.StatusCode == StatusConstants.Codes.Broken || s.StatusCode == StatusConstants.Codes.Fail) && !s.IsDelete && (s.BranchId == request.Dto.BranchId || s.BranchId == 1 || s.BranchId == null))
                     .OrderByDescending(s => s.StatusCode == StatusConstants.Codes.Broken)
                     .FirstOrDefaultAsync(ct);
                 if (brokenStatus != null)
@@ -157,7 +170,7 @@ public class UpdateDieTrialCommandHandler : IRequestHandler<UpdateDieTrialComman
                 isPass = false;
                 isDieBroken = false;
                 var correctionStatus = await _context.StatusMaster.AsNoTracking()
-                    .Where(s => s.StatusGroup == StatusConstants.Groups.DieTrial && (s.StatusCode == StatusConstants.Codes.Correction || s.StatusCode == StatusConstants.Codes.Conditional || s.StatusCode == StatusConstants.Codes.RetestRequired) && !s.IsDelete && (s.BranchId == request.Dto.BranchId || s.BranchId == 1))
+                    .Where(s => s.StatusGroup == StatusConstants.Groups.DieTrial && (s.StatusCode == StatusConstants.Codes.Correction || s.StatusCode == StatusConstants.Codes.Conditional || s.StatusCode == StatusConstants.Codes.RetestRequired) && !s.IsDelete && (s.BranchId == request.Dto.BranchId || s.BranchId == 1 || s.BranchId == null))
                     .OrderByDescending(s => s.StatusCode == StatusConstants.Codes.Correction)
                     .FirstOrDefaultAsync(ct);
                 if (correctionStatus != null)
@@ -168,6 +181,7 @@ public class UpdateDieTrialCommandHandler : IRequestHandler<UpdateDieTrialComman
 
             int? dieId = request.Dto.DieId > 0 ? request.Dto.DieId : prep.DieId;
 
+            var previousRemark = entity.Remarks;
             entity.TrialNo = request.Dto.TrialNo.Trim();
             entity.BranchId = request.Dto.BranchId;
             entity.PlantId = request.Dto.PlantId;
@@ -213,7 +227,21 @@ public class UpdateDieTrialCommandHandler : IRequestHandler<UpdateDieTrialComman
                 entity.RemakeRequired = false;
             }
 
+            if (hasDecision) RecoverDieTrialCommandHandler.Capture(_context, entity);
             await _context.SaveChangesAsync(ct);
+
+            await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+                _context,
+                Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.DieTrial,
+                Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.DieTrial,
+                entity.Id, entity.TrialNo, previousRemark, entity.Remarks,
+                entity.BranchId, entity.PlantId, entity.UpdatedBy ?? 1,
+                isPass ? Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.Approval
+                    : isDieBroken ? Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.Rejection
+                    : correctionRequired ? Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.Correction
+                    : Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General,
+                ct);
+
             return Result.Success();
         }, cancellationToken);
     }

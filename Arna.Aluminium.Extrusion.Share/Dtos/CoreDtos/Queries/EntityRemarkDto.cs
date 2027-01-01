@@ -15,6 +15,10 @@ public class EntityRemarkDto
     public string ModuleName { get; set; } = string.Empty;
     public string EntityName { get; set; } = string.Empty;
     public int EntityId { get; set; }
+    public string? EntityReferenceNo { get; set; }
+    public string? ModuleDisplayName { get; set; }
+    public string? ViewUrl { get; set; }
+    public bool IsEntityDeleted { get; set; }
     public string RemarkType { get; set; } = "GENERAL";
     public DateTime CreatedOn { get; set; }
 }

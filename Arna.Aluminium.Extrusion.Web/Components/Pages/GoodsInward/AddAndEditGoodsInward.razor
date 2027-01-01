@@ -295,6 +295,11 @@ else
                 </div>
             </div>
 
+            @if (Id.HasValue && Id.Value > 0)
+            {
+                <EntityRemarksPanel ModuleName="GoodsReceipt" EntityName="GoodsReceipt" EntityId="@Id.Value" BranchId="@model.BranchId" PlantId="@model.PlantId" CurrentRemark="@model.Remarks" ReadOnly="@(IsViewMode || !CanEditPage)" />
+            }
+
             <div class="erp-form-footer">
                 <FormButton Variant="clear" OnClick="NavigateBack" IconClass="bi bi-x-circle" Disabled="@isSubmitting">
                     @(IsViewMode ? "Close" : "Cancel")

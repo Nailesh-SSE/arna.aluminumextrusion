@@ -53,6 +53,11 @@ public class UpdateDieMasterCommandHandler : IRequestHandler<UpdateDieMasterComm
         if (status == null)
             return Result.Failure("Selected status does not exist.");
 
+        if (request.Dto.IsActive && status.StatusCode == "ACTIVE" && (!entity.IsActive || entity.StatusId != status.Id) &&
+            await _context.StatusMaster.AnyAsync(s => s.Id == entity.StatusId &&
+                (s.StatusCode == "BROKEN" || s.StatusCode == "RETIRED" || s.StatusCode == "CORRECTION" ||
+                 s.StatusCode == "WASHING" || s.StatusCode == "REPAIRING" || s.StatusCode == "TRIAL"), cancellationToken))
+            return Result.Failure("Finish preparation and qualification before activating this die.");
         if (request.Dto.LocationId.HasValue && request.Dto.LocationId.Value > 0)
         {
             var loc = await _context.WarehouseLocation.AsNoTracking()
@@ -134,14 +139,14 @@ public class UpdateDieMasterCommandHandler : IRequestHandler<UpdateDieMasterComm
                     .Where(s => s.StatusGroup == "DIE_PREPARATION" &&
                                 s.StatusCode == targetPrepStatusCode &&
                                 !s.IsDelete &&
-                                (s.BranchId == entity.BranchId || s.BranchId == 1))
+                                (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null))
                     .OrderByDescending(s => s.BranchId == entity.BranchId)
                     .FirstOrDefaultAsync(cancellationToken)
                     ?? await _context.StatusMaster.AsNoTracking()
                         .Where(s => s.StatusGroup == "DIE_PREPARATION" &&
                                     s.StatusCode == "PENDING" &&
                                     !s.IsDelete &&
-                                    (s.BranchId == entity.BranchId || s.BranchId == 1))
+                                    (s.BranchId == entity.BranchId || s.BranchId == 1 || s.BranchId == null))
                         .OrderByDescending(s => s.BranchId == entity.BranchId)
                         .FirstOrDefaultAsync(cancellationToken);
 

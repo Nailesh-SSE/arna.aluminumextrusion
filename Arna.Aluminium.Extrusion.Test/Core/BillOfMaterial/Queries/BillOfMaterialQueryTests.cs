@@ -228,4 +228,17 @@ public class BillOfMaterialQueryTests
         Assert.NotNull(resMatch);
         Assert.Null(resMismatch);
     }
-}
+    [Fact]
+    public async Task InactiveBom_CanBeOpenedForReactivationWithoutLosingComponents()
+    {
+        using var context = await TestDbContextFactory.CreateAsync();
+        var id = await SeedCompleteBOMGraphAsync(context);
+        var bom = await context.BillOfMaterial.FindAsync(id);
+        bom!.IsActive = false;
+        await context.SaveChangesAsync();
+        var result = await new GetBOMByIdQueryHandler(context).Handle(new GetBOMByIdQuery(id), default);
+        Assert.NotNull(result);
+        Assert.False(result.IsActive);
+        Assert.Single(result.Items);
+        Assert.Single(result.DieAssignments);
+    }}

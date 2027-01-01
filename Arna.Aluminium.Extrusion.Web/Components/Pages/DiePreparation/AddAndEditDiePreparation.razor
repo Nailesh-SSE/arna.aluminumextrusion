@@ -335,7 +335,7 @@ else
                 </div>
 
                 <div class="erp-section-card mt-3">
-                    <FormSwitch @bind-Value="model.IsActive" Label="Active" Disabled="@(IsViewMode || !model.CanToggleActive || IsLockedDieActiveStatus)" />
+                    <FormSwitch @bind-Value="model.IsActive" Label="Active" Disabled="@(IsViewMode || (model.IsActive && (!model.CanToggleActive || IsLockedDieActiveStatus)))" />
                     @if (!string.IsNullOrWhiteSpace(model.ActionLockReason))
                     {
                         <div class="small text-warning mt-1">@model.ActionLockReason</div>

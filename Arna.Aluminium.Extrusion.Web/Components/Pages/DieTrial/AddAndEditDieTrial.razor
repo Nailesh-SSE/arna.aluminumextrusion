@@ -246,7 +246,7 @@ else
                                                     </label>
                                                 </div>
                                                 <div class="small text-muted">
-                                                    Approves Blueprint, completes Preparation, and auto-registers tooling in <strong>Die Master (ACTIVE)</strong> and <strong>BOM</strong>.
+                                                    Approves the blueprint and preparation, then activates the die. Select an approved BOM in Technical Review.
                                                 </div>
                                             </div>
                                         </div>
@@ -313,6 +313,11 @@ else
                         </div>
                     </div>
                 </div>
+
+                @if (Id.HasValue && Id.Value > 0)
+                {
+                    <EntityRemarksPanel ModuleName="DieTrial" EntityName="DieTrial" EntityId="@Id.Value" BranchId="@model.BranchId" PlantId="@model.PlantId" CurrentRemark="@model.Remarks" ReadOnly="@(IsViewMode || !CanEditPage)" />
+                }
 
                 @if (!IsViewMode)
                 {
@@ -491,8 +496,7 @@ else
                 model.BranchId = branchId;
                 model.PlantId = plantId > 0 ? plantId : (plantList.FirstOrDefault()?.Id ?? 0);
                 model.PerformedByUserId = UserSessionState.UserId;
-                var passStatus = statusList.FirstOrDefault(s => s.StatusCode == "PASS");
-                if (passStatus != null) model.ResultStatusId = passStatus.Id;
+                ResetDecision();
 
                 if (QueryPrepId.HasValue && QueryPrepId.Value > 0)
                 {
@@ -545,32 +549,29 @@ else
         OnResultStatusChanged();
     }
 
-    private void OnResultStatusChanged()
+    private void ResetDecision()
     {
-        var status = statusList.FirstOrDefault(s => s.Id == model.ResultStatusId);
-        if (status != null)
-        {
-            if (string.Equals(status.StatusCode, "PASS", StringComparison.OrdinalIgnoreCase))
-            {
-                model.HasPass = true;
-                model.HasBrock = false;
-                model.IsDieBroken = false;
-                model.CorrectionRequired = false;
-            }
-            else if (string.Equals(status.StatusCode, "FAIL", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(status.StatusCode, "BROKEN", StringComparison.OrdinalIgnoreCase))
-            {
-                model.HasPass = false;
-            }
-        }
+        var code = originalModel?.ResultStatusId > 0 &&
+            statusList.Any(s => s.Id == originalModel.ResultStatusId && s.StatusCode == "RETRIAL")
+            ? "RETRIAL" : "PENDING";
+        model.ResultStatusId = statusList.FirstOrDefault(s => s.StatusCode == code)?.Id ?? 0;
+        OnResultStatusChanged();
     }
 
+    private void OnResultStatusChanged()
+    {
+        var code = statusList.FirstOrDefault(s => s.Id == model.ResultStatusId)?.StatusCode;
+        model.HasPass = code is "PASS" or "APPROVED";
+        model.HasBrock = model.IsDieBroken = code == "BROKEN";
+        model.CorrectionRequired = code is "CORRECTION" or "RETEST_REQUIRED" or "CONDITIONAL";
+        model.DirectPreparationRequired = model.RemakeRequired = false;
+    }
     private async Task OnPassToggled(ChangeEventArgs e)
     {
         bool val = (bool)(e.Value ?? false);
         if (val)
         {
-            bool confirmed = await JS.InvokeAsync<bool>("confirm", "Confirm die trial passed dimensional inspection and qualify tooling for production? This will approve Die Blueprint, complete Die Preparation, and auto-register/activate the tooling in Die Master & BOM.");
+            bool confirmed = await JS.InvokeAsync<bool>("confirm", "Confirm die trial passed dimensional inspection and qualify tooling for production? This will approve Die Blueprint, complete Die Preparation, and activate the die. BOM approval and technical sign-off remain separate.");
             if (!confirmed) return;
             model.HasPass = true;
             model.HasBrock = false;
@@ -581,13 +582,14 @@ else
         }
         else
         {
-            model.HasPass = false;
+            ResetDecision();
         }
     }
 
     private void OnCorrectionToggled(ChangeEventArgs e)
     {
         bool val = (bool)(e.Value ?? false);
+        if (!val) { ResetDecision(); return; }
         model.CorrectionRequired = val;
         if (val)
         {
@@ -610,13 +612,12 @@ else
             model.IsDieBroken = true;
             model.HasPass = false;
             model.CorrectionRequired = false;
-            var failStatus = statusList.FirstOrDefault(s => s.StatusCode == "FAIL" || s.StatusCode == "BROKEN");
+            var failStatus = statusList.FirstOrDefault(s => s.StatusCode == "BROKEN") ?? statusList.FirstOrDefault(s => s.StatusCode == "FAIL");
             if (failStatus != null) model.ResultStatusId = failStatus.Id;
         }
         else
         {
-            model.HasBrock = false;
-            model.IsDieBroken = false;
+            ResetDecision();
         }
     }
 

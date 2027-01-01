@@ -43,6 +43,14 @@ public class DeleteDieBluePrintsCommandHandler : IRequestHandler<DeleteDieBluePr
         if (bpStatus?.StatusCode is "COMPLETED" or "APPROVED" or "CANCELLED")
             return Result.Failure($"Cannot delete Die Blueprint because it is in '{bpStatus.StatusName}' status.");
 
+        var hasPreparation = await _context.DiePreparation.AsNoTracking()
+            .AnyAsync(p => !p.IsDelete && p.BranchId == entity.BranchId &&
+                ((entity.DieId.HasValue && entity.DieId.Value > 0 && p.DieId == entity.DieId.Value) ||
+                 (!string.IsNullOrWhiteSpace(entity.DevelopmentNo) && p.ProofReference == entity.DevelopmentNo)),
+                cancellationToken);
+        if (hasPreparation)
+            return Result.Failure("Cannot delete Die Blueprint because it is referenced by a Die Preparation record.");
+
         entity.IsDelete = true;
         entity.IsActive = false;
         entity.UpdatedBy = request.DeletedBy > 0 ? request.DeletedBy : 1;

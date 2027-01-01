@@ -87,7 +87,7 @@ public class GetDiePreparationByIdQueryHandler : IRequestHandler<GetDiePreparati
             var cap = await _guardService.GetDiePreparationCapabilityAsync(item.Id, cancellationToken);
             item.CanEdit = cap.CanEdit;
             item.CanDelete = cap.CanDelete;
-            item.CanToggleActive = cap.CanToggleActive;
+            item.CanToggleActive = cap.CanEdit && cap.CanToggleActive;
             item.ActionLockReason = cap.ActionLockReason;
         }
 

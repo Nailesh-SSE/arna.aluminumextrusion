@@ -195,6 +195,11 @@ else
         </div>
     }
 
+    @if (qc.Id > 0)
+    {
+        <EntityRemarksPanel ModuleName="InwardQualityCheck" EntityName="QualityCheck" EntityId="@qc.Id" BranchId="@qc.BranchId" PlantId="@qc.PlantId" CurrentRemark="@qc.Remarks" ReadOnly="@(isReadOnly || !CanEditPage)" />
+    }
+
     @if (!isReadOnly)
     {
         <div class="d-flex flex-wrap justify-content-end gap-2 mb-4">

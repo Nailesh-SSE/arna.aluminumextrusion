@@ -83,6 +83,7 @@ public class UpdateCuttingLogCommandHandler : IRequestHandler<UpdateCuttingLogCo
 
         _context.SetRowVersionOriginalValue(entity, dto.RowVersion);
 
+        var previousRemark = entity.Remarks;
         entity.BranchId = dto.BranchId;
         entity.PlantId = dto.PlantId;
         entity.ProductionOperationId = dto.ProductionOperationId;
@@ -132,6 +133,14 @@ public class UpdateCuttingLogCommandHandler : IRequestHandler<UpdateCuttingLogCo
         {
             return Result.Failure("This cutting log was modified or claimed by another worker. Please refresh.");
         }
+
+        await Arna.Aluminium.Extrusion.Application.Common.Remarks.EntityRemarkLogger.LogIfChangedCoreAsync(
+            _context,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Modules.CuttingLog,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Entities.CuttingLog,
+            entity.Id, $"CUT-#{entity.Id}", previousRemark, entity.Remarks,
+            entity.BranchId, entity.PlantId, userId,
+            Arna.Aluminium.Extrusion.Share.Constants.RemarkRegistry.Types.General, cancellationToken);
 
         if (entity.EndTime.HasValue || dto.IsFinalConfirmation)
         {

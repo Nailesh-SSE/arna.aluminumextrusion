@@ -1,6 +1,7 @@
 @namespace Arna.Aluminium.Extrusion.Web.Components.Common
 @inject IEntityRemarkService RemarkService
 @inject UserSessionStateService Session
+@using Arna.Aluminium.Extrusion.Share.Constants
 @using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos
 @using Arna.Aluminium.Extrusion.Web.Interfaces.Core
 @using Arna.Aluminium.Extrusion.Web.Services.AccessControl
@@ -8,47 +9,103 @@
 @if (EntityId > 0)
 {
     <div class="erp-section-card mt-3">
-        <div class="d-flex align-items-center justify-content-between mb-2">
-            <h6 class="fw-bold mb-0">
-                <i class="bi bi-chat-square-text text-primary me-2"></i>
-                Remark History (@TotalDisplayCount)
-            </h6>
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 pb-2 border-bottom">
+            <div class="d-flex align-items-center gap-2">
+                <i class="bi bi-chat-square-text text-primary"></i>
+                <h6 class="fw-bold mb-0">Remarks &amp; History (@TotalDisplayCount)</h6>
+                <span class="text-muted small d-none d-sm-inline">· Append-only audit trail</span>
+            </div>
             <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="LoadRemarksAsync" disabled="@isLoading" title="Refresh remark history">
-                <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i>
+                <i class="bi bi-arrow-clockwise @(isLoading ? "spin" : "")"></i> Refresh
             </button>
         </div>
 
         @if (!string.IsNullOrWhiteSpace(errorMessage))
         {
-            <div class="alert alert-danger py-1 px-2 small mb-2">@errorMessage</div>
+            <div class="alert alert-danger py-1 px-2 small mb-2">
+                <i class="bi bi-exclamation-triangle me-1"></i>@errorMessage
+            </div>
         }
 
         @if (!ReadOnly)
         {
-            <div class="d-flex gap-2 mb-2">
-                <select class="form-select form-select-sm" style="max-width: 140px;" @bind="remarkType">
-                    <option value="GENERAL">General</option>
-                    <option value="APPROVAL">Approval</option>
-                    <option value="REJECTION">Rejection</option>
-                    <option value="CORRECTION">Correction</option>
+            <div class="d-flex flex-column flex-sm-row gap-2 mb-3">
+                <select class="form-select form-select-sm" style="max-width: 150px;" @bind="remarkType">
+                    @foreach (var rt in RemarkRegistry.Types.UserSelectable)
+                    {
+                        <option value="@rt">@FormatTypeLabel(rt)</option>
+                    }
                 </select>
-                <input type="text" class="form-control form-control-sm" placeholder="Enter new remark (history below is preserved)..." @bind="newRemarkText" />
+                <input type="text"
+                       class="form-control form-control-sm"
+                       placeholder="Add a remark to history without modifying other fields..."
+                       @bind="newRemarkText"
+                       @onkeydown="HandleKeyDownAsync" />
                 <button type="button" class="btn btn-sm btn-primary text-nowrap" @onclick="AddRemarkAsync" disabled="@isSaving">
-                    <i class="bi bi-send me-1"></i>Add
+                    <i class="bi bi-plus-circle me-1"></i>@(isSaving ? "Saving..." : "Add Remark")
                 </button>
             </div>
         }
 
-        <textarea class="form-control font-monospace small bg-light"
-                  rows="@Rows"
-                  readonly
-                  placeholder="No remarks logged yet for this record."
-                  style="white-space: pre-wrap; overflow-y: auto; resize: vertical;">@CombinedRemarksText</textarea>
+        @if (isLoading && remarks.Count == 0 && !ShouldIncludeLegacyCurrentRemark)
+        {
+            <div class="text-center text-muted small py-3">
+                <i class="bi bi-arrow-clockwise spin me-1"></i>Loading remark history...
+            </div>
+        }
+        else if (TotalDisplayCount == 0)
+        {
+            <div class="text-center text-muted small py-3 bg-light rounded border border-dashed">
+                <i class="bi bi-chat-left-dots me-1"></i>No remarks logged yet for this record.
+            </div>
+        }
+        else
+        {
+            <div class="remark-timeline" style="max-height: 300px; overflow-y: auto;">
+                @if (ShouldIncludeLegacyCurrentRemark)
+                {
+                    <div class="d-flex gap-3 py-2 border-bottom">
+                        <span class="rounded-circle bg-secondary flex-shrink-0 mt-2" style="width: 10px; height: 10px;"></span>
+                        <div class="flex-grow-1 min-w-0">
+                            <div class="d-flex flex-wrap align-items-center gap-2 small mb-1">
+                                <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle">CURRENT</span>
+                                <span class="text-muted">Saved on record (legacy remark)</span>
+                            </div>
+                            <div class="small text-dark" style="white-space: pre-wrap;">@CurrentRemark!.Trim()</div>
+                        </div>
+                    </div>
+                }
+
+                @foreach (var r in remarks.OrderByDescending(x => x.CreatedOn).ThenByDescending(x => x.Id))
+                {
+                    <div class="d-flex gap-3 py-2 border-bottom">
+                        <span class="rounded-circle @GetDotClass(r.RemarkType) flex-shrink-0 mt-2" style="width: 10px; height: 10px;"></span>
+                        <div class="flex-grow-1 min-w-0">
+                            <div class="d-flex flex-wrap align-items-center gap-x-2 gap-y-1 small mb-1">
+                                <span class="@GetBadgeClass(r.RemarkType) me-2">@r.RemarkType</span>
+                                @if (!string.IsNullOrWhiteSpace(r.UserName))
+                                {
+                                    <span class="fw-semibold text-dark me-2">@r.UserName</span>
+                                }
+                                <span class="text-muted me-2">@r.CreatedOn.ToLocalTime().ToString("dd-MMM-yyyy HH:mm")</span>
+                                @if (!string.IsNullOrWhiteSpace(r.BranchName) || !string.IsNullOrWhiteSpace(r.PlantName))
+                                {
+                                    <span class="text-muted">
+                                        · @r.BranchName@(!string.IsNullOrWhiteSpace(r.PlantName) ? $" / {r.PlantName}" : "")
+                                    </span>
+                                }
+                            </div>
+                            <div class="small text-dark" style="white-space: pre-wrap;">@r.RemarkText.Trim()</div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
     </div>
 }
 
 @code {
-    /// <summary>Separator creating exactly 5 empty lines between consecutive remarks in the textarea.</summary>
+    /// <summary>Separator creating exactly 5 empty lines between consecutive remarks in plain-text formatting.</summary>
     public const string FiveEmptyLinesSeparator = "\n\n\n\n\n\n";
 
     [Parameter, EditorRequired] public string ModuleName { get; set; } = string.Empty;
@@ -62,10 +119,13 @@
 
     private List<EntityRemarkDto> remarks = new();
     private string newRemarkText = string.Empty;
-    private string remarkType = "GENERAL";
+    private string remarkType = RemarkRegistry.Types.General;
     private bool isLoading;
     private bool isSaving;
     private string? errorMessage;
+    private string? _lastLoadedKey;
+
+    private string EffectiveEntityName => string.IsNullOrWhiteSpace(EntityName) ? ModuleName : EntityName;
 
     private int TotalDisplayCount =>
         remarks.Count + (ShouldIncludeLegacyCurrentRemark ? 1 : 0);
@@ -73,9 +133,6 @@
     private bool ShouldIncludeLegacyCurrentRemark =>
         !string.IsNullOrWhiteSpace(CurrentRemark) &&
         !remarks.Any(r => string.Equals(r.RemarkText.Trim(), CurrentRemark.Trim(), StringComparison.OrdinalIgnoreCase));
-
-    private string CombinedRemarksText =>
-        FormatRemarksForTextarea(remarks, ShouldIncludeLegacyCurrentRemark ? CurrentRemark : null);
 
     public static string FormatRemarksForTextarea(IEnumerable<EntityRemarkDto> remarkHistory, string? legacyCurrentRemark = null)
     {
@@ -107,20 +164,38 @@
     protected override async Task OnParametersSetAsync()
     {
         if (EntityId > 0 && !string.IsNullOrWhiteSpace(ModuleName))
-            await LoadRemarksAsync();
+        {
+            var key = $"{ModuleName}:{EffectiveEntityName}:{EntityId}";
+            if (!string.Equals(_lastLoadedKey, key, StringComparison.OrdinalIgnoreCase))
+            {
+                _lastLoadedKey = key;
+                await LoadRemarksAsync();
+            }
+        }
     }
 
     private async Task LoadRemarksAsync()
     {
         isLoading = true;
+        errorMessage = null;
         try
         {
-            remarks = await RemarkService.GetForEntityAsync(ModuleName, EntityId);
+            remarks = await RemarkService.GetForEntityAsync(ModuleName, EntityId, EffectiveEntityName);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to load remarks: {ex.Message}";
         }
         finally
         {
             isLoading = false;
         }
+    }
+
+    private async Task HandleKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !isSaving)
+            await AddRemarkAsync();
     }
 
     private async Task AddRemarkAsync()
@@ -143,7 +218,7 @@
                 BranchId = BranchId > 0 ? BranchId : Session.BranchId,
                 PlantId = PlantId ?? Session.PlantId,
                 ModuleName = ModuleName,
-                EntityName = string.IsNullOrWhiteSpace(EntityName) ? ModuleName : EntityName,
+                EntityName = EffectiveEntityName,
                 EntityId = EntityId,
                 RemarkType = remarkType
             });
@@ -162,4 +237,33 @@
             isSaving = false;
         }
     }
+
+    private static string FormatTypeLabel(string code) => code switch
+    {
+        RemarkRegistry.Types.Approval => "Approval",
+        RemarkRegistry.Types.Rejection => "Rejection",
+        RemarkRegistry.Types.Correction => "Correction",
+        RemarkRegistry.Types.Hold => "Hold",
+        _ => "General"
+    };
+
+    private static string GetBadgeClass(string? type) => (type ?? "").ToUpperInvariant() switch
+    {
+        RemarkRegistry.Types.Approval => "badge bg-success-subtle text-success border border-success-subtle",
+        RemarkRegistry.Types.Rejection => "badge bg-danger-subtle text-danger border border-danger-subtle",
+        RemarkRegistry.Types.Correction => "badge bg-warning-subtle text-warning border border-warning-subtle",
+        RemarkRegistry.Types.Hold => "badge bg-warning-subtle text-dark border border-warning",
+        RemarkRegistry.Types.System => "badge bg-primary-subtle text-primary border border-primary-subtle",
+        _ => "badge bg-secondary-subtle text-secondary border border-secondary-subtle"
+    };
+
+    private static string GetDotClass(string? type) => (type ?? "").ToUpperInvariant() switch
+    {
+        RemarkRegistry.Types.Approval => "bg-success",
+        RemarkRegistry.Types.Rejection => "bg-danger",
+        RemarkRegistry.Types.Correction => "bg-warning",
+        RemarkRegistry.Types.Hold => "bg-warning",
+        RemarkRegistry.Types.System => "bg-primary",
+        _ => "bg-secondary"
+    };
 }

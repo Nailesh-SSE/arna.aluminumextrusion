@@ -16,5 +16,6 @@ public class ProductionOrder : BaseEntity
     public int StatusId { get; set; }
     public int? ReleasedByUserId { get; set; }
     public DateTime? ReleasedOn { get; set; }
+    public string? Remarks { get; set; }
 }
 

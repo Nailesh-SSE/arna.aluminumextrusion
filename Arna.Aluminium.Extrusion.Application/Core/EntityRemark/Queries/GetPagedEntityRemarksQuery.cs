@@ -1,4 +1,6 @@
 using Arna.Aluminium.Extrusion.Application.Common.Interfaces;
+using Arna.Aluminium.Extrusion.Application.Common.Remarks;
+using Arna.Aluminium.Extrusion.Share.Constants;
 using Arna.Aluminium.Extrusion.Share.Dtos.CoreDtos;
 using Arna.Aluminium.Extrusion.Share.Models;
 using MediatR;
@@ -16,7 +18,11 @@ public record GetPagedEntityRemarksQuery(
     List<int>? AllowedBranchIds = null,
     List<int>? AllowedPlantIds = null,
     string? ModuleName = null,
-    int? EntityId = null) : IRequest<PagedResult<EntityRemarkDto>>;
+    int? EntityId = null,
+    string? EntityName = null,
+    string? RemarkType = null,
+    DateTime? FromDate = null,
+    DateTime? ToDate = null) : IRequest<PagedResult<EntityRemarkDto>>;
 
 public class GetPagedEntityRemarksQueryHandler : IRequestHandler<GetPagedEntityRemarksQuery, PagedResult<EntityRemarkDto>>
 {
@@ -68,15 +74,44 @@ public class GetPagedEntityRemarksQueryHandler : IRequestHandler<GetPagedEntityR
             query = query.Where(r => r.ModuleName == mod);
         }
 
+        if (!string.IsNullOrWhiteSpace(request.EntityName))
+        {
+            var ent = request.EntityName.Trim();
+            query = query.Where(r => r.EntityName == ent);
+        }
+
         if (request.EntityId.HasValue && request.EntityId.Value > 0)
         {
             query = query.Where(r => r.EntityId == request.EntityId.Value);
         }
 
+        if (!string.IsNullOrWhiteSpace(request.RemarkType))
+        {
+            var rt = request.RemarkType.Trim().ToUpperInvariant();
+            query = query.Where(r => r.RemarkType == rt);
+        }
+
+        if (request.FromDate.HasValue)
+        {
+            var fromUtc = DateTime.SpecifyKind(request.FromDate.Value.Date, DateTimeKind.Utc);
+            query = query.Where(r => r.CreatedOn >= fromUtc);
+        }
+
+        if (request.ToDate.HasValue)
+        {
+            var toUtcExclusive = DateTime.SpecifyKind(request.ToDate.Value.Date.AddDays(1), DateTimeKind.Utc);
+            query = query.Where(r => r.CreatedOn < toUtcExclusive);
+        }
+
         var search = request.Paging.SearchTerm?.Trim();
         if (!string.IsNullOrWhiteSpace(search))
         {
-            query = query.Where(r => r.RemarkText.Contains(search) || r.ModuleName.Contains(search) || r.EntityName.Contains(search) || r.RemarkType.Contains(search));
+            query = query.Where(r =>
+                r.RemarkText.Contains(search) ||
+                r.ModuleName.Contains(search) ||
+                r.EntityName.Contains(search) ||
+                (r.EntityReferenceNo != null && r.EntityReferenceNo.Contains(search)) ||
+                r.RemarkType.Contains(search));
         }
 
         var totalCount = await query.CountAsync(cancellationToken);
@@ -109,10 +144,24 @@ public class GetPagedEntityRemarksQueryHandler : IRequestHandler<GetPagedEntityR
                                ModuleName = r.ModuleName,
                                EntityName = r.EntityName,
                                EntityId = r.EntityId,
+                               EntityReferenceNo = r.EntityReferenceNo,
                                RemarkType = r.RemarkType,
                                CreatedOn = r.CreatedOn
                            })
             .ToListAsync(cancellationToken);
+
+        var deletedKeys = await RemarkEntityResolver.GetDeletedKeysCoreAsync(
+            _context,
+            items.Select(i => (i.EntityName, i.EntityId)),
+            cancellationToken);
+
+        foreach (var item in items)
+        {
+            var def = RemarkRegistry.FindByEntity(item.EntityName) ?? RemarkRegistry.FindByModule(item.ModuleName);
+            item.ModuleDisplayName = def?.DisplayName ?? item.ModuleName;
+            item.ViewUrl = RemarkRegistry.BuildViewUrl(item.ModuleName, item.EntityName, item.EntityId);
+            item.IsEntityDeleted = deletedKeys.Contains($"{item.EntityName}:{item.EntityId}");
+        }
 
         return new PagedResult<EntityRemarkDto>
         {

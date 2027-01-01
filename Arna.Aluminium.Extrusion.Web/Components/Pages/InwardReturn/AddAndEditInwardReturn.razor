@@ -100,6 +100,11 @@ else
         </div>
     </div>
 
+    @if (ret.Id > 0)
+    {
+        <EntityRemarksPanel ModuleName="InwardReturn" EntityName="InwardReturn" EntityId="@ret.Id" BranchId="@ret.BranchId" PlantId="@ret.PlantId" CurrentRemark="@ret.Remarks" ReadOnly="@(IsViewMode || !CanEditPage)" />
+    }
+
     <div class="d-flex justify-content-end gap-2 mb-4">
         @if (ret.StatusCode == "DRAFT")
         {
@@ -132,6 +137,7 @@ else
     [Parameter] public int Id { get; set; }
     protected override string PagePermissionKey => "/inwardreturn";
 
+    private bool IsViewMode => Navigation.Uri.Contains("/view/", StringComparison.OrdinalIgnoreCase);
     private InwardReturnDto? ret;
     private string? vehicleNumber;
     private string? gatePassNo;
