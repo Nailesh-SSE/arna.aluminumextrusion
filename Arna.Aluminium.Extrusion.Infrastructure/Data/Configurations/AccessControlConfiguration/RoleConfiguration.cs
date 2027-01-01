@@ -16,20 +16,29 @@ public class RoleConfiguration : IEntityTypeConfiguration<Role>
         builder.Property(r => r.Id)
             .ValueGeneratedOnAdd();
 
-                builder.Property(r => r.CompanyId);
+        builder.Property(r => r.CompanyId);
         builder.HasOne<Company>()
             .WithMany()
             .HasForeignKey(r => r.CompanyId)
             .HasConstraintName("FK_Role_Company")
             .OnDelete(DeleteBehavior.Restrict);
-builder.Property(r => r.BranchId);
+
+        builder.Property(r => r.BranchId);
+
+        builder.Property(r => r.PlantId);
+        builder.HasOne<Plant>()
+            .WithMany()
+            .HasForeignKey(r => r.PlantId)
+            .HasConstraintName("FK_Role_Plant")
+            .OnDelete(DeleteBehavior.Restrict)
+            .IsRequired(false);
 
         builder.Property(r => r.RoleName)
             .IsRequired()
             .HasMaxLength(100);
 
-        // Allow identical role names across different branches, but unique within the same branch (or global null)
-        builder.HasIndex(r => new { r.BranchId, r.RoleName })
+        // Allow identical role names across different Company / Branch / Plant scopes
+        builder.HasIndex(r => new { r.CompanyId, r.BranchId, r.PlantId, r.RoleName })
             .IsUnique()
             .HasFilter("[IsDelete] = 0");
 

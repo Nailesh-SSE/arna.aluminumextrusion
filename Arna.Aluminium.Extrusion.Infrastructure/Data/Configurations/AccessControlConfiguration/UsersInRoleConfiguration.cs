@@ -46,13 +46,14 @@ public class UsersInRoleConfiguration : IEntityTypeConfiguration<UsersInRole>
         builder.HasIndex(ur => ur.CompanyId);
 
         builder.Property(ur => ur.BranchId)
-            .IsRequired();
+            .IsRequired(false);
 
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(ur => ur.BranchId)
             .HasConstraintName("FK_UsersInRole_Branch")
-            .OnDelete(DeleteBehavior.Restrict);
+            .OnDelete(DeleteBehavior.Restrict)
+            .IsRequired(false);
 
         builder.Property(ur => ur.AccessScope)
             .IsRequired()

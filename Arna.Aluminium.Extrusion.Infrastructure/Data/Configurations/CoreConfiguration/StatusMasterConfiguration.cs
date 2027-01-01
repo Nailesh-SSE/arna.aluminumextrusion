@@ -20,12 +20,14 @@ public class StatusMasterConfiguration : IEntityTypeConfiguration<StatusMaster>
             .HasForeignKey(s => s.CompanyId)
             .HasConstraintName("FK_StatusMaster_Company")
             .OnDelete(DeleteBehavior.Restrict);
-builder.Property(s => s.BranchId).IsRequired();
+        builder.Property(s => s.BranchId)
+            .IsRequired(false);
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(s => s.BranchId)
             .HasConstraintName("FK_StatusMaster_Branch")
-            .OnDelete(DeleteBehavior.Restrict);
+            .OnDelete(DeleteBehavior.Restrict)
+            .IsRequired(false);
 
         builder.Property(s => s.StatusCode)
             .IsRequired()

@@ -48,7 +48,7 @@ public class UpdateUsersInRoleCommandHandler : IRequestHandler<UpdateUsersInRole
         entity.UserId = request.Dto.UserId;
         entity.RoleId = request.Dto.RoleId;
         entity.CompanyId = request.Dto.CompanyId > 0 ? request.Dto.CompanyId : null;
-        entity.BranchId = request.Dto.BranchId;
+        entity.BranchId = request.Dto.BranchId > 0 ? request.Dto.BranchId : null;
         entity.AccessScope = scope;
         entity.PlantIds = plantIdsJson;
         entity.IsActive = request.Dto.IsActive;

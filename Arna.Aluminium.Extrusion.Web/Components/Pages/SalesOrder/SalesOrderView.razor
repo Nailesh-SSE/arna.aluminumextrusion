@@ -22,9 +22,7 @@
 else if (isLoading)
 {
     <div class="d-flex align-items-center justify-content-center min-vh-50 py-5">
-        <div class="spinner-border text-primary" role="status">
-            <span class="visually-hidden">Loading sales order...</span>
-        </div>
+        <ArnaLoader Variant="page" Size="md" Text="Loading sales order..." />
     </div>
 }
 else if (order == null)

@@ -91,7 +91,7 @@ else
         else if (isLoadingMatrix)
         {
             <div class="grid-container-card matrix-grid-card text-center justify-content-center py-5">
-                <div class="spinner-border text-primary mx-auto" role="status"></div>
+                <ArnaLoader Variant="page" Size="md" Text="Loading..." />
                 <p class="text-muted mt-2 mb-0 small">Loading permissions matrix for selected role...</p>
             </div>
         }
@@ -417,7 +417,7 @@ else
                     <button type="button" class="btn-modern-primary" @onclick="SavePermissions" disabled="@(isSaving || selectedRoleId <= 0)">
                         @if (isSaving)
                         {
-                            <span class="spinner-border spinner-border-sm me-1"></span>
+                            <ArnaLoader Variant="icon" Size="xs" Color="white" CssClass="me-1" Text="Loading..." />
                             <span>Saving...</span>
                         }
                         else

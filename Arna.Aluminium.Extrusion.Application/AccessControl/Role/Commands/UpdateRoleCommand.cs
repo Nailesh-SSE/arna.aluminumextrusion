@@ -39,15 +39,38 @@ public class UpdateRoleCommandHandler : IRequestHandler<UpdateRoleCommand, Resul
             }
         }
 
-        int? branchId = (request.Dto.BranchId.HasValue && request.Dto.BranchId.Value > 0)
-            ? request.Dto.BranchId.Value
-            : null;
+        int? companyId = (request.Dto.CompanyId.HasValue && request.Dto.CompanyId.Value > 0) ? request.Dto.CompanyId.Value : null;
+        int? branchId = (request.Dto.BranchId.HasValue && request.Dto.BranchId.Value > 0) ? request.Dto.BranchId.Value : null;
+        int? plantId = (request.Dto.PlantId.HasValue && request.Dto.PlantId.Value > 0) ? request.Dto.PlantId.Value : null;
 
-        if (request.Dto.Id != 1 && !branchId.HasValue)
-            return Result.Failure("Branch is required. Global scope is reserved exclusively for the system Super Administrator.");
+        if (request.Dto.Id != 1)
+        {
+            if (plantId.HasValue && !branchId.HasValue)
+            {
+                var plant = await _context.Plant.AsNoTracking().FirstOrDefaultAsync(p => p.Id == plantId.Value && !p.IsDelete, cancellationToken);
+                if (plant == null) return Result.Failure("Selected plant was not found.");
+                branchId = plant.BranchId;
+            }
+
+            if (branchId.HasValue && !companyId.HasValue)
+            {
+                companyId = await _context.Branch.AsNoTracking()
+                    .Where(b => b.Id == branchId.Value && !b.IsDelete)
+                    .Select(b => b.CompanyId)
+                    .FirstOrDefaultAsync(cancellationToken);
+            }
+        }
+        else
+        {
+            companyId = null;
+            branchId = null;
+            plantId = null;
+        }
 
         var exists = await _context.Role.AnyAsync(r =>
+            r.CompanyId == companyId &&
             r.BranchId == branchId &&
+            r.PlantId == plantId &&
             r.RoleName.ToLower() == request.Dto.RoleName.Trim().ToLower() &&
             r.Id != request.Dto.Id &&
             !r.IsDelete, cancellationToken);
@@ -55,7 +78,9 @@ public class UpdateRoleCommandHandler : IRequestHandler<UpdateRoleCommand, Resul
         if (exists)
             return Result.Failure("A role with this name already exists for this scope.");
 
+        entity.CompanyId = companyId;
         entity.BranchId = branchId;
+        entity.PlantId = plantId;
         entity.RoleName = request.Dto.RoleName.Trim();
         entity.RoleLevel = request.Dto.RoleLevel;
         entity.IsActive = request.Dto.IsActive;

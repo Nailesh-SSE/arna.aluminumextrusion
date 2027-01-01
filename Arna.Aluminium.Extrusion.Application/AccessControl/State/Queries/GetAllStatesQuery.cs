@@ -22,8 +22,8 @@ public class GetAllStatesQueryHandler : IRequestHandler<GetAllStatesQuery, List<
                     select new StateDto
                     {
                         Id = s.Id,
-                        BranchId = s.BranchId,
-                        BranchName = c != null ? c.Name : string.Empty,
+                        BranchId = s.BranchId ?? 0,
+                        BranchName = c != null ? c.Name : "Global",
                         CountryCode = s.CountryCode,
                         StateCode = s.StateCode,
                         StateName = s.StateName,
@@ -36,7 +36,7 @@ public class GetAllStatesQueryHandler : IRequestHandler<GetAllStatesQuery, List<
 
         if (request.BranchId > 0)
         {
-            query = query.Where(s => s.BranchId == request.BranchId);
+            query = query.Where(s => s.BranchId == request.BranchId || s.BranchId == 0);
         }
 
         return await query.OrderBy(s => s.StateName).ToListAsync(cancellationToken);

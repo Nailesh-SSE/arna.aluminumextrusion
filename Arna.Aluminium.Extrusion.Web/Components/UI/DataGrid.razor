@@ -63,13 +63,8 @@
                         @if (IsLoading)
                         {
                             <tr>
-                                <td colspan="@ColSpan" class="p-5 text-center text-muted">
-                                    <div class="d-flex flex-column align-items-center justify-content-center gap-2 py-4">
-                                        <div class="spinner-border text-primary" role="status" style="width: 2rem; height: 2rem;">
-                                            <span class="visually-hidden">Loading records...</span>
-                                        </div>
-                                        <span class="small fw-semibold text-secondary">Loading records...</span>
-                                    </div>
+                                <td colspan="@ColSpan" class="p-4 text-center text-muted">
+                                    <ArnaLoader Variant="page" Size="md" Text="Loading records..." CssClass="py-3" />
                                 </td>
                             </tr>
                         }

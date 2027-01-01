@@ -611,6 +611,9 @@ namespace Arna.Aluminium.Extrusion.Infrastructure.Migrations
                         .HasColumnType("bit")
                         .HasDefaultValue(false);
 
+                    b.Property<int?>("PlantId")
+                        .HasColumnType("int");
+
                     b.Property<int>("RoleLevel")
                         .HasColumnType("int");
 
@@ -628,9 +631,9 @@ namespace Arna.Aluminium.Extrusion.Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("PK_Role");
 
-                    b.HasIndex("CompanyId");
+                    b.HasIndex("PlantId");
 
-                    b.HasIndex("BranchId", "RoleName")
+                    b.HasIndex("CompanyId", "BranchId", "PlantId", "RoleName")
                         .IsUnique()
                         .HasFilter("[IsDelete] = 0");
 
@@ -645,7 +648,7 @@ namespace Arna.Aluminium.Extrusion.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
-                    b.Property<int>("BranchId")
+                    b.Property<int?>("BranchId")
                         .HasColumnType("int");
 
                     b.Property<int?>("CompanyId")
@@ -821,7 +824,7 @@ namespace Arna.Aluminium.Extrusion.Infrastructure.Migrations
                         .HasColumnType("int")
                         .HasDefaultValue(1);
 
-                    b.Property<int>("BranchId")
+                    b.Property<int?>("BranchId")
                         .HasColumnType("int");
 
                     b.Property<int?>("CompanyId")
@@ -10823,7 +10826,7 @@ namespace Arna.Aluminium.Extrusion.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
-                    b.Property<int>("BranchId")
+                    b.Property<int?>("BranchId")
                         .HasColumnType("int");
 
                     b.Property<int?>("CompanyId")
@@ -12687,6 +12690,12 @@ namespace Arna.Aluminium.Extrusion.Infrastructure.Migrations
                         .HasForeignKey("CompanyId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("FK_Role_Company");
+
+                    b.HasOne("Arna.Aluminium.Extrusion.Domain.Entities.AccessControl.Plant", null)
+                        .WithMany()
+                        .HasForeignKey("PlantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_Role_Plant");
                 });
 
             modelBuilder.Entity("Arna.Aluminium.Extrusion.Domain.Entities.AccessControl.State", b =>
@@ -12695,7 +12704,6 @@ namespace Arna.Aluminium.Extrusion.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("BranchId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
                         .HasConstraintName("FK_State_Branch");
 
                     b.HasOne("Arna.Aluminium.Extrusion.Domain.Entities.AccessControl.Company", null)
@@ -12720,7 +12728,6 @@ namespace Arna.Aluminium.Extrusion.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("BranchId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
                         .HasConstraintName("FK_UsersInRole_Branch");
 
                     b.HasOne("Arna.Aluminium.Extrusion.Domain.Entities.AccessControl.Company", null)
@@ -17296,7 +17303,6 @@ namespace Arna.Aluminium.Extrusion.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("BranchId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
                         .HasConstraintName("FK_StatusMaster_Branch");
 
                     b.HasOne("Arna.Aluminium.Extrusion.Domain.Entities.AccessControl.Company", null)

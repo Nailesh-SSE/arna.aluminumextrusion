@@ -5,10 +5,13 @@
 @rendermode InteractiveServer
 @inherits Arna.Aluminium.Extrusion.Web.Components.Common.SecuredPageBase
 @inject IRoleService RoleService
+@inject ICompanyService CompanyService
 @inject IBranchService BranchService
+@inject IPlantService PlantService
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 @using Arna.Aluminium.Extrusion.Share.Dtos.AccessControlDtos
+@using Arna.Aluminium.Extrusion.Share.Enums
 @using Arna.Aluminium.Extrusion.Web.Interfaces.AccessControl
 @using Arna.Aluminium.Extrusion.Web.ViewModels.AccessControlViewModel
 @using Microsoft.AspNetCore.Components.Forms
@@ -49,9 +52,7 @@ else
         @if (isLoading)
         {
             <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
-                <div class="spinner-border text-primary" role="status">
-                    <span class="visually-hidden">Loading role details...</span>
-                </div>
+                <ArnaLoader Variant="page" Size="md" Text="Loading role details..." />
             </div>
         }
         else if (notFound)
@@ -79,67 +80,97 @@ else
                 <DataAnnotationsValidator />
 
                 <div class="erp-form-scrollable-body">
-                    @if (ShouldDisplayBranchField || (IsEdit && Id == 1))
-                    {
-                        <!-- SECTION 1: Organization Scope & Branch Assignment -->
-                        <div class="erp-section-card">
-                            <div class="d-flex align-items-center gap-2 mb-3 fw-bold text-dark" style="font-size: 0.9375rem;">
-                                <i class="bi bi-buildings text-dark"></i>
-                                <span>Organization Scope & Branch Assignment</span>
-                            </div>
+                    <!-- SECTION 1: Role Scope Assignment (Company / Branch / Plant) -->
+                    <div class="erp-section-card">
+                        <div class="d-flex align-items-center gap-2 mb-3 fw-bold text-dark" style="font-size: 0.9375rem;">
+                            <i class="bi bi-buildings text-dark"></i>
+                            <span>Scope Assignment</span>
+                        </div>
 
-                            <div class="row g-3">
-                                @if (IsEdit && Id == 1)
-                                {
-                                    <!-- Super Administrator: Permanent System-Wide Role -->
-                                    <div class="col-12 col-md-6">
-                                        <label class="form-label text-muted">Role Scope</label>
-                                        <div class="p-2.5 bg-light rounded-2 border text-muted small d-flex align-items-center gap-2" style="min-height: 38px;">
-                                            <i class="bi bi-globe2 text-danger fs-5"></i>
-                                            <span><strong>Global System Super Administrator:</strong> Unrestricted master clearance across all present and future branches & plants.</span>
-                                        </div>
+                        <div class="row g-3">
+                            @if (IsEdit && Id == 1)
+                            {
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label text-muted">Role Scope</label>
+                                    <div class="input-group">
+                                        <span class="input-group-text"><i class="bi bi-globe2 text-danger"></i></span>
+                                        <input type="text" class="form-control" value="All Companies, Branches & Plants (Global System)" readonly disabled />
+                                        <span class="input-group-text bg-light text-muted small"><i class="bi bi-lock-fill me-1"></i>System</span>
                                     </div>
-                                    <div class="col-12 col-md-6">
-                                        <label class="form-label text-muted">Associated Branch</label>
-                                        <div class="input-group">
-                                            <span class="input-group-text"><i class="bi bi-globe2 text-danger"></i></span>
-                                            <input type="text" class="form-control" value="All Branches (Global System)" readonly disabled />
-                                            <span class="input-group-text bg-light text-muted small"><i class="bi bi-lock-fill me-1"></i>System</span>
-                                        </div>
-                                        <small class="text-muted d-block mt-1">SuperAdmin is the exclusive global role in the system.</small>
-                                    </div>
-                                }
-                                else
+                                    <small class="text-muted d-block mt-1">SuperAdmin is the exclusive global role in the system.</small>
+                                </div>
+                            }
+                            else
+                            {
+                                <!-- Role Scope Level -->
+                                <div class="col-12 col-md-3">
+                                    <label class="form-label">Role Scope <span class="text-danger">*</span></label>
+                                    <SearchableSelect TValue="string"
+                                                      Value="@selectedScopeKey"
+                                                      OnChange="OnRoleScopeChangedAsync"
+                                                      Options="@roleScopeOptions"
+                                                      Placeholder="-- Select Scope --"
+                                                      AllowClear="false" />
+                                </div>
+
+                                <!-- Company (shown for Company, Branch, and Plant scopes) -->
+                                @if (selectedScopeKey != ScopeGlobal)
                                 {
-                                    <!-- Global Admin assigning role to a specific branch -->
-                                    <div class="col-12 col-md-6">
-                                        <label class="form-label">Associated Branch <span class="text-danger">*</span></label>
-                                        <SearchableSelect TValue="int?"
-                                                          Value="@model.BranchId"
-                                                          OnChange="OnBranchSelected"
-                                                          Options="@branchOptions"
-                                                          Placeholder="-- Select Associated Branch --"
-                                                          HasError="@(!model.BranchId.HasValue || model.BranchId.Value <= 0)" />
-                                        @if (!model.BranchId.HasValue || model.BranchId.Value <= 0)
+                                    <div class="col-12 col-md-3">
+                                        <label class="form-label">Company <span class="text-danger">*</span></label>
+                                        @if (UserSessionState.IsGlobal)
                                         {
-                                            <div class="text-danger small mt-1">Please select an associated branch.</div>
+                                            <SearchableSelect TValue="int?"
+                                                              Value="@model.CompanyId"
+                                                              OnChange="OnCompanySelectedAsync"
+                                                              Options="@companyOptions"
+                                                              Placeholder="-- Select Company --"
+                                                              HasError="@(!model.CompanyId.HasValue || model.CompanyId.Value <= 0)" />
                                         }
                                         else
                                         {
-                                            <small class="text-muted d-block mt-1">All custom roles belong to a specific branch organization.</small>
+                                            <input type="text" class="form-control bg-light" value="@(string.IsNullOrWhiteSpace(UserSessionState.CompanyName) ? "Assigned Company" : UserSessionState.CompanyName)" readonly disabled />
                                         }
                                     </div>
-                                    <div class="col-12 col-md-6">
-                                        <label class="form-label text-muted">Organization Scope</label>
-                                        <div class="p-2.5 bg-light rounded-2 border text-muted small d-flex align-items-center gap-2" style="min-height: 38px;">
-                                            <i class="bi bi-building-check text-primary fs-5"></i>
-                                            <span><strong>Branch-Specific Role:</strong> Confined exclusively to the chosen organization's plants and operators.</span>
-                                        </div>
+                                }
+
+                                <!-- Branch (shown for Branch and Plant scopes) -->
+                                @if (selectedScopeKey == ScopeBranch || selectedScopeKey == ScopePlant)
+                                {
+                                    <div class="col-12 col-md-3">
+                                        <label class="form-label">Branch <span class="text-danger">*</span></label>
+                                        @if (ShouldDisplayBranchField)
+                                        {
+                                            <SearchableSelect TValue="int?"
+                                                              Value="@model.BranchId"
+                                                              OnChange="OnBranchSelectedAsync"
+                                                              Options="@filteredBranchOptions"
+                                                              Placeholder="@(filteredBranchOptions.Any() ? "-- Select Branch --" : "No branches for company")"
+                                                              HasError="@(!model.BranchId.HasValue || model.BranchId.Value <= 0)" />
+                                        }
+                                        else
+                                        {
+                                            <input type="text" class="form-control bg-light" value="@UserSessionState.BranchName" readonly disabled />
+                                        }
                                     </div>
                                 }
-                            </div>
+
+                                <!-- Plant (shown only for Plant scope) -->
+                                @if (selectedScopeKey == ScopePlant)
+                                {
+                                    <div class="col-12 col-md-3">
+                                        <label class="form-label">Plant <span class="text-danger">*</span></label>
+                                        <SearchableSelect TValue="int?"
+                                                          Value="@model.PlantId"
+                                                          OnChange="OnPlantSelected"
+                                                          Options="@plantOptions"
+                                                          Placeholder="@(plantOptions.Any() ? "-- Select Plant --" : "No plants for branch")"
+                                                          HasError="@(!model.PlantId.HasValue || model.PlantId.Value <= 0)" />
+                                    </div>
+                                }
+                            }
                         </div>
-                    }
+                    </div>
 
                     <!-- SECTION 2: Role Identity & Hierarchy -->
                     <div class="erp-section-card">
@@ -211,10 +242,20 @@ else
     [Parameter] public int? Id { get; set; }
     private bool IsEdit => Id.HasValue && Id.Value > 0;
 
+    private const string ScopeGlobal = "GLOBAL";
+    private const string ScopeCompany = "COMPANY";
+    private const string ScopeBranch = "BRANCH";
+    private const string ScopePlant = "PLANT";
+
     private RoleViewModel model = new();
+    private string selectedScopeKey = ScopeGlobal;
+    private List<CompanyDto> companyList = new();
     private List<BranchDto> branchList = new();
-    private List<SelectOption<int?>> branchOptions = new();
-    private bool isGlobalScope = true;
+    private List<PlantDto> plantList = new();
+    private List<SelectOption<int?>> companyOptions = new();
+    private List<SelectOption<int?>> filteredBranchOptions = new();
+    private List<SelectOption<int?>> plantOptions = new();
+    private List<SelectOption<string>> roleScopeOptions = new();
     private bool isLoading = true;
     private bool notFound = false;
     private bool isSubmitting = false;
@@ -225,11 +266,31 @@ else
     {
         try
         {
+            roleScopeOptions = new List<SelectOption<string>>();
             if (UserSessionState.IsGlobal)
             {
-                var comps = await BranchService.GetBranchesAsync();
-                branchList = comps ?? new();
-                branchOptions = branchList.Select(c => new SelectOption<int?>(c.Id, c.BranchName, $"({c.City})")).ToList();
+                roleScopeOptions.Add(new SelectOption<string>(ScopeGlobal, "Common / Global", "Shared across all companies, branches & plants"));
+            }
+            if (UserSessionState.IsGlobal || UserSessionState.IsCompanyScoped)
+            {
+                roleScopeOptions.Add(new SelectOption<string>(ScopeCompany, "Company Level", "Applies to all branches & plants in the company"));
+                roleScopeOptions.Add(new SelectOption<string>(ScopeBranch, "Branch Level", "Applies to a specific branch & its plants"));
+            }
+            roleScopeOptions.Add(new SelectOption<string>(ScopePlant, "Plant Level", "Applies to a specific plant"));
+
+            if (UserSessionState.IsGlobal)
+            {
+                companyList = (await CompanyService.GetAllAsync() ?? new()).Where(c => c.IsActive).ToList();
+                companyOptions = companyList.Select(c => new SelectOption<int?>(c.Id, c.CompanyName, $"({c.CompanyCode})")).ToList();
+            }
+
+            if (ShouldDisplayBranchField)
+            {
+                branchList = (await BranchService.GetBranchesAsync() ?? new()).Where(b => b.IsActive).ToList();
+                if (!UserSessionState.IsGlobal && UserSessionState.IsCompanyScoped && UserSessionState.CompanyId > 0)
+                {
+                    branchList = branchList.Where(b => b.CompanyId == UserSessionState.CompanyId.Value).ToList();
+                }
             }
 
             if (IsEdit)
@@ -238,18 +299,33 @@ else
             }
             else
             {
-                if (!UserSessionState.IsGlobal)
+                if (UserSessionState.IsGlobal)
                 {
-                    isGlobalScope = false;
-                    model.BranchId = UserSessionState.BranchId;
-                    model.BranchName = UserSessionState.BranchName;
+                    selectedScopeKey = ScopeGlobal;
+                    model.CompanyId = null;
+                    model.BranchId = null;
+                    model.PlantId = null;
+                    model.RoleLevel = 2;
+                }
+                else if (UserSessionState.IsCompanyScoped)
+                {
+                    selectedScopeKey = ScopeCompany;
+                    model.CompanyId = UserSessionState.CompanyId;
                     model.RoleLevel = 3;
                 }
                 else
                 {
-                    isGlobalScope = false;
-                    model.BranchId = branchList.FirstOrDefault()?.Id;
-                    model.RoleLevel = 2;
+                    selectedScopeKey = UserSessionState.IsPlantScoped ? ScopePlant : ScopeBranch;
+                    model.CompanyId = UserSessionState.CompanyId;
+                    model.BranchId = UserSessionState.BranchId;
+                    model.PlantId = UserSessionState.IsPlantScoped ? UserSessionState.PlantId : null;
+                    model.RoleLevel = 3;
+                }
+
+                RefreshBranchOptions();
+                if (model.BranchId > 0 && selectedScopeKey == ScopePlant)
+                {
+                    await LoadPlantsAsync(model.BranchId.Value);
                 }
                 isLoading = false;
             }
@@ -276,7 +352,7 @@ else
             var r = await RoleService.GetRoleByIdAsync(Id!.Value);
             if (r != null)
             {
-                if ((!r.BranchId.HasValue || r.BranchId.Value <= 0 || r.Id == 1) && !UserSessionState.IsGlobal)
+                if (r.IsGlobalRole && r.Id != 1 && !UserSessionState.IsGlobal)
                 {
                     isAccessDenied = true;
                     return;
@@ -287,11 +363,34 @@ else
                     Id = r.Id,
                     RoleName = r.RoleName,
                     RoleLevel = r.RoleLevel,
+                    CompanyId = r.CompanyId,
+                    CompanyName = r.CompanyName,
                     BranchId = r.BranchId,
                     BranchName = r.BranchName,
+                    PlantId = r.PlantId,
+                    PlantName = r.PlantName,
                     IsActive = r.IsActive
                 };
-                isGlobalScope = !r.BranchId.HasValue || r.BranchId.Value <= 0;
+
+                if (r.PlantId.HasValue && r.PlantId.Value > 0)
+                    selectedScopeKey = ScopePlant;
+                else if (r.BranchId.HasValue && r.BranchId.Value > 0)
+                    selectedScopeKey = ScopeBranch;
+                else if (r.CompanyId.HasValue && r.CompanyId.Value > 0)
+                    selectedScopeKey = ScopeCompany;
+                else
+                    selectedScopeKey = ScopeGlobal;
+
+                if (!model.CompanyId.HasValue && model.BranchId.HasValue && branchList.Any())
+                {
+                    model.CompanyId = branchList.FirstOrDefault(b => b.Id == model.BranchId.Value)?.CompanyId;
+                }
+
+                RefreshBranchOptions();
+                if (model.BranchId.HasValue && model.BranchId.Value > 0 && selectedScopeKey == ScopePlant)
+                {
+                    await LoadPlantsAsync(model.BranchId.Value);
+                }
             }
             else
             {
@@ -309,22 +408,115 @@ else
         }
     }
 
-    private void SetScope(bool isGlobal)
+    private void RefreshBranchOptions()
     {
-        isGlobalScope = isGlobal;
-        if (isGlobal)
+        var source = model.CompanyId.HasValue && model.CompanyId.Value > 0
+            ? branchList.Where(b => b.CompanyId == model.CompanyId.Value)
+            : branchList;
+        filteredBranchOptions = source.Select(b => new SelectOption<int?>(b.Id, b.BranchName, string.IsNullOrWhiteSpace(b.City) ? null : $"({b.City})")).ToList();
+    }
+
+    private async Task LoadPlantsAsync(int branchId)
+    {
+        if (branchId <= 0)
         {
-            model.BranchId = null;
+            plantList = new();
+            plantOptions = new();
+            return;
         }
-        else if (branchList.Any() && (!model.BranchId.HasValue || model.BranchId.Value <= 0))
+
+        plantList = (await PlantService.GetPlantsByBranchAsync(branchId) ?? new()).Where(p => p.IsActive).ToList();
+        plantOptions = plantList.Select(p => new SelectOption<int?>(p.Id, p.PlantName, $"({p.PlantCode})")).ToList();
+    }
+
+    private async Task OnRoleScopeChangedAsync(string scope)
+    {
+        selectedScopeKey = scope;
+        if (scope == ScopeGlobal)
         {
-            model.BranchId = branchList.First().Id;
+            model.CompanyId = null;
+            model.BranchId = null;
+            model.PlantId = null;
+            filteredBranchOptions = new();
+            plantOptions = new();
+        }
+        else if (scope == ScopeCompany)
+        {
+            if (UserSessionState.IsGlobal && (!model.CompanyId.HasValue || model.CompanyId.Value <= 0))
+            {
+                model.CompanyId = companyList.FirstOrDefault()?.Id;
+            }
+            model.BranchId = null;
+            model.PlantId = null;
+            plantOptions = new();
+        }
+        else if (scope == ScopeBranch)
+        {
+            if (UserSessionState.IsGlobal && (!model.CompanyId.HasValue || model.CompanyId.Value <= 0))
+            {
+                model.CompanyId = companyList.FirstOrDefault()?.Id;
+            }
+            model.PlantId = null;
+            RefreshBranchOptions();
+            if (!model.BranchId.HasValue || !filteredBranchOptions.Any(b => b.Value == model.BranchId))
+            {
+                model.BranchId = ShouldDisplayBranchField ? filteredBranchOptions.FirstOrDefault()?.Value : UserSessionState.BranchId;
+            }
+        }
+        else if (scope == ScopePlant)
+        {
+            if (UserSessionState.IsGlobal && (!model.CompanyId.HasValue || model.CompanyId.Value <= 0))
+            {
+                model.CompanyId = companyList.FirstOrDefault()?.Id;
+            }
+            RefreshBranchOptions();
+            if (!model.BranchId.HasValue || !filteredBranchOptions.Any(b => b.Value == model.BranchId))
+            {
+                model.BranchId = ShouldDisplayBranchField ? filteredBranchOptions.FirstOrDefault()?.Value : UserSessionState.BranchId;
+            }
+            if (model.BranchId.HasValue && model.BranchId.Value > 0)
+            {
+                await LoadPlantsAsync(model.BranchId.Value);
+                model.PlantId = plantOptions.FirstOrDefault()?.Value;
+            }
         }
     }
 
-    private void OnBranchSelected(int? compId)
+    private async Task OnCompanySelectedAsync(int? companyId)
     {
-        model.BranchId = compId;
+        model.CompanyId = companyId;
+        RefreshBranchOptions();
+
+        if (selectedScopeKey == ScopeCompany || selectedScopeKey == ScopeGlobal)
+        {
+            model.BranchId = null;
+            model.PlantId = null;
+            return;
+        }
+
+        model.BranchId = filteredBranchOptions.FirstOrDefault()?.Value;
+        model.PlantId = null;
+        if (selectedScopeKey == ScopePlant && model.BranchId.HasValue && model.BranchId.Value > 0)
+        {
+            await LoadPlantsAsync(model.BranchId.Value);
+            model.PlantId = plantOptions.FirstOrDefault()?.Value;
+        }
+    }
+
+    private async Task OnBranchSelectedAsync(int? branchId)
+    {
+        model.BranchId = branchId;
+        model.PlantId = null;
+        if (selectedScopeKey == ScopePlant && branchId.HasValue && branchId.Value > 0)
+        {
+            await LoadPlantsAsync(branchId.Value);
+            model.PlantId = plantOptions.FirstOrDefault()?.Value;
+        }
+    }
+
+    private void OnPlantSelected(int? plantId)
+    {
+        model.PlantId = plantId;
     }
 
     private string GetHierarchyLevelBadge(int level) => level switch
@@ -343,22 +535,34 @@ else
 
         bool isSuperAdminRole = IsEdit && Id == 1;
 
-        if (!ShouldDisplayBranchField && !isSuperAdminRole && UserSessionState.BranchId > 0)
-        {
-            model.BranchId = UserSessionState.BranchId;
-        }
-
         if (isSuperAdminRole && !UserSessionState.IsGlobal)
         {
             errorMessage = "Access denied: Only Global Administrators can modify the Super Administrator role.";
             return;
         }
 
-        // Validation: All roles except SuperAdmin must have an assigned branch
-        if (!isSuperAdminRole && (!model.BranchId.HasValue || model.BranchId.Value <= 0))
+        if (!isSuperAdminRole)
         {
-            errorMessage = "Please select an associated branch.";
-            return;
+            if (!UserSessionState.IsGlobal && UserSessionState.CompanyId > 0)
+                model.CompanyId = UserSessionState.CompanyId;
+            if (!ShouldDisplayBranchField && UserSessionState.BranchId > 0 && selectedScopeKey != ScopeCompany && selectedScopeKey != ScopeGlobal)
+                model.BranchId = UserSessionState.BranchId;
+
+            if (selectedScopeKey != ScopeGlobal && (!model.CompanyId.HasValue || model.CompanyId.Value <= 0))
+            {
+                errorMessage = "Please select a company.";
+                return;
+            }
+            if ((selectedScopeKey == ScopeBranch || selectedScopeKey == ScopePlant) && (!model.BranchId.HasValue || model.BranchId.Value <= 0))
+            {
+                errorMessage = "Please select a branch.";
+                return;
+            }
+            if (selectedScopeKey == ScopePlant && (!model.PlantId.HasValue || model.PlantId.Value <= 0))
+            {
+                errorMessage = "Please select a plant.";
+                return;
+            }
         }
 
         try
@@ -366,7 +570,10 @@ else
             isSubmitting = true;
             errorMessage = null;
 
-            int? targetBranchId = isSuperAdminRole ? null : model.BranchId;
+            bool isGlobalScopeRole = isSuperAdminRole || selectedScopeKey == ScopeGlobal;
+            int? targetCompanyId = isGlobalScopeRole ? null : model.CompanyId;
+            int? targetBranchId = isGlobalScopeRole || selectedScopeKey == ScopeCompany ? null : model.BranchId;
+            int? targetPlantId = isGlobalScopeRole || selectedScopeKey != ScopePlant ? null : model.PlantId;
 
             if (IsEdit)
             {
@@ -375,7 +582,9 @@ else
                     Id = model.Id,
                     RoleName = model.RoleName.Trim(),
                     RoleLevel = model.RoleLevel,
+                    CompanyId = targetCompanyId,
                     BranchId = targetBranchId,
+                    PlantId = targetPlantId,
                     IsActive = model.IsActive,
                     UpdatedBy = CurrentUserId
                 };
@@ -387,7 +596,7 @@ else
                 }
                 else
                 {
-                    errorMessage = "Failed to update role. Please ensure the role name is unique for the selected branch.";
+                    errorMessage = "Failed to update role. Please ensure the role name is unique for the selected scope.";
                 }
             }
             else
@@ -396,7 +605,9 @@ else
                 {
                     RoleName = model.RoleName.Trim(),
                     RoleLevel = model.RoleLevel,
+                    CompanyId = targetCompanyId,
                     BranchId = targetBranchId,
+                    PlantId = targetPlantId,
                     IsActive = model.IsActive,
                     CreatedBy = CurrentUserId
                 };
@@ -408,7 +619,7 @@ else
                 }
                 else
                 {
-                    errorMessage = "Failed to create role. Please ensure the role name is unique for the selected branch.";
+                    errorMessage = "Failed to create role. Please ensure the role name is unique for the selected scope.";
                 }
             }
         }
@@ -426,12 +637,18 @@ else
     {
         if (!IsEdit)
         {
+            selectedScopeKey = UserSessionState.IsGlobal
+                ? ScopeGlobal
+                : (UserSessionState.IsCompanyScoped ? ScopeCompany : ScopeBranch);
             model = new RoleViewModel
             {
                 RoleLevel = UserSessionState.IsGlobal ? 2 : 3,
-                BranchId = UserSessionState.IsGlobal ? branchList.FirstOrDefault()?.Id : UserSessionState.BranchId
+                CompanyId = UserSessionState.IsGlobal ? null : UserSessionState.CompanyId,
+                BranchId = null,
+                PlantId = null
             };
-            isGlobalScope = false;
+            RefreshBranchOptions();
+            plantOptions = new();
         }
         errorMessage = null;
     }

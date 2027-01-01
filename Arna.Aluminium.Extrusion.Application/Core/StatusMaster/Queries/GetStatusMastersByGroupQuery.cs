@@ -25,8 +25,8 @@ public class GetStatusMastersByGroupQueryHandler : IRequestHandler<GetStatusMast
                     select new StatusMasterDto
                     {
                         Id = s.Id,
-                        BranchId = s.BranchId,
-                        BranchName = c != null ? c.Name : string.Empty,
+                        BranchId = s.BranchId ?? 0,
+                        BranchName = c != null ? c.Name : "Global",
                         StatusCode = s.StatusCode,
                         StatusName = s.StatusName,
                         StatusGroup = s.StatusGroup,

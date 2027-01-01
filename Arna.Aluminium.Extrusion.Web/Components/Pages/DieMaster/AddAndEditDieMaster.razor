@@ -60,9 +60,7 @@ else
         @if (isLoading)
         {
             <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
-                <div class="spinner-border text-primary" role="status">
-                    <span class="visually-hidden">Loading die details...</span>
-                </div>
+                <ArnaLoader Variant="page" Size="md" Text="Loading die details..." />
             </div>
         }
         else if (notFound)

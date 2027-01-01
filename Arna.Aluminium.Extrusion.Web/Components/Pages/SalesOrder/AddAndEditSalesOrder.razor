@@ -65,9 +65,7 @@ else
         @if (isLoading)
         {
             <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
-                <div class="spinner-border text-primary" role="status">
-                    <span class="visually-hidden">Loading sales order details...</span>
-                </div>
+                <ArnaLoader Variant="page" Size="md" Text="Loading sales order details..." />
             </div>
         }
         else if (notFound)
@@ -462,7 +460,7 @@ else
                                                             <InputFile @key="@($"file_{item.LineNo}_{item.DrawingDocumentPath}")" id="@fileInputId" OnChange="e => OnDrawingFileSelected(e, item)" accept="image/png,image/jpeg,image/jpg,image/webp,image/svg+xml,.pdf" class="d-none" disabled="@(uploadingLineNo == item.LineNo)" />
                                                             @if (uploadingLineNo == item.LineNo)
                                                             {
-                                                                <span class="spinner-border spinner-border-sm text-primary" role="status"></span>
+                                                                <ArnaLoader Variant="icon" Size="xs" Color="brand" Text="Loading..." />
                                                             }
                                                             else
                                                             {

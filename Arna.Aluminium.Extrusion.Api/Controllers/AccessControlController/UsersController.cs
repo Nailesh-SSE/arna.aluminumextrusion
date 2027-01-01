@@ -55,6 +55,7 @@ public class UsersController : ControllerBase
         {
             var set = allowedBranchIds.ToHashSet();
             result = result.Where(u =>
+                (isGlobalCaller && u.IsGlobal) ||
                 (effCompanyId > 0 && u.CompanyId == effCompanyId) ||
                 set.Contains(u.BranchId)).ToList();
         }

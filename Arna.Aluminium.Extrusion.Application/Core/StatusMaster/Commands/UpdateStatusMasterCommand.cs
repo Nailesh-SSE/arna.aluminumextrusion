@@ -33,8 +33,9 @@ public class UpdateStatusMasterCommandHandler : IRequestHandler<UpdateStatusMast
         if (entity == null)
             return Result.Failure("Status not found.");
 
+        int? targetBranchId = request.Dto.BranchId > 0 ? request.Dto.BranchId : null;
         var exists = await _context.StatusMaster
-            .AnyAsync(s => s.BranchId == request.Dto.BranchId &&
+            .AnyAsync(s => s.BranchId == targetBranchId &&
                            s.StatusGroup.ToLower() == request.Dto.StatusGroup.Trim().ToLower() &&
                            s.StatusCode.ToLower() == request.Dto.StatusCode.Trim().ToLower() &&
                            s.Id != request.Dto.Id &&
@@ -43,7 +44,7 @@ public class UpdateStatusMasterCommandHandler : IRequestHandler<UpdateStatusMast
         if (exists)
             return Result.Failure("Another Status with this code already exists for this group and branch.");
 
-        entity.BranchId = request.Dto.BranchId;
+        entity.BranchId = targetBranchId;
         entity.StatusCode = request.Dto.StatusCode.Trim().ToUpper();
         entity.StatusName = request.Dto.StatusName.Trim();
         entity.StatusGroup = request.Dto.StatusGroup.Trim().ToUpper();

@@ -23,7 +23,7 @@
 
 <PageTitle>@(IsViewMode ? "View Cutting Log" : (IsEdit ? "Edit Cutting Log" : "New Cutting Log")) - Arna Aluminium ERP</PageTitle>
 
-@if (IsCheckingAuth) { <div class="d-flex justify-content-center py-5"><div class="spinner-border text-primary"></div></div> }
+@if (IsCheckingAuth) { <ArnaLoader Variant="page" Size="md" Text="Checking authorization..." /> }
 else if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (!IsEdit && !IsViewMode && !CanCreatePage)) { <AccessDenied ReturnUrl="/cuttinglog" ButtonText="Back" /> }
 else
 {

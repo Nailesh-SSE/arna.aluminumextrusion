@@ -9,7 +9,7 @@
         @attributes="AdditionalAttributes">
     @if (Loading)
     {
-        <span class="spinner-border spinner-border-sm me-1.5" role="status" aria-hidden="true"></span>
+        <ArnaLoader Variant="icon" Size="xs" Color="@LoaderColor" CssClass="me-1.5" Text="Loading..." />
     }
     else if (!string.IsNullOrEmpty(IconClass))
     {
@@ -39,6 +39,12 @@
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public EventCallback<MouseEventArgs> OnClick { get; set; }
     [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private string LoaderColor => Variant.ToLowerInvariant() switch
+    {
+        "clear" or "outline" or "secondary" or "ghost" or "link" => "brand",
+        _ => "white"
+    };
 
     private string GetButtonClasses()
     {

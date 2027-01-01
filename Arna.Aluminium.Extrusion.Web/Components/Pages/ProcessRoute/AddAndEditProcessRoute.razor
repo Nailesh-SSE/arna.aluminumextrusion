@@ -70,9 +70,7 @@ else
         @if (isLoading)
         {
             <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
-                <div class="spinner-border text-primary" role="status">
-                    <span class="visually-hidden">Loading process route...</span>
-                </div>
+                <ArnaLoader Variant="page" Size="md" Text="Loading process route..." />
             </div>
         }
         else if (notFound)
@@ -376,8 +374,15 @@ else
                         <button type="button" class="btn-modern-secondary me-2" @onclick="Back" disabled="@isSubmitting">
                             Cancel
                         </button>
-                        <button type="submit" class="btn-erp-save" disabled="@isSubmitting">
-                            <i class="bi @(isSubmitting ? "spinner-border spinner-border-sm" : "bi-check-lg")"></i>
+                        <button type="submit" class="btn-erp-save d-inline-flex align-items-center gap-1" disabled="@isSubmitting">
+                            @if (isSubmitting)
+                            {
+                                <ArnaLoader Variant="icon" Size="xs" Color="white" Text="Saving..." />
+                            }
+                            else
+                            {
+                                <i class="bi bi-check-lg"></i>
+                            }
                             @(IsEdit ? "Save Changes" : "Save Process Route")
                         </button>
                     }

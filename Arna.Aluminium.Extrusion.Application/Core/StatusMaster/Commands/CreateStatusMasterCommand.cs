@@ -28,8 +28,9 @@ public class CreateStatusMasterCommandHandler : IRequestHandler<CreateStatusMast
 
     public async Task<Result<int>> Handle(CreateStatusMasterCommand request, CancellationToken cancellationToken)
     {
+        int? targetBranchId = request.Dto.BranchId > 0 ? request.Dto.BranchId : null;
         var exists = await _context.StatusMaster
-            .AnyAsync(s => s.BranchId == request.Dto.BranchId &&
+            .AnyAsync(s => s.BranchId == targetBranchId &&
                            s.StatusGroup.ToLower() == request.Dto.StatusGroup.Trim().ToLower() &&
                            s.StatusCode.ToLower() == request.Dto.StatusCode.Trim().ToLower() &&
                            !s.IsDelete, cancellationToken);
@@ -39,7 +40,7 @@ public class CreateStatusMasterCommandHandler : IRequestHandler<CreateStatusMast
 
         var entity = new Domain.Entities.Core.StatusMaster
         {
-            BranchId = request.Dto.BranchId,
+            BranchId = targetBranchId,
             StatusCode = request.Dto.StatusCode.Trim().ToUpper(),
             StatusName = request.Dto.StatusName.Trim(),
             StatusGroup = request.Dto.StatusGroup.Trim().ToUpper(),

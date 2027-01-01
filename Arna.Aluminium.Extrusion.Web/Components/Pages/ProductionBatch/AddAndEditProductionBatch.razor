@@ -21,7 +21,7 @@
 
 <PageTitle>@(IsViewMode ? "View Batch" : (IsEdit ? "Edit Batch" : "New Production Batch")) - Arna Aluminium ERP</PageTitle>
 
-@if (IsCheckingAuth) { <div class="d-flex justify-content-center py-5"><div class="spinner-border text-primary"></div></div> }
+@if (IsCheckingAuth) { <ArnaLoader Variant="page" Size="md" Text="Checking authorization..." /> }
 else if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (!IsEdit && !IsViewMode && !CanCreatePage)) { <AccessDenied ReturnUrl="/productionbatch" ButtonText="Back" /> }
 else
 {

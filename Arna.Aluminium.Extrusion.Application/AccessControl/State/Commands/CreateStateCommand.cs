@@ -23,8 +23,9 @@ public class CreateStateCommandHandler : IRequestHandler<CreateStateCommand, Res
 
     public async Task<Result<int>> Handle(CreateStateCommand request, CancellationToken cancellationToken)
     {
+        int? targetBranchId = request.Dto.BranchId > 0 ? request.Dto.BranchId : null;
         var exists = await _context.State
-            .AnyAsync(s => s.BranchId == request.Dto.BranchId &&
+            .AnyAsync(s => s.BranchId == targetBranchId &&
                            s.StateCode.ToLower() == request.Dto.StateCode.Trim().ToLower() &&
                            !s.IsDelete, cancellationToken);
 
@@ -33,7 +34,7 @@ public class CreateStateCommandHandler : IRequestHandler<CreateStateCommand, Res
 
         var entity = new AccessControlState
         {
-            BranchId = request.Dto.BranchId,
+            BranchId = targetBranchId,
             CountryCode = string.IsNullOrWhiteSpace(request.Dto.CountryCode) ? "IN" : request.Dto.CountryCode.Trim().ToUpper(),
             StateCode = request.Dto.StateCode.Trim(),
             StateName = request.Dto.StateName.Trim(),

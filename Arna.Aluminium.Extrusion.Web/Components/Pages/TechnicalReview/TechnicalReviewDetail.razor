@@ -32,9 +32,7 @@
 @if (IsCheckingAuth)
 {
     <div class="d-flex justify-content-center align-items-center" style="min-height: 50vh;">
-        <div class="spinner-border text-primary" role="status">
-            <span class="visually-hidden">Loading...</span>
-        </div>
+        <ArnaLoader Variant="page" Size="md" Text="Loading..." />
     </div>
 }
 else if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (IsCreate && !CanCreatePage))
@@ -86,9 +84,7 @@ else
         @if (isLoading)
         {
             <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
-                <div class="spinner-border text-primary" role="status">
-                    <span class="visually-hidden">Loading review details...</span>
-                </div>
+                <ArnaLoader Variant="page" Size="md" Text="Loading review details..." />
             </div>
         }
         else if (notFound)
@@ -467,7 +463,7 @@ else
                                                        disabled="@isUploadingReport" />
                                             @if (isUploadingReport)
                                             {
-                                                <span class="spinner-border spinner-border-sm text-primary" role="status"></span>
+                                                <ArnaLoader Variant="icon" Size="xs" Color="brand" Text="Loading..." />
                                             }
                                         </div>
                                         @if (!string.IsNullOrWhiteSpace(model.ReportDocumentPath))

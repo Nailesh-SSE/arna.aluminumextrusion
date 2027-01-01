@@ -24,7 +24,12 @@ public class ConfigurationController : ControllerBase
         int effBranchId = branchId.HasValue && branchId.Value > 0 ? branchId.Value : 0;
         var allowedBranchIds = await Request.ResolveCompanyBranchIdsAsync(effBranchId, companyId);
         var result = await _sender.Send(new GetAllConfigurationQuery(branchId));
-        return Ok(result.FilterByCompanyBranches(allowedBranchIds, c => c.BranchId));
+        if (allowedBranchIds != null)
+        {
+            var set = allowedBranchIds.ToHashSet();
+            result = result.Where(c => !c.BranchId.HasValue || c.BranchId.Value <= 0 || set.Contains(c.BranchId.Value)).ToList();
+        }
+        return Ok(result);
     }
 
     [HttpGet("{id:int}")]

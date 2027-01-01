@@ -22,14 +22,15 @@ public class StateConfiguration : IEntityTypeConfiguration<State>
             .HasForeignKey(s => s.CompanyId)
             .HasConstraintName("FK_State_Company")
             .OnDelete(DeleteBehavior.Restrict);
-builder.Property(s => s.BranchId)
-            .IsRequired();
+        builder.Property(s => s.BranchId)
+            .IsRequired(false);
 
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(s => s.BranchId)
             .HasConstraintName("FK_State_Branch")
-            .OnDelete(DeleteBehavior.Restrict);
+            .OnDelete(DeleteBehavior.Restrict)
+            .IsRequired(false);
 
         builder.Property(s => s.CountryCode)
             .IsRequired()

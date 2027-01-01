@@ -1,0 +1,363 @@
+/* =========================================================
+   Arna Technosoft Custom Brand Loader
+   Premium vector pulse-wave loader (brand + white button icon)
+   ========================================================= */
+
+.arna-loader-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2050;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+    background:
+        radial-gradient(circle at 50% 42%, rgba(0, 180, 255, 0.12) 0%, rgba(248, 250, 252, 0.86) 55%),
+        rgba(248, 250, 252, 0.82);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    animation: arna-fade-in 0.22s ease-out;
+}
+
+.arna-loader-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-width: 268px;
+    max-width: 348px;
+    padding: 2.15rem 2.35rem 1.85rem;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(248, 250, 252, 0.96) 100%);
+    border: 1px solid rgba(0, 162, 232, 0.20);
+    border-radius: 22px;
+    box-shadow:
+        0 24px 60px rgba(2, 132, 199, 0.14),
+        0 8px 24px rgba(15, 23, 42, 0.08),
+        inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    text-align: center;
+}
+
+.arna-loader-page {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 200px;
+    padding: 2.5rem 1rem;
+    text-align: center;
+}
+
+.arna-loader-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    vertical-align: middle;
+}
+
+.arna-loader-inline-text {
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: #334155;
+}
+
+/* Luminous glassmorphic orb with dual concentric pulse rings */
+.arna-loader-orb {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 22px;
+    background:
+        radial-gradient(circle at 28% 22%, rgba(255, 255, 255, 0.95) 0%, rgba(240, 249, 255, 0.92) 48%, rgba(224, 242, 254, 0.96) 100%);
+    border: 1px solid rgba(0, 162, 232, 0.24);
+    box-shadow:
+        0 12px 30px rgba(0, 162, 232, 0.16),
+        0 2px 6px rgba(2, 132, 199, 0.10),
+        inset 0 1px 1px rgba(255, 255, 255, 1);
+    margin-bottom: 1.05rem;
+    animation: arna-orb-float 2.6s ease-in-out infinite;
+}
+
+.arna-loader-ring {
+    position: absolute;
+    inset: -7px;
+    border-radius: inherit;
+    border: 1.75px solid rgba(0, 180, 255, 0.42);
+    animation: arna-ring-pulse 2s cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
+    pointer-events: none;
+}
+
+.arna-loader-ring-delay {
+    animation-delay: 1s;
+    border-color: rgba(2, 132, 199, 0.28);
+}
+
+/* Icon wrapper & color modes */
+.arna-loader-svg-wrap {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 0;
+    flex-shrink: 0;
+    vertical-align: middle;
+}
+
+.arna-mark {
+    display: block;
+    overflow: visible;
+}
+
+.arna-color-brand .arna-mark {
+    filter: drop-shadow(0 2px 5px rgba(0, 162, 232, 0.24));
+}
+
+.arna-color-white .arna-mark {
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.12));
+}
+
+.arna-color-current .arna-mark {
+    filter: none;
+}
+
+/* Sizes */
+.arna-size-xs .arna-mark {
+    width: 15px;
+    height: 15px;
+}
+
+.arna-size-sm .arna-mark {
+    width: 22px;
+    height: 22px;
+}
+
+.arna-size-md .arna-mark {
+    width: 38px;
+    height: 38px;
+}
+
+.arna-size-lg .arna-mark {
+    width: 54px;
+    height: 54px;
+}
+
+.arna-size-xl .arna-mark {
+    width: 72px;
+    height: 72px;
+}
+
+.arna-size-xs.arna-loader-orb,
+.arna-size-xs .arna-loader-orb {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+}
+
+.arna-size-sm.arna-loader-orb,
+.arna-size-sm .arna-loader-orb {
+    width: 46px;
+    height: 46px;
+    border-radius: 14px;
+}
+
+.arna-size-md.arna-loader-orb,
+.arna-size-md .arna-loader-orb {
+    width: 70px;
+    height: 70px;
+    border-radius: 19px;
+}
+
+.arna-size-lg.arna-loader-orb,
+.arna-size-lg .arna-loader-orb {
+    width: 94px;
+    height: 94px;
+    border-radius: 25px;
+}
+
+.arna-size-xl.arna-loader-orb,
+.arna-size-xl .arna-loader-orb {
+    width: 118px;
+    height: 118px;
+    border-radius: 30px;
+}
+
+/* Wordmark & typography */
+.arna-loader-wordmark {
+    height: 30px;
+    width: auto;
+    object-fit: contain;
+    margin-bottom: 0.75rem;
+    animation: arna-wordmark-breathe 2.4s ease-in-out infinite;
+}
+
+.arna-loader-text {
+    margin: 0;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #0f172a;
+    letter-spacing: -0.01em;
+}
+
+.arna-loader-subtext {
+    margin: 0.25rem 0 0;
+    font-size: 0.78rem;
+    color: #64748b;
+}
+
+/* Indeterminate luminous progress bar */
+.arna-loader-progress {
+    position: relative;
+    width: 176px;
+    height: 4px;
+    margin-top: 1rem;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.24);
+    overflow: hidden;
+}
+
+.arna-loader-progress-bar {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 46%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, rgba(0, 180, 255, 0.15) 0%, #00b4ff 35%, #0284c7 68%, #38bdf8 100%);
+    box-shadow: 0 0 10px rgba(0, 180, 255, 0.45);
+    animation: arna-progress-slide 1.3s cubic-bezier(0.65, 0.05, 0.36, 1) infinite;
+}
+
+/* =========================================================
+   Staggered 3-Step Signal Wave Animation
+   Dot -> Inner Chevron -> Outer Chevron
+   ========================================================= */
+.arna-wave {
+    transform-box: fill-box;
+    transform-origin: left bottom;
+    opacity: 0.26;
+    animation: arna-signal-wave 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.arna-color-white .arna-wave {
+    opacity: 0.32;
+    animation-name: arna-signal-wave-white;
+}
+
+.arna-wave-1 {
+    transform-origin: center;
+    animation-delay: 0s;
+}
+
+.arna-wave-2 {
+    animation-delay: 0.18s;
+}
+
+.arna-wave-3 {
+    animation-delay: 0.36s;
+}
+
+@keyframes arna-signal-wave {
+    0%, 100% {
+        opacity: 0.22;
+        transform: scale(0.92);
+    }
+    28% {
+        opacity: 1;
+        transform: scale(1.05);
+    }
+    56% {
+        opacity: 0.88;
+        transform: scale(1);
+    }
+    82% {
+        opacity: 0.22;
+        transform: scale(0.95);
+    }
+}
+
+@keyframes arna-signal-wave-white {
+    0%, 100% {
+        opacity: 0.28;
+        transform: scale(0.92);
+    }
+    28% {
+        opacity: 1;
+        transform: scale(1.06);
+    }
+    56% {
+        opacity: 0.92;
+        transform: scale(1);
+    }
+    82% {
+        opacity: 0.28;
+        transform: scale(0.95);
+    }
+}
+
+@keyframes arna-orb-float {
+    0%, 100% {
+        transform: translateY(0);
+    }
+    50% {
+        transform: translateY(-2.5px);
+    }
+}
+
+@keyframes arna-ring-pulse {
+    0% {
+        opacity: 0.65;
+        transform: scale(0.94);
+    }
+    75%, 100% {
+        opacity: 0;
+        transform: scale(1.26);
+    }
+}
+
+@keyframes arna-progress-slide {
+    0% {
+        left: -46%;
+    }
+    100% {
+        left: 100%;
+    }
+}
+
+@keyframes arna-wordmark-breathe {
+    0%, 100% {
+        opacity: 0.88;
+    }
+    50% {
+        opacity: 1;
+    }
+}
+
+@keyframes arna-fade-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+/* Respect reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+    .arna-wave,
+    .arna-loader-orb,
+    .arna-loader-ring,
+    .arna-loader-progress-bar,
+    .arna-loader-wordmark {
+        animation: none;
+    }
+
+    .arna-wave {
+        opacity: 0.95;
+        transform: none;
+    }
+
+    .arna-loader-progress-bar {
+        left: 25%;
+        width: 50%;
+    }
+}

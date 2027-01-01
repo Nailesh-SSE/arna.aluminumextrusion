@@ -11,24 +11,29 @@ public static class DatabaseSeeder
     {
         await context.Database.MigrateAsync();
 
-        // 1. Seed Branch (only if not present)
-        var defaultBranch = await context.Branch
-            .FirstOrDefaultAsync(c => c.Name == "Arna Aluminium Extrusions Pvt Ltd" || c.GSTNo == "24AABCA1234F1Z5");
+        // 1. Seed default Company (parent entity)
+        var defaultCompany = await context.Company
+            .FirstOrDefaultAsync(h => h.CompanyCode == "ARNA-HO"
+                                   || h.CompanyName == "Arna Aluminium Extrusions Pvt Ltd"
+                                   || h.GSTNo == "24AABCA1234F1Z5");
 
-        if (defaultBranch == null)
+        if (defaultCompany == null)
         {
-            defaultBranch = new Branch
+            defaultCompany = new Company
             {
-                Name = "Arna Aluminium Extrusions Pvt Ltd",
-                Email = "info@arnaextrusion.com",
-                PhoneNo = "9904313121",
+                CompanyCode = "ARNA-HO",
+                CompanyName = "Arna Aluminium Extrusions Pvt Ltd",
+                Description = "Default parent company managing Arna Aluminium extrusion branches and plants.",
                 Address1 = "Plot No. 12, GIDC Industrial Estate",
                 Address2 = "Phase 2",
-                StateId = null,
                 City = "Ahmedabad",
+                StateId = null,
+                Country = "India",
                 Pincode = "382445",
+                ContactPerson = "System Administrator",
+                PhoneNo = "9904313121",
+                Email = "info@arnaextrusion.com",
                 GSTNo = "24AABCA1234F1Z5",
-                Logo = "",
                 IsActive = true,
                 IsDelete = false,
                 CreatedBy = 1,
@@ -36,18 +41,18 @@ public static class DatabaseSeeder
                 UpdatedBy = 1,
                 UpdatedOn = DateTime.Now
             };
-            await context.Branch.AddAsync(defaultBranch);
+            await context.Company.AddAsync(defaultCompany);
             await context.SaveChangesAsync();
         }
 
-        // 2. Seed States (only if not present by StateCode)
+        // 2. Seed global States (BranchId = null so States exist even before any Branch is created)
         var existingStates = await context.State.ToListAsync();
         var defaultStates = new List<State>
         {
-            new() { BranchId = defaultBranch.Id, StateCode = "24", StateName = "Gujarat", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StateCode = "27", StateName = "Maharashtra", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StateCode = "07", StateName = "Delhi", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StateCode = "08", StateName = "Rajasthan", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now }
+            new() { CompanyId = defaultCompany.Id, BranchId = null, StateCode = "24", StateName = "Gujarat", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { CompanyId = defaultCompany.Id, BranchId = null, StateCode = "27", StateName = "Maharashtra", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { CompanyId = defaultCompany.Id, BranchId = null, StateCode = "07", StateName = "Delhi", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { CompanyId = defaultCompany.Id, BranchId = null, StateCode = "08", StateName = "Rajasthan", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now }
         };
 
         foreach (var defState in defaultStates)
@@ -63,55 +68,29 @@ public static class DatabaseSeeder
         var defaultState = await context.State.FirstOrDefaultAsync(s => s.StateCode == "24")
             ?? await context.State.OrderBy(s => s.Id).FirstOrDefaultAsync();
 
-        if (defaultBranch.StateId == null && defaultState != null)
+        if (defaultCompany.StateId == null && defaultState != null)
         {
-            defaultBranch.StateId = defaultState.Id;
-            defaultBranch.UpdatedOn = DateTime.Now;
-            context.Branch.Update(defaultBranch);
+            defaultCompany.StateId = defaultState.Id;
+            defaultCompany.UpdatedOn = DateTime.Now;
+            context.Company.Update(defaultCompany);
             await context.SaveChangesAsync();
         }
 
-        // 3. Seed Plants (only if not present by PlantCode)
-        var existingPlants = await context.Plant.ToListAsync();
-        var defaultPlants = new List<Plant>
-        {
-            new() { BranchId = defaultBranch.Id, PlantCode = "PLT-01", PlantName = "Ahmedabad Main Works", Address1 = "Plot No. 12, GIDC Industrial Estate, Phase 2", StateId = defaultState?.Id, City = "Ahmedabad", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, PlantCode = "PLT-02", PlantName = "Sanand Extrusion Unit", Address1 = "Sanand GIDC Phase 3", StateId = defaultState?.Id, City = "Sanand", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now }
-        };
+        // 3. No default Branch or Plant records seeded — branches and plants are created by the Global SuperAdmin.
 
-        foreach (var defPlant in defaultPlants)
-        {
-            var matched = existingPlants.FirstOrDefault(p => string.Equals(p.PlantCode, defPlant.PlantCode, StringComparison.OrdinalIgnoreCase));
-            if (matched == null)
-            {
-                await context.Plant.AddAsync(defPlant);
-            }
-        }
-        await context.SaveChangesAsync();
-
-        // 4. Seed Roles (only if not present by BranchId + RoleName)
+        // 4. Seed Roles (global roles with BranchId = null; branch-specific roles only for existing branches)
         var existingRoles = await context.Role.ToListAsync();
         var defaultRoles = new List<Role>
         {
-            // Global SuperAdmin (BranchId = null)
-            new() { BranchId = null, RoleName = "SuperAdmin", RoleLevel = 1, IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = null, RoleName = "Technical Reviewer", RoleLevel = 4, IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-
-            // Branch-specific Roles
-            new() { BranchId = defaultBranch.Id, RoleName = "Branch SuperAdmin", RoleLevel = 2, IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, RoleName = "Admin", RoleLevel = 3, IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, RoleName = "Technical Reviewer", RoleLevel = 4, IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, RoleName = "Quality Inspector", RoleLevel = 4, IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, RoleName = "User", RoleLevel = 4, IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now }
+            // Global roles (BranchId = null)
+            new() { CompanyId = defaultCompany.Id, BranchId = null, RoleName = "SuperAdmin", RoleLevel = 1, IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { CompanyId = defaultCompany.Id, BranchId = null, RoleName = "Technical Reviewer", RoleLevel = 4, IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now }
         };
 
         var activeBranchesForRoles = await context.Branch.AsNoTracking().Where(c => !c.IsDelete).ToListAsync();
         foreach (var comp in activeBranchesForRoles)
         {
-            if (comp.Id != defaultBranch.Id)
-            {
-                defaultRoles.Add(new() { BranchId = comp.Id, RoleName = "Quality Inspector", RoleLevel = 4, IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now });
-            }
+            defaultRoles.Add(new() { CompanyId = comp.CompanyId, BranchId = comp.Id, RoleName = "Quality Inspector", RoleLevel = 4, IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now });
         }
 
         foreach (var defRole in defaultRoles)
@@ -127,7 +106,7 @@ public static class DatabaseSeeder
         }
         await context.SaveChangesAsync();
 
-        // 5. Seed Users (only if not present by UserName)
+        // 5. Seed global SuperAdmin user (BranchId = null, PlantId = null)
         var existingUsers = await context.Users.ToListAsync();
         var adminUser = existingUsers.FirstOrDefault(u => string.Equals(u.UserName, "admin", StringComparison.OrdinalIgnoreCase));
 
@@ -145,7 +124,9 @@ public static class DatabaseSeeder
                 UserTypeId = 1,
                 UserType = "SuperAdmin",
                 IsGlobal = true,
-                BranchId = defaultBranch.Id,
+                CompanyId = null,
+                BranchId = null,
+                PlantId = null,
                 IsActive = true,
                 IsDelete = false,
                 CreatedBy = 1,
@@ -156,10 +137,17 @@ public static class DatabaseSeeder
             await context.Users.AddAsync(adminUser);
             await context.SaveChangesAsync();
         }
+        else if (adminUser.IsGlobal && adminUser.CompanyId.HasValue)
+        {
+            adminUser.CompanyId = null;
+            adminUser.UpdatedOn = DateTime.Now;
+            context.Users.Update(adminUser);
+            await context.SaveChangesAsync();
+        }
 
         var superAdminRole = await context.Role.FirstOrDefaultAsync(r => r.RoleName == "SuperAdmin");
 
-        // 6. Seed UsersInRole (only if not present)
+        // 6. Seed global UsersInRole for SuperAdmin (BranchId = null)
         if (superAdminRole != null && adminUser != null)
         {
             var userInRole = await context.UsersInRole.FirstOrDefaultAsync(ur =>
@@ -172,7 +160,8 @@ public static class DatabaseSeeder
                 {
                     UserId = adminUser.Id,
                     RoleId = superAdminRole.Id,
-                    BranchId = defaultBranch.Id,
+                    CompanyId = null,
+                    BranchId = null,
                     AccessScope = Domain.Enums.AccessScope.Branch,
                     PlantIds = null,
                     IsActive = true,
@@ -713,6 +702,33 @@ public static class DatabaseSeeder
             ("AUTO_CREATE_RETURN_ON_QA_REJECT", "Auto-Create Inward Return on QA Reject", "true", "Automatically drafts an Inward Return note when any inward lot or vendor die fails QA")
         };
 
+        // Global default configurations (BranchId = null)
+        foreach (var cfg in defaultConfigTemplates)
+        {
+            var matched = existingConfigs.FirstOrDefault(c =>
+                c.BranchId == null &&
+                string.Equals(c.Configkey, cfg.Key, StringComparison.OrdinalIgnoreCase));
+
+            if (matched == null)
+            {
+                await context.Configuration.AddAsync(new Configuration
+                {
+                    Configkey = cfg.Key,
+                    ConfigName = cfg.Name,
+                    ConfigValue = cfg.Value,
+                    Description = cfg.Description,
+                    CompanyId = defaultCompany.Id,
+                    BranchId = null,
+                    IsActive = true,
+                    IsDelete = false,
+                    CreatedBy = 1,
+                    CreatedOn = DateTime.Now,
+                    UpdatedBy = 1,
+                    UpdatedOn = DateTime.Now
+                });
+            }
+        }
+
         foreach (var comp in activeBranchesForCfg)
         {
             foreach (var cfg in defaultConfigTemplates)
@@ -729,6 +745,7 @@ public static class DatabaseSeeder
                         ConfigName = cfg.Name,
                         ConfigValue = cfg.Value,
                         Description = cfg.Description,
+                        CompanyId = comp.CompanyId,
                         BranchId = comp.Id,
                         IsActive = true,
                         IsDelete = false,
@@ -747,190 +764,219 @@ public static class DatabaseSeeder
         var defaultStatuses = new List<StatusMaster>
         {
             // Machine Statuses
-            new() { BranchId = defaultBranch.Id, StatusGroup = "MACHINE", StatusCode = "ACTIVE", StatusName = "Active / Running", Description = "Machine is operational and available for production", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "MACHINE", StatusCode = "IDLE", StatusName = "Idle / Standby", Description = "Machine is operational but not running an active job", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "MACHINE", StatusCode = "MAINTENANCE", StatusName = "Under Maintenance", Description = "Machine undergoing scheduled preventive maintenance", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "MACHINE", StatusCode = "BREAKDOWN", StatusName = "Breakdown / Repair", Description = "Machine stopped due to breakdown", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "MACHINE", StatusCode = "ACTIVE", StatusName = "Active / Running", Description = "Machine is operational and available for production", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "MACHINE", StatusCode = "IDLE", StatusName = "Idle / Standby", Description = "Machine is operational but not running an active job", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "MACHINE", StatusCode = "MAINTENANCE", StatusName = "Under Maintenance", Description = "Machine undergoing scheduled preventive maintenance", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "MACHINE", StatusCode = "BREAKDOWN", StatusName = "Breakdown / Repair", Description = "Machine stopped due to breakdown", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
 
             // Route Statuses
-            new() { BranchId = defaultBranch.Id, StatusGroup = "ROUTE", StatusCode = "ACTIVE", StatusName = "Active / Approved", Description = "Production route is approved for production orders", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "ROUTE", StatusCode = "DRAFT", StatusName = "Draft / In Design", Description = "Production route is being configured", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "ROUTE", StatusCode = "OBSOLETE", StatusName = "Obsolete / Deprecated", Description = "Production route no longer used", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "ROUTE", StatusCode = "ACTIVE", StatusName = "Active / Approved", Description = "Production route is approved for production orders", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "ROUTE", StatusCode = "DRAFT", StatusName = "Draft / In Design", Description = "Production route is being configured", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "ROUTE", StatusCode = "OBSOLETE", StatusName = "Obsolete / Deprecated", Description = "Production route no longer used", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
 
             // Die Statuses (DIE group)
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE", StatusCode = "ACTIVE", StatusName = "Active / In Production", Description = "Die is operational and approved for extrusion production", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE", StatusCode = "CORRECTION", StatusName = "Under Correction", Description = "Die is undergoing nitriding, polishing, or dimensional correction", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE", StatusCode = "TRIAL", StatusName = "Trial / Testing", Description = "New tooling undergoing first-off trial runs", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE", StatusCode = "WASHING", StatusName = "Under Washing / Cleaning", Description = "Die is undergoing caustic washing and cleaning", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE", StatusCode = "BROKEN", StatusName = "Broken / Damaged", Description = "Die damaged or broken during washing, handling, or trial", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE", StatusCode = "REPAIRING", StatusName = "Under Toolroom Repair", Description = "Die undergoing toolroom repair, welding, or insert re-machining", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE", StatusCode = "RETIRED", StatusName = "Retired / Decommissioned", Description = "Die reached end of life and is decommissioned", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE", StatusCode = "ACTIVE", StatusName = "Active / In Production", Description = "Die is operational and approved for extrusion production", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE", StatusCode = "CORRECTION", StatusName = "Under Correction", Description = "Die is undergoing nitriding, polishing, or dimensional correction", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE", StatusCode = "TRIAL", StatusName = "Trial / Testing", Description = "New tooling undergoing first-off trial runs", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE", StatusCode = "WASHING", StatusName = "Under Washing / Cleaning", Description = "Die is undergoing caustic washing and cleaning", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE", StatusCode = "BROKEN", StatusName = "Broken / Damaged", Description = "Die damaged or broken during washing, handling, or trial", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE", StatusCode = "REPAIRING", StatusName = "Under Toolroom Repair", Description = "Die undergoing toolroom repair, welding, or insert re-machining", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE", StatusCode = "RETIRED", StatusName = "Retired / Decommissioned", Description = "Die reached end of life and is decommissioned", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
 
             // Die Development Statuses (DIE_DEVELOPMENT group)
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_DEVELOPMENT", StatusCode = "PENDING", StatusName = "Pending", Description = "Die blueprint queued for design", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_DEVELOPMENT", StatusCode = "DRAFT", StatusName = "Draft", Description = "Die blueprint request initiated", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_DEVELOPMENT", StatusCode = "IN_DESIGN", StatusName = "In Design", Description = "CAD blueprint in progress", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_DEVELOPMENT", StatusCode = "CORRECTION", StatusName = "Under Correction", Description = "Blueprint returned from trial for design correction", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_DEVELOPMENT", StatusCode = "APPROVED", StatusName = "Approved", Description = "Blueprint approved for toolroom manufacturing", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_DEVELOPMENT", StatusCode = "COMPLETED", StatusName = "Completed", Description = "Die manufactured and registered", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_DEVELOPMENT", StatusCode = "REJECTED", StatusName = "Rejected", Description = "Development request rejected", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_DEVELOPMENT", StatusCode = "ON_HOLD", StatusName = "On Hold", Description = "Development case on hold for design modifications", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_DEVELOPMENT", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Development case cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE_DEVELOPMENT", StatusCode = "PENDING", StatusName = "Pending", Description = "Die blueprint queued for design", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
+            new() { BranchId = null, StatusGroup = "DIE_DEVELOPMENT", StatusCode = "DRAFT", StatusName = "Draft", Description = "Die blueprint request initiated", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE_DEVELOPMENT", StatusCode = "IN_DESIGN", StatusName = "In Design", Description = "CAD blueprint in progress", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE_DEVELOPMENT", StatusCode = "CORRECTION", StatusName = "Under Correction", Description = "Blueprint returned from trial for design correction", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
+            new() { BranchId = null, StatusGroup = "DIE_DEVELOPMENT", StatusCode = "APPROVED", StatusName = "Approved", Description = "Blueprint approved for toolroom manufacturing", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE_DEVELOPMENT", StatusCode = "COMPLETED", StatusName = "Completed", Description = "Die manufactured and registered", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE_DEVELOPMENT", StatusCode = "REJECTED", StatusName = "Rejected", Description = "Development request rejected", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE_DEVELOPMENT", StatusCode = "ON_HOLD", StatusName = "On Hold", Description = "Development case on hold for design modifications", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE_DEVELOPMENT", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Development case cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
 
             // Die Preparation Statuses (DIE_PREPARATION group)
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_PREPARATION", StatusCode = "PENDING", StatusName = "Pending", Description = "Toolroom preparation queued", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_PREPARATION", StatusCode = "IN_PROGRESS", StatusName = "In Progress", Description = "Machining, wire cutting or polishing in progress", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_PREPARATION", StatusCode = "CORRECTION", StatusName = "Under Correction", Description = "Toolroom correction in progress", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_PREPARATION", StatusCode = "WASHING", StatusName = "Under Washing", Description = "Die undergoing caustic washing/cleaning", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_PREPARATION", StatusCode = "TRIAL_READY", StatusName = "Trial Ready", Description = "Die preparation complete and transferred to press for trial", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_PREPARATION", StatusCode = "ON_HOLD", StatusName = "On Hold", Description = "Toolroom preparation on hold", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_PREPARATION", StatusCode = "COMPLETED", StatusName = "Completed", Description = "Toolroom preparation complete and ready for trial", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_PREPARATION", StatusCode = "APPROVED", StatusName = "Approved", Description = "Die preparation approved after trial pass", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_PREPARATION", StatusCode = "BROKEN", StatusName = "Die Broken / Scrapped", Description = "Die broken during preparation, washing or handling", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_PREPARATION", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Preparation cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE_PREPARATION", StatusCode = "PENDING", StatusName = "Pending", Description = "Toolroom preparation queued", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE_PREPARATION", StatusCode = "IN_PROGRESS", StatusName = "In Progress", Description = "Machining, wire cutting or polishing in progress", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE_PREPARATION", StatusCode = "CORRECTION", StatusName = "Under Correction", Description = "Toolroom correction in progress", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
+            new() { BranchId = null, StatusGroup = "DIE_PREPARATION", StatusCode = "WASHING", StatusName = "Under Washing", Description = "Die undergoing caustic washing/cleaning", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
+            new() { BranchId = null, StatusGroup = "DIE_PREPARATION", StatusCode = "TRIAL_READY", StatusName = "Trial Ready", Description = "Die preparation complete and transferred to press for trial", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE_PREPARATION", StatusCode = "ON_HOLD", StatusName = "On Hold", Description = "Toolroom preparation on hold", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE_PREPARATION", StatusCode = "COMPLETED", StatusName = "Completed", Description = "Toolroom preparation complete and ready for trial", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE_PREPARATION", StatusCode = "APPROVED", StatusName = "Approved", Description = "Die preparation approved after trial pass", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
+            new() { BranchId = null, StatusGroup = "DIE_PREPARATION", StatusCode = "BROKEN", StatusName = "Die Broken / Scrapped", Description = "Die broken during preparation, washing or handling", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE_PREPARATION", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Preparation cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
 
             // Die Trial Statuses (DIE_TRIAL group)
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_TRIAL", StatusCode = "PENDING", StatusName = "Pending", Description = "Die trial queued", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_TRIAL", StatusCode = "PASS", StatusName = "Passed", Description = "Trial passed - qualified for extrusion production", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_TRIAL", StatusCode = "APPROVED", StatusName = "Approved", Description = "Trial approved - die qualified for production", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_TRIAL", StatusCode = "CORRECTION", StatusName = "Correction Needed", Description = "Trial requires die correction", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_TRIAL", StatusCode = "BROKEN", StatusName = "Die Broken", Description = "Die broken during trial", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_TRIAL", StatusCode = "RETRIAL", StatusName = "Retrial", Description = "Die re-prepared and queued for retrial", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_TRIAL", StatusCode = "CONDITIONAL", StatusName = "Conditional Pass", Description = "Conditional pass - minor die polishing/correction required", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_TRIAL", StatusCode = "FAIL", StatusName = "Failed", Description = "Trial failed - profile defect or dimensional error", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "DIE_TRIAL", StatusCode = "RETEST_REQUIRED", StatusName = "Retest Required", Description = "Retest required after toolroom corrections", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE_TRIAL", StatusCode = "PENDING", StatusName = "Pending", Description = "Die trial queued", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
+            new() { BranchId = null, StatusGroup = "DIE_TRIAL", StatusCode = "PASS", StatusName = "Passed", Description = "Trial passed - qualified for extrusion production", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE_TRIAL", StatusCode = "APPROVED", StatusName = "Approved", Description = "Trial approved - die qualified for production", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
+            new() { BranchId = null, StatusGroup = "DIE_TRIAL", StatusCode = "CORRECTION", StatusName = "Correction Needed", Description = "Trial requires die correction", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
+            new() { BranchId = null, StatusGroup = "DIE_TRIAL", StatusCode = "BROKEN", StatusName = "Die Broken", Description = "Die broken during trial", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
+            new() { BranchId = null, StatusGroup = "DIE_TRIAL", StatusCode = "RETRIAL", StatusName = "Retrial", Description = "Die re-prepared and queued for retrial", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
+            new() { BranchId = null, StatusGroup = "DIE_TRIAL", StatusCode = "CONDITIONAL", StatusName = "Conditional Pass", Description = "Conditional pass - minor die polishing/correction required", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE_TRIAL", StatusCode = "FAIL", StatusName = "Failed", Description = "Trial failed - profile defect or dimensional error", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "DIE_TRIAL", StatusCode = "RETEST_REQUIRED", StatusName = "Retest Required", Description = "Retest required after toolroom corrections", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
 
             // Sales Order Statuses (SALES_ORDER group)
-            new() { BranchId = defaultBranch.Id, StatusGroup = "SALES_ORDER", StatusCode = "DRAFT", StatusName = "Draft", Description = "Sales order is in draft state", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "SALES_ORDER", StatusCode = "CONFIRMED", StatusName = "Confirmed", Description = "Sales order is confirmed and locked", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "SALES_ORDER", StatusCode = "IN_PRODUCTION", StatusName = "In Production", Description = "Order is released and in active production", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "SALES_ORDER", StatusCode = "COMPLETED", StatusName = "Completed", Description = "Sales order has been fulfilled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "SALES_ORDER", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Sales order has been cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "SALES_ORDER", StatusCode = "DRAFT", StatusName = "Draft", Description = "Sales order is in draft state", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "SALES_ORDER", StatusCode = "CONFIRMED", StatusName = "Confirmed", Description = "Sales order is confirmed and locked", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "SALES_ORDER", StatusCode = "IN_PRODUCTION", StatusName = "In Production", Description = "Order is released and in active production", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "SALES_ORDER", StatusCode = "COMPLETED", StatusName = "Completed", Description = "Sales order has been fulfilled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "SALES_ORDER", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Sales order has been cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
 
             // Order Item Statuses (ORDER_ITEM group)
-            new() { BranchId = defaultBranch.Id, StatusGroup = "ORDER_ITEM", StatusCode = "PENDING_REVIEW", StatusName = "Pending Technical Review", Description = "Order line requires engineering review", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "ORDER_ITEM", StatusCode = "FEASIBILITY_APPROVED", StatusName = "Technical Feasibility Passed", Description = "Order line has passed technical feasibility", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "ORDER_ITEM", StatusCode = "IN_PRODUCTION", StatusName = "In Production", Description = "Order line is being extruded and processed", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "ORDER_ITEM", StatusCode = "COMPLETED", StatusName = "Completed", Description = "Order line is complete", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "ORDER_ITEM", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Order line has been cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "ORDER_ITEM", StatusCode = "PENDING_REVIEW", StatusName = "Pending Technical Review", Description = "Order line requires engineering review", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "ORDER_ITEM", StatusCode = "FEASIBILITY_APPROVED", StatusName = "Technical Feasibility Passed", Description = "Order line has passed technical feasibility", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "ORDER_ITEM", StatusCode = "IN_PRODUCTION", StatusName = "In Production", Description = "Order line is being extruded and processed", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "ORDER_ITEM", StatusCode = "COMPLETED", StatusName = "Completed", Description = "Order line is complete", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "ORDER_ITEM", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Order line has been cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
 
             // Technical Feasibility Review Statuses (TECHNICAL_REVIEW group)
-            new() { BranchId = defaultBranch.Id, StatusGroup = "TECHNICAL_REVIEW", StatusCode = "PENDING", StatusName = "Pending Evaluation", Description = "Awaiting metallurgist / engineering review", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "TECHNICAL_REVIEW", StatusCode = "MANUFACTURE", StatusName = "Under Tooling Manufacture", Description = "Tooling / die manufacturing and press trial in progress", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "TECHNICAL_REVIEW", StatusCode = "PASS", StatusName = "Feasible (Passed)", Description = "Tooling, alloy, and BOM approved for production", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "TECHNICAL_REVIEW", StatusCode = "CONDITIONAL", StatusName = "Conditionally Approved", Description = "Approved with documented deviations or agreement", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "TECHNICAL_REVIEW", StatusCode = "FAIL", StatusName = "Infeasible (Failed)", Description = "Technically rejected; cannot manufacture as requested", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "TECHNICAL_REVIEW", StatusCode = "PENDING", StatusName = "Pending Evaluation", Description = "Awaiting metallurgist / engineering review", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "TECHNICAL_REVIEW", StatusCode = "MANUFACTURE", StatusName = "Under Tooling Manufacture", Description = "Tooling / die manufacturing and press trial in progress", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "TECHNICAL_REVIEW", StatusCode = "PASS", StatusName = "Feasible (Passed)", Description = "Tooling, alloy, and BOM approved for production", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "TECHNICAL_REVIEW", StatusCode = "CONDITIONAL", StatusName = "Conditionally Approved", Description = "Approved with documented deviations or agreement", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "TECHNICAL_REVIEW", StatusCode = "FAIL", StatusName = "Infeasible (Failed)", Description = "Technically rejected; cannot manufacture as requested", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
 
             // BOM Statuses (BOM_STATUS group)
-            new() { BranchId = defaultBranch.Id, StatusGroup = "BOM_STATUS", StatusCode = "DRAFT", StatusName = "Draft", Description = "BOM revision in design / draft", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "BOM_STATUS", StatusCode = "APPROVED", StatusName = "Approved", Description = "BOM revision approved for production scheduling", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "BOM_STATUS", StatusCode = "OBSOLETE", StatusName = "Obsolete", Description = "BOM revision deprecated and superseded", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "BOM_STATUS", StatusCode = "DRAFT", StatusName = "Draft", Description = "BOM revision in design / draft", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "BOM_STATUS", StatusCode = "APPROVED", StatusName = "Approved", Description = "BOM revision approved for production scheduling", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "BOM_STATUS", StatusCode = "OBSOLETE", StatusName = "Obsolete", Description = "BOM revision deprecated and superseded", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
 
             // Production Order Statuses (PRODUCTION_ORDER group)
-            new() { BranchId = defaultBranch.Id, StatusGroup = "PRODUCTION_ORDER", StatusCode = "PENDING", StatusName = "Pending", Description = "Production order queued for planning review", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "PRODUCTION_ORDER", StatusCode = "DRAFT", StatusName = "Draft", Description = "Production order planned and draft", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "PRODUCTION_ORDER", StatusCode = "RELEASED", StatusName = "Released", Description = "Released to extrusion shop floor", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "PRODUCTION_ORDER", StatusCode = "IN_PROGRESS", StatusName = "In Progress", Description = "Actively extruding on press", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "PRODUCTION_ORDER", StatusCode = "COMPLETED", StatusName = "Completed", Description = "Manufacturing order completed", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "PRODUCTION_ORDER", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Production order cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "PRODUCTION_ORDER", StatusCode = "PENDING", StatusName = "Pending", Description = "Production order queued for planning review", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
+            new() { BranchId = null, StatusGroup = "PRODUCTION_ORDER", StatusCode = "DRAFT", StatusName = "Draft", Description = "Production order planned and draft", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "PRODUCTION_ORDER", StatusCode = "RELEASED", StatusName = "Released", Description = "Released to extrusion shop floor", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "PRODUCTION_ORDER", StatusCode = "IN_PROGRESS", StatusName = "In Progress", Description = "Actively extruding on press", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "PRODUCTION_ORDER", StatusCode = "COMPLETED", StatusName = "Completed", Description = "Manufacturing order completed", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "PRODUCTION_ORDER", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Production order cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
 
             // Goods Receipt Statuses (GOODS_RECEIPT group)
-            new() { BranchId = defaultBranch.Id, StatusGroup = "GOODS_RECEIPT", StatusCode = "DRAFT", StatusName = "Draft", Description = "Inward delivery slip drafted", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "GOODS_RECEIPT", StatusCode = "RECEIVED", StatusName = "Received", Description = "Material verified and received", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "GOODS_RECEIPT", StatusCode = "PENDING_QA", StatusName = "Pending Quality Check", Description = "Awaiting incoming quality inspection before stock release", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "GOODS_RECEIPT", StatusCode = "PARTIAL_POSTED", StatusName = "Partially Accepted & Returned", Description = "Accepted quality released to stock; rejected qty routed to vendor return", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "GOODS_RECEIPT", StatusCode = "POSTED", StatusName = "Posted to Stock", Description = "Lots created and stock balances updated", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "GOODS_RECEIPT", StatusCode = "QA_REJECTED", StatusName = "Rejected by QA", Description = "Rejected during incoming QA; routed to supplier return", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "GOODS_RECEIPT", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Goods receipt cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "GOODS_RECEIPT", StatusCode = "DRAFT", StatusName = "Draft", Description = "Inward delivery slip drafted", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "GOODS_RECEIPT", StatusCode = "RECEIVED", StatusName = "Received", Description = "Material verified and received", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "GOODS_RECEIPT", StatusCode = "PENDING_QA", StatusName = "Pending Quality Check", Description = "Awaiting incoming quality inspection before stock release", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "GOODS_RECEIPT", StatusCode = "PARTIAL_POSTED", StatusName = "Partially Accepted & Returned", Description = "Accepted quality released to stock; rejected qty routed to vendor return", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "GOODS_RECEIPT", StatusCode = "POSTED", StatusName = "Posted to Stock", Description = "Lots created and stock balances updated", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "GOODS_RECEIPT", StatusCode = "QA_REJECTED", StatusName = "Rejected by QA", Description = "Rejected during incoming QA; routed to supplier return", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "GOODS_RECEIPT", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Goods receipt cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
 
             // Material Request Statuses (MATERIAL_REQUEST group)
-            new() { BranchId = defaultBranch.Id, StatusGroup = "MATERIAL_REQUEST", StatusCode = "PENDING", StatusName = "Pending", Description = "Material request pending reservation", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "MATERIAL_REQUEST", StatusCode = "DRAFT", StatusName = "Draft", Description = "Material request drafted", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "MATERIAL_REQUEST", StatusCode = "SUBMITTED", StatusName = "Submitted", Description = "Submitted for review and approval", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "MATERIAL_REQUEST", StatusCode = "APPROVED", StatusName = "Approved", Description = "Material request approved for store fulfillment", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "MATERIAL_REQUEST", StatusCode = "PARTIALLY_ISSUED", StatusName = "Partially Issued", Description = "Partial quantity issued; balance pending", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "MATERIAL_REQUEST", StatusCode = "COMPLETED", StatusName = "Completed", Description = "Material request fulfilled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "MATERIAL_REQUEST", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Material request cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "MATERIAL_REQUEST", StatusCode = "PENDING", StatusName = "Pending", Description = "Material request pending reservation", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
+            new() { BranchId = null, StatusGroup = "MATERIAL_REQUEST", StatusCode = "DRAFT", StatusName = "Draft", Description = "Material request drafted", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "MATERIAL_REQUEST", StatusCode = "SUBMITTED", StatusName = "Submitted", Description = "Submitted for review and approval", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "MATERIAL_REQUEST", StatusCode = "APPROVED", StatusName = "Approved", Description = "Material request approved for store fulfillment", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "MATERIAL_REQUEST", StatusCode = "PARTIALLY_ISSUED", StatusName = "Partially Issued", Description = "Partial quantity issued; balance pending", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
+            new() { BranchId = null, StatusGroup = "MATERIAL_REQUEST", StatusCode = "COMPLETED", StatusName = "Completed", Description = "Material request fulfilled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "MATERIAL_REQUEST", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Material request cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
 
             // Material Issue Statuses (MATERIAL_ISSUE group)
-            new() { BranchId = defaultBranch.Id, StatusGroup = "MATERIAL_ISSUE", StatusCode = "PENDING", StatusName = "Pending", Description = "Material issue queued", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "MATERIAL_ISSUE", StatusCode = "DRAFT", StatusName = "Draft", Description = "Issue memo drafted", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "MATERIAL_ISSUE", StatusCode = "ISSUED", StatusName = "Issued", Description = "Material issued and stock deducted", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "MATERIAL_ISSUE", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Material issue cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "MATERIAL_ISSUE", StatusCode = "PENDING", StatusName = "Pending", Description = "Material issue queued", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
+            new() { BranchId = null, StatusGroup = "MATERIAL_ISSUE", StatusCode = "DRAFT", StatusName = "Draft", Description = "Issue memo drafted", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "MATERIAL_ISSUE", StatusCode = "ISSUED", StatusName = "Issued", Description = "Material issued and stock deducted", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "MATERIAL_ISSUE", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Material issue cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
 
             // Material Reservation Statuses (MATERIAL_RESERVATION group)
-            new() { BranchId = defaultBranch.Id, StatusGroup = "MATERIAL_RESERVATION", StatusCode = "PENDING", StatusName = "Pending", Description = "Pending stock reservation", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "MATERIAL_RESERVATION", StatusCode = "RESERVED", StatusName = "Reserved", Description = "Material reserved for production order", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "MATERIAL_RESERVATION", StatusCode = "FULFILLED", StatusName = "Fulfilled", Description = "Reservation fulfilled upon material issue", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "MATERIAL_RESERVATION", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Reservation cancelled or released", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "MATERIAL_RESERVATION", StatusCode = "PENDING", StatusName = "Pending", Description = "Pending stock reservation", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.UtcNow, UpdatedBy = 1, UpdatedOn = DateTime.UtcNow },
+            new() { BranchId = null, StatusGroup = "MATERIAL_RESERVATION", StatusCode = "RESERVED", StatusName = "Reserved", Description = "Material reserved for production order", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "MATERIAL_RESERVATION", StatusCode = "FULFILLED", StatusName = "Fulfilled", Description = "Reservation fulfilled upon material issue", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "MATERIAL_RESERVATION", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Reservation cancelled or released", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
 
             // Lot Statuses (LOT_STATUS group)
-            new() { BranchId = defaultBranch.Id, StatusGroup = "LOT_STATUS", StatusCode = "ACTIVE", StatusName = "Active / Available", Description = "Lot is ready for issue and consumption", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "LOT_STATUS", StatusCode = "CONSUMED", StatusName = "Fully Consumed", Description = "Lot pieces have been fully consumed", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "LOT_STATUS", StatusCode = "HOLD", StatusName = "On Quality Hold", Description = "Lot held for metallurgy evaluation", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "LOT_STATUS", StatusCode = "RETURNED", StatusName = "Returned to Supplier", Description = "Lot returned to vendor due to non-conformance", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "LOT_STATUS", StatusCode = "SCRAPPED", StatusName = "Scrapped / Condemned", Description = "Lot scrapped due to quality failure", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "LOT_STATUS", StatusCode = "ACTIVE", StatusName = "Active / Available", Description = "Lot is ready for issue and consumption", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "LOT_STATUS", StatusCode = "CONSUMED", StatusName = "Fully Consumed", Description = "Lot pieces have been fully consumed", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "LOT_STATUS", StatusCode = "HOLD", StatusName = "On Quality Hold", Description = "Lot held for metallurgy evaluation", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "LOT_STATUS", StatusCode = "RETURNED", StatusName = "Returned to Supplier", Description = "Lot returned to vendor due to non-conformance", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "LOT_STATUS", StatusCode = "SCRAPPED", StatusName = "Scrapped / Condemned", Description = "Lot scrapped due to quality failure", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
 
             // Quality Check Statuses (QUALITY group)
-            new() { BranchId = defaultBranch.Id, StatusGroup = "QUALITY", StatusCode = "PENDING", StatusName = "Pending Inspection", Description = "Queued for incoming or die quality inspection", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "QUALITY", StatusCode = "IN_PROGRESS", StatusName = "Inspection In Progress", Description = "Testing / lab evaluation or staggered release in progress", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "QUALITY", StatusCode = "PASSED", StatusName = "Passed / Approved", Description = "100% quality approved and released", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "QUALITY", StatusCode = "PARTIAL_PASS", StatusName = "Partially Approved (With Return)", Description = "Accepted portion released; rejected portion returned to supplier", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "QUALITY", StatusCode = "CONDITIONAL", StatusName = "Conditionally Approved", Description = "Approved under documented engineering/management deviation", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "QUALITY", StatusCode = "REJECTED", StatusName = "Rejected / Non-Conformance", Description = "Quality rejected; routed to supplier return or die rework", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "QUALITY", StatusCode = "PENDING", StatusName = "Pending Inspection", Description = "Queued for incoming or die quality inspection", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "QUALITY", StatusCode = "IN_PROGRESS", StatusName = "Inspection In Progress", Description = "Testing / lab evaluation or staggered release in progress", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "QUALITY", StatusCode = "PASSED", StatusName = "Passed / Approved", Description = "100% quality approved and released", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "QUALITY", StatusCode = "PARTIAL_PASS", StatusName = "Partially Approved (With Return)", Description = "Accepted portion released; rejected portion returned to supplier", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "QUALITY", StatusCode = "CONDITIONAL", StatusName = "Conditionally Approved", Description = "Approved under documented engineering/management deviation", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "QUALITY", StatusCode = "REJECTED", StatusName = "Rejected / Non-Conformance", Description = "Quality rejected; routed to supplier return or die rework", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
 
             // Inward Return Statuses (INWARD_RETURN group)
-            new() { BranchId = defaultBranch.Id, StatusGroup = "INWARD_RETURN", StatusCode = "DRAFT", StatusName = "Return Draft", Description = "Return / debit advice created from QA rejection", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "INWARD_RETURN", StatusCode = "APPROVED", StatusName = "Approved for Dispatch", Description = "Supplier return authorized for gate-out", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "INWARD_RETURN", StatusCode = "DISPATCHED", StatusName = "Dispatched to Supplier", Description = "Rejected material handed over to outbound transport", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "INWARD_RETURN", StatusCode = "REPLACED", StatusName = "Replaced / Settled", Description = "Supplier replacement received or credit note settled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "INWARD_RETURN", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Return note cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "INWARD_RETURN", StatusCode = "DRAFT", StatusName = "Return Draft", Description = "Return / debit advice created from QA rejection", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "INWARD_RETURN", StatusCode = "APPROVED", StatusName = "Approved for Dispatch", Description = "Supplier return authorized for gate-out", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "INWARD_RETURN", StatusCode = "DISPATCHED", StatusName = "Dispatched to Supplier", Description = "Rejected material handed over to outbound transport", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "INWARD_RETURN", StatusCode = "REPLACED", StatusName = "Replaced / Settled", Description = "Supplier replacement received or credit note settled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "INWARD_RETURN", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Return note cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
 
             // Module 07: Production Operation Statuses
-            new() { BranchId = defaultBranch.Id, StatusGroup = "PRODUCTION_OPERATION", StatusCode = "NOT_STARTED", StatusName = "Not Started", Description = "Operation queued and awaiting start", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "PRODUCTION_OPERATION", StatusCode = "IN_PROGRESS", StatusName = "In Progress", Description = "Operation currently running on shop floor", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "PRODUCTION_OPERATION", StatusCode = "PARTIALLY_COMPLETED", StatusName = "Partially Completed", Description = "Partial batch/material completed; downstream can proceed", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "PRODUCTION_OPERATION", StatusCode = "HOLD", StatusName = "On Hold", Description = "Operation paused or on quality/tooling hold", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "PRODUCTION_OPERATION", StatusCode = "COMPLETED", StatusName = "Completed", Description = "Operation finished", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "PRODUCTION_OPERATION", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Operation cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "PRODUCTION_OPERATION", StatusCode = "NOT_STARTED", StatusName = "Not Started", Description = "Operation queued and awaiting start", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "PRODUCTION_OPERATION", StatusCode = "IN_PROGRESS", StatusName = "In Progress", Description = "Operation currently running on shop floor", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "PRODUCTION_OPERATION", StatusCode = "PARTIALLY_COMPLETED", StatusName = "Partially Completed", Description = "Partial batch/material completed; downstream can proceed", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "PRODUCTION_OPERATION", StatusCode = "HOLD", StatusName = "On Hold", Description = "Operation paused or on quality/tooling hold", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "PRODUCTION_OPERATION", StatusCode = "COMPLETED", StatusName = "Completed", Description = "Operation finished", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "PRODUCTION_OPERATION", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Operation cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
 
             // Module 07: Job Card Statuses
-            new() { BranchId = defaultBranch.Id, StatusGroup = "JOB_CARD", StatusCode = "DRAFT", StatusName = "Draft", Description = "Job card drafted", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "JOB_CARD", StatusCode = "ASSIGNED", StatusName = "Assigned", Description = "Job card assigned to operator", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "JOB_CARD", StatusCode = "IN_PROGRESS", StatusName = "In Progress", Description = "Job card execution in progress", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "JOB_CARD", StatusCode = "PARTIALLY_COMPLETED", StatusName = "Partially Completed", Description = "Partial operation execution completed", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "JOB_CARD", StatusCode = "COMPLETED", StatusName = "Completed", Description = "Job card completed", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "JOB_CARD", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Job card cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "JOB_CARD", StatusCode = "DRAFT", StatusName = "Draft", Description = "Job card drafted", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "JOB_CARD", StatusCode = "ASSIGNED", StatusName = "Assigned", Description = "Job card assigned to operator", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "JOB_CARD", StatusCode = "IN_PROGRESS", StatusName = "In Progress", Description = "Job card execution in progress", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "JOB_CARD", StatusCode = "PARTIALLY_COMPLETED", StatusName = "Partially Completed", Description = "Partial operation execution completed", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "JOB_CARD", StatusCode = "COMPLETED", StatusName = "Completed", Description = "Job card completed", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "JOB_CARD", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Job card cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
 
             // Module 07: Billet Heating Charge Statuses
-            new() { BranchId = defaultBranch.Id, StatusGroup = "BILLET_HEATING", StatusCode = "DRAFT", StatusName = "Draft", Description = "Heating charge planned", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "BILLET_HEATING", StatusCode = "HEATING", StatusName = "Heating", Description = "Billets heating in furnace", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "BILLET_HEATING", StatusCode = "SOAKED", StatusName = "Soaked / Ready", Description = "Target temperature & soak time achieved", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "BILLET_HEATING", StatusCode = "COMPLETED", StatusName = "Completed", Description = "Billet charge consumed in extrusion", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "BILLET_HEATING", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Heating charge cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "BILLET_HEATING", StatusCode = "DRAFT", StatusName = "Draft", Description = "Heating charge planned", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "BILLET_HEATING", StatusCode = "HEATING", StatusName = "Heating", Description = "Billets heating in furnace", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "BILLET_HEATING", StatusCode = "SOAKED", StatusName = "Soaked / Ready", Description = "Target temperature & soak time achieved", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "BILLET_HEATING", StatusCode = "COMPLETED", StatusName = "Completed", Description = "Billet charge consumed in extrusion", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "BILLET_HEATING", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Heating charge cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
 
             // Module 07: Extrusion Run Statuses
-            new() { BranchId = defaultBranch.Id, StatusGroup = "EXTRUSION_RUN", StatusCode = "DRAFT", StatusName = "Draft", Description = "Extrusion run scheduled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "EXTRUSION_RUN", StatusCode = "RUNNING", StatusName = "Running", Description = "Press extrusion run in progress", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "EXTRUSION_RUN", StatusCode = "HOLD", StatusName = "On Hold", Description = "Extrusion run paused", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "EXTRUSION_RUN", StatusCode = "COMPLETED", StatusName = "Completed", Description = "Extrusion run completed", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "EXTRUSION_RUN", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Extrusion run cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "EXTRUSION_RUN", StatusCode = "DRAFT", StatusName = "Draft", Description = "Extrusion run scheduled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "EXTRUSION_RUN", StatusCode = "RUNNING", StatusName = "Running", Description = "Press extrusion run in progress", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "EXTRUSION_RUN", StatusCode = "HOLD", StatusName = "On Hold", Description = "Extrusion run paused", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "EXTRUSION_RUN", StatusCode = "COMPLETED", StatusName = "Completed", Description = "Extrusion run completed", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "EXTRUSION_RUN", StatusCode = "CANCELLED", StatusName = "Cancelled", Description = "Extrusion run cancelled", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
 
             // Module 07: Production Batch Statuses
-            new() { BranchId = defaultBranch.Id, StatusGroup = "PRODUCTION_BATCH", StatusCode = "WIP", StatusName = "Work In Progress", Description = "Batch currently in WIP processing", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "PRODUCTION_BATCH", StatusCode = "QUALITY_HOLD", StatusName = "Quality Hold", Description = "Batch held for QA inspection", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "PRODUCTION_BATCH", StatusCode = "RELEASED", StatusName = "Released", Description = "Batch cleared and released", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "PRODUCTION_BATCH", StatusCode = "COMPLETED", StatusName = "Completed", Description = "Batch finished", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "PRODUCTION_BATCH", StatusCode = "SCRAPPED", StatusName = "Scrapped", Description = "Batch scrapped", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "PRODUCTION_BATCH", StatusCode = "WIP", StatusName = "Work In Progress", Description = "Batch currently in WIP processing", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "PRODUCTION_BATCH", StatusCode = "QUALITY_HOLD", StatusName = "Quality Hold", Description = "Batch held for QA inspection", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "PRODUCTION_BATCH", StatusCode = "RELEASED", StatusName = "Released", Description = "Batch cleared and released", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "PRODUCTION_BATCH", StatusCode = "COMPLETED", StatusName = "Completed", Description = "Batch finished", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "PRODUCTION_BATCH", StatusCode = "SCRAPPED", StatusName = "Scrapped", Description = "Batch scrapped", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
 
             // Module 07: Production Output Statuses
-            new() { BranchId = defaultBranch.Id, StatusGroup = "PRODUCTION_OUTPUT", StatusCode = "PENDING", StatusName = "Pending", Description = "Pending output/inspection from cutting", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "PRODUCTION_OUTPUT", StatusCode = "STAGED", StatusName = "Staged", Description = "Output staged at machine/bay", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "PRODUCTION_OUTPUT", StatusCode = "POSTED", StatusName = "Posted", Description = "Output posted to batch/inventory", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, StatusGroup = "PRODUCTION_OUTPUT", StatusCode = "HOLD", StatusName = "On Hold", Description = "Output on quality hold", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now }
+            new() { BranchId = null, StatusGroup = "PRODUCTION_OUTPUT", StatusCode = "PENDING", StatusName = "Pending", Description = "Pending output/inspection from cutting", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "PRODUCTION_OUTPUT", StatusCode = "STAGED", StatusName = "Staged", Description = "Output staged at machine/bay", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "PRODUCTION_OUTPUT", StatusCode = "POSTED", StatusName = "Posted", Description = "Output posted to batch/inventory", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
+            new() { BranchId = null, StatusGroup = "PRODUCTION_OUTPUT", StatusCode = "HOLD", StatusName = "On Hold", Description = "Output on quality hold", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now }
         };
 
         var allActiveBranches = await context.Branch.Where(c => !c.IsDelete).ToListAsync();
+
+        // Seed global default statuses (BranchId = null) so all modules have statuses even with zero branches
+        foreach (var defStatus in defaultStatuses)
+        {
+            var matched = existingStatuses.FirstOrDefault(s =>
+                s.BranchId == null &&
+                string.Equals(s.StatusGroup, defStatus.StatusGroup, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(s.StatusCode, defStatus.StatusCode, StringComparison.OrdinalIgnoreCase));
+
+            if (matched == null)
+            {
+                await context.StatusMaster.AddAsync(new StatusMaster
+                {
+                    CompanyId = defaultCompany.Id,
+                    BranchId = null,
+                    StatusGroup = defStatus.StatusGroup,
+                    StatusCode = defStatus.StatusCode,
+                    StatusName = defStatus.StatusName,
+                    Description = defStatus.Description,
+                    IsActive = defStatus.IsActive,
+                    IsDelete = defStatus.IsDelete,
+                    CreatedBy = 1,
+                    CreatedOn = DateTime.Now,
+                    UpdatedBy = 1,
+                    UpdatedOn = DateTime.Now
+                });
+            }
+        }
+
         foreach (var comp in allActiveBranches)
         {
             foreach (var defStatus in defaultStatuses)
@@ -944,6 +990,7 @@ public static class DatabaseSeeder
                 {
                     await context.StatusMaster.AddAsync(new StatusMaster
                     {
+                        CompanyId = comp.CompanyId,
                         BranchId = comp.Id,
                         StatusGroup = defStatus.StatusGroup,
                         StatusCode = defStatus.StatusCode,
@@ -961,79 +1008,6 @@ public static class DatabaseSeeder
         }
         await context.SaveChangesAsync();
 
-        // 12. Seed Units of Measure (for all active branches)
-        foreach (var comp in allActiveBranches)
-        {
-            await SeedStandardUomsForBranchAsync(context, comp.Id);
-        }
-
-        // 13. Seed Machine Types (only if not present)
-        var existingMachineTypes = await context.MachineType.ToListAsync();
-        var defaultMachineTypes = new List<MachineType>
-        {
-            new() { BranchId = defaultBranch.Id, MachineTypeCode = "EXTRUSION", MachineTypeName = "Extrusion Press", Description = "Hydraulic aluminium extrusion press line", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, MachineTypeCode = "AGING", MachineTypeName = "Aging Oven", Description = "Artificial thermal aging furnace for aluminium profiles", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, MachineTypeCode = "ANODIZING", MachineTypeName = "Anodizing Plant Line", Description = "Surface treatment anodizing dip line", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now },
-            new() { BranchId = defaultBranch.Id, MachineTypeCode = "POWDER", MachineTypeName = "Powder Coating Plant", Description = "Electrostatic powder coating and curing conveyor", IsActive = true, IsDelete = false, CreatedBy = 1, CreatedOn = DateTime.Now, UpdatedBy = 1, UpdatedOn = DateTime.Now }
-        };
-
-        foreach (var defMt in defaultMachineTypes)
-        {
-            var matched = existingMachineTypes.FirstOrDefault(mt => string.Equals(mt.MachineTypeCode, defMt.MachineTypeCode, StringComparison.OrdinalIgnoreCase));
-            if (matched == null)
-            {
-                await context.MachineType.AddAsync(defMt);
-            }
-        }
-        await context.SaveChangesAsync();
-
-        // 14. Seed Default Quality Defect Reason Codes (per active branch, branch-wide PlantId = null)
-        var existingReasons = await context.ReasonCode.ToListAsync();
-        var reasonTemplates = new List<(string Type, string Code, string Name, string Desc)>
-        {
-            ("INWARD_QA", "ALLOY_MISMATCH", "Chemical / Alloy Out of Spec", "Spectrometer or MTC alloy composition out of AA tolerance"),
-            ("INWARD_QA", "DIM_VARIATION", "Diameter / Length Out of Spec", "Billet diameter or cut length outside press container tolerance"),
-            ("INWARD_QA", "CRACK_POROSITY", "Cracks / Internal Porosity (UT Fail)", "Ultrasonic test failure, surface cracks, or piping defect"),
-            ("INWARD_QA", "SURFACE_DEFECT", "Heavy Oxide / Oil / Moisture", "Contaminated billet surface unsafe for preheating"),
-            ("INWARD_QA", "NO_MTC", "Missing / Invalid Test Certificate", "Mill Test Certificate missing or mismatched with heat number"),
-            ("INWARD_QA", "PKG_DAMAGED", "Damaged / Defective Packaging", "Damaged, wet, or wrong specification packing material"),
-            ("DIE_QA", "HARDNESS_OOS", "Die Hardness (HRC) Out of Spec", "H13 heat treatment hardness outside 46-50 HRC specification"),
-            ("DIE_QA", "CMM_CAVITY_ERR", "CMM Aperture / Cavity Deviation", "Aperture dimensions exceed profile drawing tolerances"),
-            ("DIE_QA", "BEARING_RELIEF_ERR", "Bearing Land / Relief Error", "Bearing length, choke, or relief angle out of blueprint spec"),
-            ("DIE_QA", "UT_CRACK_DIE", "Steel Block Subsurface Crack", "Ultrasonic flaw or EDM stress crack detected on die block"),
-            ("DIE_QA", "NITRIDING_DEFECT", "Nitriding Case Depth Defective", "Insufficient or peeling nitrided layer"),
-            ("DIE_QA", "WALL_THICKNESS_ERR", "Trial Profile Wall / Surface Defect", "First-off trial sample failed wall thickness or surface die lines")
-        };
-
-        foreach (var comp in allActiveBranches)
-        {
-            foreach (var r in reasonTemplates)
-            {
-                var matched = existingReasons.FirstOrDefault(x =>
-                    x.BranchId == comp.Id &&
-                    string.Equals(x.Code, r.Code, StringComparison.OrdinalIgnoreCase));
-
-                if (matched == null)
-                {
-                    await context.ReasonCode.AddAsync(new ReasonCode
-                    {
-                        BranchId = comp.Id,
-                        PlantId = null,
-                        ReasonType = r.Type,
-                        Code = r.Code,
-                        ReasonName = r.Name,
-                        Description = r.Desc,
-                        IsActive = true,
-                        IsDelete = false,
-                        CreatedBy = 1,
-                        CreatedOn = DateTime.Now,
-                        UpdatedBy = 1,
-                        UpdatedOn = DateTime.Now
-                    });
-                }
-            }
-        }
-        await context.SaveChangesAsync();
         await EnsureProductionFormsAsync(context);
     }
 

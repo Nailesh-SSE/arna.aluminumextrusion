@@ -24,9 +24,7 @@
 @if (IsCheckingAuth)
 {
     <div class="d-flex align-items-center justify-content-center min-vh-50 py-5">
-        <div class="spinner-border text-primary" role="status">
-            <span class="visually-hidden">Checking authorization...</span>
-        </div>
+        <ArnaLoader Variant="page" Size="md" Text="Checking authorization..." />
     </div>
 }
 else if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (IsCreate && !CanCreatePage))
@@ -66,9 +64,7 @@ else
         @if (isLoading)
         {
             <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
-                <div class="spinner-border text-primary" role="status">
-                    <span class="visually-hidden">Loading preparation details...</span>
-                </div>
+                <ArnaLoader Variant="page" Size="md" Text="Loading preparation details..." />
             </div>
         }
         else if (notFound)

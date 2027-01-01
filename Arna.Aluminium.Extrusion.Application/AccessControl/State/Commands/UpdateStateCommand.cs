@@ -26,16 +26,17 @@ public class UpdateStateCommandHandler : IRequestHandler<UpdateStateCommand, Res
         if (entity == null || entity.IsDelete)
             return Result.Failure("State not found.");
 
+        int? targetBranchId = request.Dto.BranchId > 0 ? request.Dto.BranchId : null;
         var exists = await _context.State
             .AnyAsync(s => s.Id != request.Dto.Id &&
-                           s.BranchId == request.Dto.BranchId &&
+                           s.BranchId == targetBranchId &&
                            s.StateCode.ToLower() == request.Dto.StateCode.Trim().ToLower() &&
                            !s.IsDelete, cancellationToken);
 
         if (exists)
             return Result.Failure("A State with this code already exists for the branch.");
 
-        entity.BranchId = request.Dto.BranchId;
+        entity.BranchId = targetBranchId;
         if (!string.IsNullOrWhiteSpace(request.Dto.CountryCode))
         {
             entity.CountryCode = request.Dto.CountryCode.Trim().ToUpper();

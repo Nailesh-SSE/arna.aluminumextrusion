@@ -16,7 +16,7 @@
 
 <PageTitle>Log Production Rejection - Arna Aluminium ERP</PageTitle>
 
-@if (IsCheckingAuth) { <div class="d-flex justify-content-center py-5"><div class="spinner-border text-primary"></div></div> }
+@if (IsCheckingAuth) { <ArnaLoader Variant="page" Size="md" Text="Checking authorization..." /> }
 else if (!HasAccess) { <AccessDenied ReturnUrl="/productionoutput" ButtonText="Back" /> }
 else
 {

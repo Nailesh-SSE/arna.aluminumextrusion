@@ -45,7 +45,7 @@ public class CheckLoginUserQueryHandler : IRequestHandler<CheckLoginUserQuery, L
 
         bool isGlobal = user.IsGlobal || (role != null && (role.Id == 1 || string.Equals(role.RoleName, "SuperAdmin", StringComparison.OrdinalIgnoreCase)));
 
-        int? companyId = user.CompanyId > 0 ? user.CompanyId : null;
+        int? companyId = isGlobal ? null : (user.CompanyId > 0 ? user.CompanyId : null);
         string companyName = string.Empty;
         var allowedBranchIds = new List<int>();
         List<Domain.Entities.AccessControl.Branch> companyBranches = new();
@@ -64,26 +64,20 @@ public class CheckLoginUserQueryHandler : IRequestHandler<CheckLoginUserQuery, L
             allowedBranchIds = companyBranches.Select(c => c.Id).ToList();
         }
 
-        int branchId = user.BranchId ?? mapping?.BranchId ?? 0;
+        int branchId = isGlobal ? 0 : (user.BranchId ?? mapping?.BranchId ?? 0);
         if (!isGlobal && branchId <= 0 && !companyBranches.Any())
             return null;
-        if (branchId <= 0 && isGlobal)
-        {
-            branchId = await _context.Branch.AsNoTracking()
-                .Where(c => !c.IsDelete && c.IsActive)
-                .OrderBy(c => c.Id)
-                .Select(c => c.Id)
-                .FirstOrDefaultAsync(cancellationToken);
-        }
         if (companyBranches.Any() && !allowedBranchIds.Contains(branchId))
         {
             branchId = companyBranches.First().Id;
         }
 
-        var branch = companyBranches.FirstOrDefault(c => c.Id == branchId)
-            ?? await _context.Branch.AsNoTracking().FirstOrDefaultAsync(c => c.Id == branchId && !c.IsDelete && c.IsActive, cancellationToken);
+        var branch = isGlobal
+            ? null
+            : (companyBranches.FirstOrDefault(c => c.Id == branchId)
+                ?? await _context.Branch.AsNoTracking().FirstOrDefaultAsync(c => c.Id == branchId && !c.IsDelete && c.IsActive, cancellationToken));
 
-        if (!companyId.HasValue && branch?.CompanyId > 0)
+        if (!isGlobal && !companyId.HasValue && branch?.CompanyId > 0)
         {
             companyId = branch.CompanyId;
             companyName = await _context.Company.AsNoTracking()
@@ -313,7 +307,7 @@ public class CheckLoginUserQueryHandler : IRequestHandler<CheckLoginUserQuery, L
             RoleId = roleId,
             RoleName = role?.RoleName ?? (isGlobal ? "SuperAdmin" : "User"),
             BranchId = branchId,
-            BranchName = branch?.Name ?? "Arna Aluminium Extrusion Pvt Ltd",
+            BranchName = branch?.Name ?? (isGlobal ? "All Branches (Global)" : string.Empty),
             IsLoginAllowed = user.IsLoginAllowed,
             IsDisplayMachine = false,
             IsGlobal = isGlobal,

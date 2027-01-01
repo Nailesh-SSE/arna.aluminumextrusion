@@ -17,8 +17,8 @@ public class GetBranchByUserIdQueryHandler : IRequestHandler<GetBranchByUserIdQu
     {
         var branchIds = await _context.UsersInRole
             .AsNoTracking()
-            .Where(ur => ur.UserId == request.UserId && !ur.IsDelete && ur.IsActive)
-            .Select(ur => ur.BranchId)
+            .Where(ur => ur.UserId == request.UserId && !ur.IsDelete && ur.IsActive && ur.BranchId.HasValue)
+            .Select(ur => ur.BranchId!.Value)
             .Distinct()
             .ToListAsync(cancellationToken);
 

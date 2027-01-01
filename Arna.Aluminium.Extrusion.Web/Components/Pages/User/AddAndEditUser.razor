@@ -46,9 +46,7 @@ else
         @if (isLoading)
         {
             <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
-                <div class="spinner-border text-primary" role="status">
-                    <span class="visually-hidden">Loading user details...</span>
-                </div>
+                <ArnaLoader Variant="page" Size="md" Text="Loading user details..." />
             </div>
         }
         else if (notFound)
@@ -156,121 +154,38 @@ else
                         </div>
                     </div>
 
-                    <!-- SECTION 3: Company, Branch, Role & Access Scope -->
+                    <!-- SECTION 3: Access Scope, Company, Branch & Security Role -->
                     <div class="erp-section-card">
                         <div class="d-flex align-items-center gap-2 mb-3 fw-bold text-dark" style="font-size: 0.9375rem;">
                             <i class="bi bi-shield-lock text-dark"></i>
-                            <span>Company, Branch, Security Role &amp; Access Scope</span>
+                            <span>Access Scope, Organization &amp; Security Role</span>
                         </div>
                         <div class="row g-3">
 
-                            @if (ShouldDisplayCompanyField || ShouldDisplayBranchField)
-                            {
-                                <!-- Company (Selected FIRST) -->
-                                <div class="col-12 col-md-4">
-                                    <label class="form-label">
-                                        Company
-                                        @if (!model.IsGlobal)
-                                        {
-                                            <span class="text-danger">*</span>
-                                        }
-                                    </label>
-                                    @if (UserSessionState.IsGlobal)
-                                    {
-                                        <SearchableSelect TValue="int?"
-                                                          Value="@model.CompanyId"
-                                                          ValueChanged="OnCompanySelectedAsync"
-                                                          Options="@(companyList.Select(h => new SelectOption<int?>(h.Id, $"{h.CompanyName} ({h.CompanyCode})")))"
-                                                          Placeholder="-- Select Company First --"
-                                                          Disabled="@model.IsGlobal"
-                                                          AllowClear="false" />
-                                    }
-                                    else
-                                    {
-                                        <input type="text" class="form-control bg-light" value="@(string.IsNullOrWhiteSpace(model.CompanyName) ? UserSessionState.CompanyName : model.CompanyName)" readonly disabled />
-                                    }
-                                </div>
-                            }
-
-                            @if (ShouldDisplayBranchField)
-                            {
-                                <!-- Branch (Selected SECOND based on Company) -->
-                                <div class="col-12 col-md-4">
-                                    <label class="form-label">
-                                        Branch
-                                        @if (!model.IsGlobal)
-                                        {
-                                            <span class="text-danger">*</span>
-                                        }
-                                    </label>
-                                    @if (UserSessionState.IsGlobal || UserSessionState.IsCompanyScoped)
-                                    {
-                                        <SearchableSelect TValue="int?"
-                                                          Value="@model.BranchId"
-                                                          OnChange="OnBranchSelectedAsync"
-                                                          For="@(() => model.BranchId)"
-                                                          Options="@(FilteredBranchList.Select(comp => new SelectOption<int?>(comp.Id, comp.BranchName)))"
-                                                          Placeholder="@(FilteredBranchList.Any() ? "-- Select Branch --" : "No branches for selected company")"
-                                                          Disabled="@model.IsGlobal"
-                                                          AllowClear="false" />
-                                    }
-                                    else
-                                    {
-                                        <input type="text" class="form-control bg-light" value="@UserSessionState.BranchName" readonly disabled />
-                                    }
-                                    <div class="text-danger small mt-1">
-                                        <ValidationMessage For="@(() => model.BranchId)" />
-                                    </div>
-                                </div>
-                            }
-
-                            <!-- Role (Selected THIRD based on Branch) -->
-                            <div class="col-12 col-md-4">
-                                <label class="form-label">Security Role <span class="text-danger">*</span></label>
-                                <SearchableSelect TValue="int"
-                                                  @bind-Value="model.RoleId"
-                                                  For="@(() => model.RoleId)"
-                                                  Options="@(roleList.Select(r => new SelectOption<int>(r.Id, r.RoleName)))"
-                                                  Placeholder="-- Select Role --" />
-                                <div class="text-danger small mt-1">
-                                    <ValidationMessage For="@(() => model.RoleId)" />
-                                </div>
-                            </div>
-
-                            <!-- User Type -->
-                            <div class="col-12 col-md-4">
-                                <label class="form-label">User Type</label>
-                                <SearchableSelect TValue="string"
-                                                  @bind-Value="model.UserType"
-                                                  Options="@userTypeOptions"
-                                                  Placeholder="-- Select User Type --"
-                                                  AllowClear="false" />
-                                <small class="text-muted d-block mt-1">Operational classification for user account.</small>
-                            </div>
-
-                            <!-- Access Scope -->
+                            <!-- 1. Access Scope (FIRST) -->
                             <div class="col-12 col-md-4">
                                 <label class="form-label">Access Scope <span class="text-danger">*</span></label>
                                 @if (model.IsGlobal)
                                 {
-                                    <input type="text" class="form-control text-muted" value="Global (All Branches & Plants)" readonly disabled />
+                                    <input type="text" class="form-control bg-light text-muted" value="Global (All Companies, Branches & Plants)" readonly disabled />
                                 }
                                 else if (!ShouldDisplayPlantField)
                                 {
-                                    <input type="text" class="form-control text-muted" value="Plant Restricted" readonly disabled />
+                                    <input type="text" class="form-control bg-light text-muted" value="Plant Restricted" readonly disabled />
                                 }
                                 else
                                 {
                                     <SearchableSelect TValue="AccessScope"
                                                       Value="@model.AccessScope"
-                                                      OnChange="OnAccessScopeSelected"
+                                                      OnChange="OnAccessScopeSelectedAsync"
                                                       Options="@accessScopeOptions"
-                                                      Placeholder="-- Select Scope --" />
+                                                      Placeholder="-- Select Scope --"
+                                                      AllowClear="false" />
                                 }
                                 <small class="text-muted d-block mt-1">
                                     @if (model.IsGlobal)
                                     {
-                                        <span>Global Administrators access all branches and plants.</span>
+                                        <span>Global Administrators access all companies, branches, and plants.</span>
                                     }
                                     else if (!ShouldDisplayPlantField)
                                     {
@@ -289,6 +204,76 @@ else
                                         <span>User is restricted to the specific plant(s) selected below.</span>
                                     }
                                 </small>
+                            </div>
+
+                            <!-- 2. Company (shown for Company, Branch & Plant scopes when not Global) -->
+                            @if (!model.IsGlobal && (ShouldDisplayCompanyField || ShouldDisplayBranchField))
+                            {
+                                <div class="col-12 col-md-4">
+                                    <label class="form-label">Company <span class="text-danger">*</span></label>
+                                    @if (UserSessionState.IsGlobal)
+                                    {
+                                        <SearchableSelect TValue="int?"
+                                                          Value="@model.CompanyId"
+                                                          ValueChanged="OnCompanySelectedAsync"
+                                                          Options="@(companyList.Select(h => new SelectOption<int?>(h.Id, $"{h.CompanyName} ({h.CompanyCode})")))"
+                                                          Placeholder="-- Select Company --"
+                                                          AllowClear="false" />
+                                    }
+                                    else
+                                    {
+                                        <input type="text" class="form-control bg-light" value="@(string.IsNullOrWhiteSpace(model.CompanyName) ? UserSessionState.CompanyName : model.CompanyName)" readonly disabled />
+                                    }
+                                </div>
+                            }
+
+                            <!-- 3. Branch (shown ONLY for Branch & Plant scopes) -->
+                            @if (!model.IsGlobal && (model.AccessScope == AccessScope.Branch || model.AccessScope == AccessScope.Plant) && ShouldDisplayBranchField)
+                            {
+                                <div class="col-12 col-md-4">
+                                    <label class="form-label">Branch <span class="text-danger">*</span></label>
+                                    @if (UserSessionState.IsGlobal || UserSessionState.IsCompanyScoped)
+                                    {
+                                        <SearchableSelect TValue="int?"
+                                                          Value="@model.BranchId"
+                                                          OnChange="OnBranchSelectedAsync"
+                                                          For="@(() => model.BranchId)"
+                                                          Options="@(FilteredBranchList.Select(comp => new SelectOption<int?>(comp.Id, comp.BranchName)))"
+                                                          Placeholder="@(FilteredBranchList.Any() ? "-- Select Branch --" : "No branches for selected company")"
+                                                          AllowClear="false" />
+                                    }
+                                    else
+                                    {
+                                        <input type="text" class="form-control bg-light" value="@UserSessionState.BranchName" readonly disabled />
+                                    }
+                                    <div class="text-danger small mt-1">
+                                        <ValidationMessage For="@(() => model.BranchId)" />
+                                    </div>
+                                </div>
+                            }
+
+                            <!-- 4. Security Role (filtered by selected Company/Branch) -->
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">Security Role <span class="text-danger">*</span></label>
+                                <SearchableSelect TValue="int"
+                                                  @bind-Value="model.RoleId"
+                                                  For="@(() => model.RoleId)"
+                                                  Options="@(roleList.Select(r => new SelectOption<int>(r.Id, r.RoleName)))"
+                                                  Placeholder="-- Select Role --" />
+                                <div class="text-danger small mt-1">
+                                    <ValidationMessage For="@(() => model.RoleId)" />
+                                </div>
+                            </div>
+
+                            <!-- 5. User Type -->
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">User Type</label>
+                                <SearchableSelect TValue="string"
+                                                  @bind-Value="model.UserType"
+                                                  Options="@userTypeOptions"
+                                                  Placeholder="-- Select User Type --"
+                                                  AllowClear="false" />
+                                <small class="text-muted d-block mt-1">Operational classification for user account.</small>
                             </div>
                         </div>
                     </div>
@@ -313,7 +298,7 @@ else
                             @if (isLoadingPlants)
                             {
                                 <div class="d-flex align-items-center gap-2 text-muted small py-2">
-                                    <span class="spinner-border spinner-border-sm text-primary" role="status"></span>
+                                    <ArnaLoader Variant="icon" Size="xs" Color="brand" Text="Loading..." />
                                     <span>Loading branch plants...</span>
                                 </div>
                             }
@@ -518,13 +503,24 @@ else
     private void FilterRolesForCurrentBranch()
     {
         int targetCompId = model.BranchId ?? UserSessionState.BranchId;
+        int? targetCompanyId = model.CompanyId;
         if (!UserSessionState.IsGlobal)
         {
-            roleList = allRoles.Where(r => r.Id != 1 && r.BranchId.HasValue && r.BranchId.Value == UserSessionState.BranchId).ToList();
+            roleList = allRoles.Where(r =>
+                r.Id != 1 &&
+                (
+                    (r.BranchId.HasValue && r.BranchId.Value == targetCompId) ||
+                    (targetCompanyId.HasValue && r.CompanyId == targetCompanyId.Value && (!r.BranchId.HasValue || r.BranchId.Value <= 0)) ||
+                    r.IsGlobalRole
+                )).ToList();
         }
         else
         {
-            roleList = allRoles.Where(r => r.BranchId == null || r.BranchId <= 0 || r.BranchId == targetCompId).ToList();
+            roleList = allRoles.Where(r =>
+                r.IsGlobalRole ||
+                (targetCompanyId.HasValue && r.CompanyId == targetCompanyId.Value && (!r.BranchId.HasValue || r.BranchId.Value <= 0)) ||
+                (targetCompId > 0 && r.BranchId == targetCompId) ||
+                (!r.BranchId.HasValue || r.BranchId <= 0)).ToList();
         }
 
         if (roleList.Any() && !roleList.Any(r => r.Id == model.RoleId))
@@ -574,6 +570,15 @@ else
         model.CompanyId = newCompanyId > 0 ? newCompanyId : null;
         model.CompanyName = companyList.FirstOrDefault(c => c.Id == model.CompanyId)?.CompanyName ?? string.Empty;
 
+        if (model.AccessScope == AccessScope.Company)
+        {
+            model.BranchId = null;
+            model.SelectedPlantIds.Clear();
+            plantList = new();
+            FilterRolesForCurrentBranch();
+            return;
+        }
+
         var matchingBranches = FilteredBranchList.ToList();
         var nextBranchId = matchingBranches.FirstOrDefault()?.Id;
         await OnBranchSelectedAsync(nextBranchId);
@@ -582,8 +587,15 @@ else
     private async Task OnBranchSelectedAsync(int? newBranchId)
     {
         model.BranchId = newBranchId;
-        model.SelectedPlantIds = new() { 0 };
-        model.AccessScope = AccessScope.Branch;
+        if (model.AccessScope == AccessScope.Plant)
+        {
+            model.SelectedPlantIds = new() { 0 };
+        }
+        else
+        {
+            model.SelectedPlantIds.Clear();
+        }
+
         FilterRolesForCurrentBranch();
         if (newBranchId.HasValue && newBranchId.Value > 0)
             await LoadPlantsForBranch(newBranchId.Value);
@@ -650,13 +662,55 @@ else
 
     // ─── AccessScope & Plant pickers ─────────────────────────────────────────
 
-    private void OnAccessScopeSelected(AccessScope scope)
+    private async Task OnAccessScopeSelectedAsync(AccessScope scope)
     {
         model.AccessScope = scope;
-        if (scope == AccessScope.Plant && !model.SelectedPlantIds.Any())
-            model.SelectedPlantIds = new() { 0 };
-        else if (scope == AccessScope.Branch)
+
+        if (scope == AccessScope.Company)
+        {
+            model.BranchId = null;
             model.SelectedPlantIds.Clear();
+            plantList = new();
+            FilterRolesForCurrentBranch();
+            return;
+        }
+
+        // Branch or Plant scope: ensure a valid branch for the selected company is selected
+        if (UserSessionState.IsGlobal || UserSessionState.IsCompanyScoped)
+        {
+            var matchingBranches = FilteredBranchList.ToList();
+            if (!model.BranchId.HasValue || model.BranchId.Value <= 0 || !matchingBranches.Any(b => b.Id == model.BranchId.Value))
+            {
+                model.BranchId = matchingBranches.FirstOrDefault()?.Id;
+            }
+        }
+        else
+        {
+            model.BranchId = UserSessionState.BranchId;
+        }
+
+        FilterRolesForCurrentBranch();
+
+        if (scope == AccessScope.Plant)
+        {
+            if (model.BranchId.HasValue && model.BranchId.Value > 0)
+            {
+                await LoadPlantsForBranch(model.BranchId.Value);
+            }
+            else
+            {
+                plantList = new();
+            }
+
+            if (!model.SelectedPlantIds.Any())
+            {
+                model.SelectedPlantIds = new() { 0 };
+            }
+        }
+        else
+        {
+            model.SelectedPlantIds.Clear();
+        }
     }
 
     private List<PlantDto> GetAvailablePlantsForRow(int rowIndex)
@@ -714,7 +768,9 @@ else
                     EmailId     = u.EmailId,
                     ContactNo   = u.ContactNo,
                     RoleId      = u.RoleId,
-                    BranchId   = u.BranchId > 0 ? u.BranchId : UserSessionState.BranchId,
+                    BranchId   = (u.IsGlobal || u.AccessScope == AccessScope.Company)
+                        ? null
+                        : (u.BranchId > 0 ? u.BranchId : UserSessionState.BranchId),
                     CompanyId = u.CompanyId,
                     CompanyName = u.CompanyName ?? string.Empty,
                     IsGlobal    = u.IsGlobal,
@@ -782,14 +838,16 @@ else
         }
 
         // Validate Company selection for non-global users when selectable
-        if (!model.IsGlobal && model.AccessScope == AccessScope.Company && (!model.CompanyId.HasValue || model.CompanyId.Value <= 0))
+        if (!model.IsGlobal && (!model.CompanyId.HasValue || model.CompanyId.Value <= 0) && UserSessionState.IsGlobal)
         {
-            errorMessage = "Please select a Company for Company-level access scope.";
+            errorMessage = "Please select a Company.";
             return;
         }
-        if (!model.IsGlobal && UserSessionState.IsGlobal && (!model.CompanyId.HasValue || model.CompanyId.Value <= 0))
+
+        // Validate Branch selection for Branch/Plant scope
+        if (!model.IsGlobal && (model.AccessScope == AccessScope.Branch || model.AccessScope == AccessScope.Plant) && (!model.BranchId.HasValue || model.BranchId.Value <= 0))
         {
-            errorMessage = "Please select a Company before selecting a Branch.";
+            errorMessage = "Please select a Branch.";
             return;
         }
 
@@ -828,7 +886,7 @@ else
             }
 
             // Resolve effective branch
-            int? effectiveBranchId = model.IsGlobal
+            int? effectiveBranchId = (model.IsGlobal || model.AccessScope == AccessScope.Company)
                 ? null
                 : ((UserSessionState.IsGlobal || UserSessionState.IsCompanyScoped) ? model.BranchId : UserSessionState.BranchId);
 

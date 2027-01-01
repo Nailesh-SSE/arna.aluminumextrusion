@@ -22,7 +22,12 @@ public class StatusMasterController : ControllerBase
         var (effBranchId, _) = Request.ResolveScope(branchId, 0);
         var result = await _sender.Send(new GetAllStatusMastersQuery(effBranchId, group));
         var allowedBranchIds = await Request.ResolveCompanyBranchIdsAsync(effBranchId, companyId);
-        return Ok(result.FilterByCompanyBranches(allowedBranchIds, x => x.BranchId));
+        if (allowedBranchIds != null)
+        {
+            var set = allowedBranchIds.ToHashSet();
+            result = result.Where(x => x.BranchId <= 0 || set.Contains(x.BranchId)).ToList();
+        }
+        return Ok(result);
     }
 
     [HttpGet("{id:int}")]

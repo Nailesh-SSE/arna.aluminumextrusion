@@ -46,9 +46,7 @@ else
         @if (isLoading)
         {
             <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
-                <div class="spinner-border text-primary" role="status">
-                    <span class="visually-hidden">Loading...</span>
-                </div>
+                <ArnaLoader Variant="page" Size="md" Text="Loading..." />
             </div>
         }
         else if (notFound)
@@ -150,7 +148,7 @@ else
                         <button type="submit" class="btn-modern-primary" disabled="@isSaving">
                             @if (isSaving)
                             {
-                                <span class="spinner-border spinner-border-sm me-1"></span>
+                                <ArnaLoader Variant="icon" Size="xs" Color="white" CssClass="me-1" Text="Loading..." />
                             }
                             <i class="bi bi-check-lg"></i> @(IsEdit ? "Update" : "Save")
                         </button>

@@ -23,17 +23,33 @@ public class CreateRoleCommandHandler : IRequestHandler<CreateRoleCommand, Resul
 
     public async Task<Result<int>> Handle(CreateRoleCommand request, CancellationToken cancellationToken)
     {
-        if (!request.Dto.BranchId.HasValue || request.Dto.BranchId.Value <= 0)
-            return Result<int>.Failure("Branch is required. Global scope is reserved exclusively for the system Super Administrator.");
+        int? companyId = (request.Dto.CompanyId.HasValue && request.Dto.CompanyId.Value > 0) ? request.Dto.CompanyId.Value : null;
+        int? branchId = (request.Dto.BranchId.HasValue && request.Dto.BranchId.Value > 0) ? request.Dto.BranchId.Value : null;
+        int? plantId = (request.Dto.PlantId.HasValue && request.Dto.PlantId.Value > 0) ? request.Dto.PlantId.Value : null;
 
-        int branchId = request.Dto.BranchId.Value;
+        if (plantId.HasValue && !branchId.HasValue)
+        {
+            var plant = await _context.Plant.AsNoTracking().FirstOrDefaultAsync(p => p.Id == plantId.Value && !p.IsDelete, cancellationToken);
+            if (plant == null) return Result<int>.Failure("Selected plant was not found.");
+            branchId = plant.BranchId;
+        }
+
+        if (branchId.HasValue && !companyId.HasValue)
+        {
+            companyId = await _context.Branch.AsNoTracking()
+                .Where(b => b.Id == branchId.Value && !b.IsDelete)
+                .Select(b => b.CompanyId)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
 
         var normalizedName = request.Dto.RoleName.Trim();
         if (string.Equals(normalizedName, "SuperAdmin", StringComparison.OrdinalIgnoreCase) || request.Dto.RoleLevel <= 1)
             return Result<int>.Failure("Role name 'SuperAdmin' and RoleLevel 1 are reserved exclusively for the system Super Administrator.");
 
         var exists = await _context.Role.AnyAsync(r =>
+            r.CompanyId == companyId &&
             r.BranchId == branchId &&
+            r.PlantId == plantId &&
             r.RoleName.ToLower() == normalizedName.ToLower() &&
             !r.IsDelete, cancellationToken);
 
@@ -42,8 +58,10 @@ public class CreateRoleCommandHandler : IRequestHandler<CreateRoleCommand, Resul
 
         var entity = new AccessControlRole
         {
+            CompanyId = companyId,
             BranchId = branchId,
-            RoleName = request.Dto.RoleName.Trim(),
+            PlantId = plantId,
+            RoleName = normalizedName,
             RoleLevel = request.Dto.RoleLevel,
             IsActive = request.Dto.IsActive,
             IsDelete = false,

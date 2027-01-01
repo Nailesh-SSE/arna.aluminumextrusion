@@ -49,9 +49,7 @@ else
         @if (isLoading)
         {
             <div class="d-flex align-items-center justify-content-center py-5 flex-grow-1">
-                <div class="spinner-border text-primary" role="status">
-                    <span class="visually-hidden">Loading machine...</span>
-                </div>
+                <ArnaLoader Variant="page" Size="md" Text="Loading machine..." />
             </div>
         }
         else if (notFound)
@@ -190,7 +188,7 @@ else
                                 @if (isUploadingImage)
                                 {
                                     <div class="text-primary small mt-1">
-                                        <span class="spinner-border spinner-border-sm me-1"></span> Saving image...
+                                        <ArnaLoader Variant="icon" Size="xs" Color="white" CssClass="me-1" Text="Loading..." /> Saving image...
                                     </div>
                                 }
                             </div>

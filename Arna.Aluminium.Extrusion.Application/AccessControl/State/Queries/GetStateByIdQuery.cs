@@ -22,8 +22,8 @@ public class GetStateByIdQueryHandler : IRequestHandler<GetStateByIdQuery, State
                        select new StateDto
                        {
                            Id = state.Id,
-                           BranchId = state.BranchId,
-                           BranchName = c != null ? c.Name : string.Empty,
+                           BranchId = state.BranchId ?? 0,
+                           BranchName = c != null ? c.Name : "Global",
                            StateCode = state.StateCode,
                            StateName = state.StateName,
                            IsActive = state.IsActive,

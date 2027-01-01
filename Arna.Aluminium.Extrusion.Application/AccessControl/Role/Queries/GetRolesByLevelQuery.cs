@@ -32,6 +32,9 @@ public class GetRolesByLevelQueryHandler : IRequestHandler<GetRolesByLevelQuery,
             .Select(r => new RoleDto
             {
                 Id = r.Id,
+                CompanyId = r.CompanyId,
+                BranchId = r.BranchId,
+                PlantId = r.PlantId,
                 RoleName = r.RoleName,
                 RoleLevel = r.RoleLevel,
                 IsActive = r.IsActive

@@ -30,9 +30,11 @@ public class GetUsersInRoleByIdQueryHandler : IRequestHandler<GetUsersInRoleById
             .AsNoTracking()
             .FirstOrDefaultAsync(r => r.Id == ur.RoleId && !r.IsDelete && r.IsActive, cancellationToken);
 
-        var branch = await _context.Branch
-            .AsNoTracking()
-            .FirstOrDefaultAsync(c => c.Id == ur.BranchId && !c.IsDelete && c.IsActive, cancellationToken);
+        var branch = ur.BranchId.HasValue && ur.BranchId.Value > 0
+            ? await _context.Branch
+                .AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Id == ur.BranchId.Value && !c.IsDelete && c.IsActive, cancellationToken)
+            : null;
 
         var selectedIds = new List<int>();
         var assignedNames = new List<string>();
@@ -83,7 +85,7 @@ public class GetUsersInRoleByIdQueryHandler : IRequestHandler<GetUsersInRoleById
 
         var userName = user != null ? $"{user.FirstName} {user.LastName} ({user.UserName})" : $"User #{ur.UserId}";
         var roleName = role?.RoleName ?? "User";
-        var branchName = branch?.Name ?? "Primary Branch";
+        var branchName = branch?.Name ?? "All Branches (Global)";
 
         return new UsersInRoleDto
         {
@@ -94,7 +96,7 @@ public class GetUsersInRoleByIdQueryHandler : IRequestHandler<GetUsersInRoleById
             RoleName = roleName,
             CompanyId = ur.CompanyId,
             CompanyName = companyName,
-            BranchId = ur.BranchId,
+            BranchId = ur.BranchId ?? 0,
             BranchName = branchName,
             AccessScope = (Share.Enums.AccessScope)ur.AccessScope,
             PlantIds = ur.PlantIds,

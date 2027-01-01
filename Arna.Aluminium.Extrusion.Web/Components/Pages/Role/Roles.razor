@@ -64,9 +64,7 @@ else
         @if (isLoading)
         {
             <div class="d-flex align-items-center justify-content-center min-vh-50 py-5">
-                <div class="spinner-border text-primary" role="status">
-                    <span class="visually-hidden">Loading roles...</span>
-                </div>
+                <ArnaLoader Variant="page" Size="md" Text="Loading roles..." />
             </div>
         }
         else
@@ -112,10 +110,22 @@ else
                             <i class="bi bi-globe me-1"></i>Global System
                         </span>
                     }
+                    else if (row.Item.IsCompanyRole)
+                    {
+                        <span class="cell-desc-text text-truncate d-inline-block" style="max-width: 190px;" title="@($"Company: {row.Item.CompanyName}")">
+                            <i class="bi bi-building-gear text-primary me-1"></i>@(string.IsNullOrEmpty(row.Item.CompanyName) ? $"Company #{row.Item.CompanyId}" : row.Item.CompanyName) <small class="text-muted">(Company)</small>
+                        </span>
+                    }
+                    else if (row.Item.IsPlantRole)
+                    {
+                        <span class="cell-desc-text text-truncate d-inline-block" style="max-width: 190px;" title="@($"Plant: {row.Item.PlantName} ({row.Item.BranchName})")">
+                            <i class="bi bi-geo-alt text-success me-1"></i>@(string.IsNullOrEmpty(row.Item.PlantName) ? $"Plant #{row.Item.PlantId}" : row.Item.PlantName) <small class="text-muted">(Plant)</small>
+                        </span>
+                    }
                     else
                     {
-                        <span class="cell-desc-text text-truncate d-inline-block" style="max-width: 190px;">
-                            <i class="bi bi-buildings text-primary me-1"></i>@(string.IsNullOrEmpty(row.Item.BranchName) ? $"Branch #{row.Item.BranchId}" : row.Item.BranchName)
+                        <span class="cell-desc-text text-truncate d-inline-block" style="max-width: 190px;" title="@($"Branch: {row.Item.BranchName}")">
+                            <i class="bi bi-buildings text-info me-1"></i>@(string.IsNullOrEmpty(row.Item.BranchName) ? $"Branch #{row.Item.BranchId}" : row.Item.BranchName) <small class="text-muted">(Branch)</small>
                         </span>
                     }
                 </td>
@@ -203,7 +213,7 @@ else
             var dtos = await RoleService.GetRolesAsync(branchId: branchFilter);
             if (!UserSessionState.IsGlobal)
             {
-                dtos = dtos?.Where(r => r.Id != 1 && r.BranchId.HasValue && r.BranchId.Value > 0).ToList();
+                dtos = dtos?.Where(r => r.Id != 1 && !r.IsGlobalRole).ToList();
             }
 
             roleList = dtos?.Select(r => new RoleViewModel
@@ -211,8 +221,12 @@ else
                 Id = r.Id,
                 RoleName = r.RoleName,
                 RoleLevel = r.RoleLevel,
+                CompanyId = r.CompanyId,
+                CompanyName = r.CompanyName,
                 BranchId = r.BranchId,
                 BranchName = r.BranchName,
+                PlantId = r.PlantId,
+                PlantName = r.PlantName,
                 IsActive = r.IsActive
             }).ToList() ?? new List<RoleViewModel>();
         }

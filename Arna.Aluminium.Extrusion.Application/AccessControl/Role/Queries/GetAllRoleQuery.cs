@@ -18,10 +18,17 @@ public class GetAllRoleQueryHandler : IRequestHandler<GetAllRoleQuery, List<Role
         // Only return non-deleted, active roles
         var query = _context.Role.AsNoTracking().Where(r => !r.IsDelete && r.IsActive).AsQueryable();
 
-        // If branch is specified, only return that branch's roles (do NOT leak global role SuperAdmin)
+        // If branch is specified, return roles scoped to that branch OR its parent company (company-level roles)
         if (request.BranchId > 0)
         {
-            query = query.Where(r => r.BranchId == request.BranchId);
+            var branchCompanyId = await _context.Branch.AsNoTracking()
+                .Where(b => b.Id == request.BranchId)
+                .Select(b => b.CompanyId)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            query = query.Where(r =>
+                r.BranchId == request.BranchId ||
+                (branchCompanyId.HasValue && r.CompanyId == branchCompanyId.Value && r.BranchId == null));
         }
 
         if (request.RoleId > 1)
@@ -38,16 +45,39 @@ public class GetAllRoleQueryHandler : IRequestHandler<GetAllRoleQuery, List<Role
             .ThenBy(r => r.RoleName)
             .ToListAsync(cancellationToken);
 
+        var companyIds = roles.Where(r => r.CompanyId.HasValue && r.CompanyId.Value > 0).Select(r => r.CompanyId!.Value).Distinct().ToList();
         var branchIds = roles.Where(r => r.BranchId.HasValue && r.BranchId.Value > 0).Select(r => r.BranchId!.Value).Distinct().ToList();
-        var branches = await _context.Branch.AsNoTracking()
-            .Where(c => branchIds.Contains(c.Id))
-            .ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken);
+        var plantIds = roles.Where(r => r.PlantId.HasValue && r.PlantId.Value > 0).Select(r => r.PlantId!.Value).Distinct().ToList();
+
+        var companies = companyIds.Any()
+            ? await _context.Company.AsNoTracking()
+                .Where(c => companyIds.Contains(c.Id))
+                .ToDictionaryAsync(c => c.Id, c => c.CompanyName, cancellationToken)
+            : new Dictionary<int, string>();
+
+        var branches = branchIds.Any()
+            ? await _context.Branch.AsNoTracking()
+                .Where(c => branchIds.Contains(c.Id))
+                .ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken)
+            : new Dictionary<int, string>();
+
+        var plants = plantIds.Any()
+            ? await _context.Plant.AsNoTracking()
+                .Where(p => plantIds.Contains(p.Id))
+                .ToDictionaryAsync(p => p.Id, p => p.PlantName, cancellationToken)
+            : new Dictionary<int, string>();
 
         return roles.Select(r => new RoleDto
         {
             Id = r.Id,
+            CompanyId = r.CompanyId,
+            CompanyName = (r.CompanyId.HasValue && companies.TryGetValue(r.CompanyId.Value, out var coName)) ? coName : null,
             BranchId = r.BranchId,
-            BranchName = (r.BranchId.HasValue && branches.TryGetValue(r.BranchId.Value, out var cName)) ? cName : "Global",
+            BranchName = (r.BranchId.HasValue && branches.TryGetValue(r.BranchId.Value, out var bName))
+                ? bName
+                : (r.CompanyId.HasValue && companies.TryGetValue(r.CompanyId.Value, out var compFallback) ? $"{compFallback} (Company)" : "Global"),
+            PlantId = r.PlantId,
+            PlantName = (r.PlantId.HasValue && plants.TryGetValue(r.PlantId.Value, out var pName)) ? pName : null,
             RoleName = r.RoleName,
             RoleLevel = r.RoleLevel,
             IsActive = r.IsActive

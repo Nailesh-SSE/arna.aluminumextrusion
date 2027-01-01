@@ -23,7 +23,12 @@ public class UsersInRoleController : ControllerBase
     {
         var allowedBranchIds = await Request.ResolveCompanyBranchIdsAsync(branchId, companyId);
         var result = await _sender.Send(new GetAllUsersInRoleQuery(branchId));
-        return Ok(result.FilterByCompanyBranches(allowedBranchIds, u => u.BranchId));
+        if (allowedBranchIds != null)
+        {
+            var set = allowedBranchIds.ToHashSet();
+            result = result.Where(u => u.BranchId <= 0 || set.Contains(u.BranchId)).ToList();
+        }
+        return Ok(result);
     }
 
     [HttpGet("{id:int}")]

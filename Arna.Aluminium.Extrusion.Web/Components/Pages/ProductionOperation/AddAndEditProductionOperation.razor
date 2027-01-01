@@ -22,7 +22,7 @@
 
 @if (IsCheckingAuth)
 {
-    <div class="d-flex justify-content-center py-5"><div class="spinner-border text-primary"></div></div>
+    <ArnaLoader Variant="page" Size="md" Text="Loading..." />
 }
 else if (!HasAccess || (IsViewMode && !CanViewPage) || (IsEdit && !CanEditPage) || (!IsEdit && !IsViewMode && !CanCreatePage))
 {

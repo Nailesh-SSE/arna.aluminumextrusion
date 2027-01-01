@@ -22,7 +22,12 @@ public class StateController : ControllerBase
         var (effBranchId, _) = Request.ResolveScope(branchId);
         var allowedBranchIds = await Request.ResolveCompanyBranchIdsAsync(effBranchId, companyId);
         var result = await _sender.Send(new GetAllStatesQuery(effBranchId));
-        return Ok(result.FilterByCompanyBranches(allowedBranchIds, s => s.BranchId));
+        if (allowedBranchIds != null)
+        {
+            var set = allowedBranchIds.ToHashSet();
+            result = result.Where(s => s.BranchId <= 0 || set.Contains(s.BranchId)).ToList();
+        }
+        return Ok(result);
     }
 
     [HttpGet("{id:int}")]

@@ -23,7 +23,7 @@ public class GetAllUsersInRoleQueryHandler : IRequestHandler<GetAllUsersInRoleQu
 
         if (request.BranchId > 0)
         {
-            query = query.Where(ur => ur.BranchId == request.BranchId);
+            query = query.Where(ur => ur.BranchId == request.BranchId || ur.BranchId == null);
         }
 
         var list = await query.ToListAsync(cancellationToken);
@@ -91,7 +91,7 @@ public class GetAllUsersInRoleQueryHandler : IRequestHandler<GetAllUsersInRoleQu
 
             var userName = usersLookup.TryGetValue(ur.UserId, out var uName) ? uName : $"User #{ur.UserId}";
             var roleName = rolesLookup.TryGetValue(ur.RoleId, out var rName) ? rName : "User";
-            var branchName = branchesLookup.TryGetValue(ur.BranchId, out var cName) ? cName : "Primary Branch";
+            var branchName = ur.BranchId.HasValue && branchesLookup.TryGetValue(ur.BranchId.Value, out var cName) ? cName : "All Branches (Global)";
 
             return new UsersInRoleDto
             {
@@ -102,7 +102,7 @@ public class GetAllUsersInRoleQueryHandler : IRequestHandler<GetAllUsersInRoleQu
                 RoleName = roleName,
                 CompanyId = ur.CompanyId,
                 CompanyName = ur.CompanyId.HasValue && companiesLookup.TryGetValue(ur.CompanyId.Value, out var hoName) ? hoName : string.Empty,
-                BranchId = ur.BranchId,
+                BranchId = ur.BranchId ?? 0,
                 BranchName = branchName,
                 AccessScope = (Share.Enums.AccessScope)ur.AccessScope,
                 PlantIds = ur.PlantIds,

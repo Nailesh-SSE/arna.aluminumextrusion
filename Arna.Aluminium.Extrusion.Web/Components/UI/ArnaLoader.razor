@@ -1,0 +1,200 @@
+@namespace Arna.Aluminium.Extrusion.Web.Components.UI
+
+@if (IsVisible)
+{
+    if (IsIconOnly)
+    {
+        <span class="arna-loader-svg-wrap @SizeClass @ColorClass @CssClass"
+              role="status"
+              aria-live="polite"
+              aria-label="@AriaLabel"
+              @attributes="AdditionalAttributes">
+            @RenderIconSvg()
+        </span>
+    }
+    else if (IsInline)
+    {
+        <div class="arna-loader-inline @SizeClass @ColorClass @CssClass"
+             role="status"
+             aria-live="polite"
+             aria-label="@AriaLabel"
+             @attributes="AdditionalAttributes">
+            <span class="arna-loader-svg-wrap">
+                @RenderIconSvg()
+            </span>
+            @if (!string.IsNullOrWhiteSpace(Text))
+            {
+                <span class="arna-loader-inline-text">@Text</span>
+            }
+        </div>
+    }
+    else if (IsOverlay)
+    {
+        <div class="arna-loader-overlay @CssClass"
+             role="status"
+             aria-live="polite"
+             aria-label="@AriaLabel"
+             @attributes="AdditionalAttributes">
+            <div class="arna-loader-card">
+                <div class="arna-loader-orb @EffectiveSizeClass">
+                    <span class="arna-loader-ring"></span>
+                    <span class="arna-loader-ring arna-loader-ring-delay"></span>
+                    <span class="arna-loader-svg-wrap @ColorClass">
+                        @RenderIconSvg()
+                    </span>
+                </div>
+
+                @if (EffectiveShowLogo)
+                {
+                    <img src="/images/ArnaLogoV2.PNG" alt="Arna Technosoft" class="arna-loader-wordmark" />
+                }
+
+                @if (!string.IsNullOrWhiteSpace(Text))
+                {
+                    <p class="arna-loader-text">@Text</p>
+                }
+
+                @if (!string.IsNullOrWhiteSpace(SubText))
+                {
+                    <p class="arna-loader-subtext">@SubText</p>
+                }
+
+                @if (EffectiveShowProgressBar)
+                {
+                    <div class="arna-loader-progress" aria-hidden="true">
+                        <span class="arna-loader-progress-bar"></span>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="arna-loader-page @SizeClass @CssClass"
+             role="status"
+             aria-live="polite"
+             aria-label="@AriaLabel"
+             @attributes="AdditionalAttributes">
+            <div class="arna-loader-orb">
+                <span class="arna-loader-ring"></span>
+                <span class="arna-loader-ring arna-loader-ring-delay"></span>
+                <span class="arna-loader-svg-wrap @ColorClass">
+                    @RenderIconSvg()
+                </span>
+            </div>
+
+            @if (EffectiveShowLogo)
+            {
+                <img src="/images/ArnaLogoV2.PNG" alt="Arna Technosoft" class="arna-loader-wordmark" />
+            }
+
+            @if (!string.IsNullOrWhiteSpace(Text))
+            {
+                <p class="arna-loader-text">@Text</p>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(SubText))
+            {
+                <p class="arna-loader-subtext">@SubText</p>
+            }
+
+            @if (EffectiveShowProgressBar)
+            {
+                <div class="arna-loader-progress" aria-hidden="true">
+                    <span class="arna-loader-progress-bar"></span>
+                </div>
+            }
+        </div>
+    }
+}
+
+@code {
+    private readonly string _gradientId = $"arna-grad-{Guid.NewGuid():N}";
+
+    /// <summary>Controls whether the loader is rendered.</summary>
+    [Parameter] public bool IsVisible { get; set; } = true;
+
+    /// <summary>Layout variant: "page" (default), "overlay", "inline", or "icon".</summary>
+    [Parameter] public string Variant { get; set; } = "page";
+
+    /// <summary>Loader scale: "xs" (buttons), "sm", "md" (default), "lg", or "xl".</summary>
+    [Parameter] public string Size { get; set; } = "md";
+
+    /// <summary>Icon color mode: "brand" (default cyan-blue gradient), "white" (for blue/dark buttons), or "current" (inherits text color).</summary>
+    [Parameter] public string Color { get; set; } = "brand";
+
+    /// <summary>Primary loading message displayed below (or beside) the animated icon.</summary>
+    [Parameter] public string? Text { get; set; } = "Loading...";
+
+    /// <summary>Optional secondary helper text displayed below the primary message.</summary>
+    [Parameter] public string? SubText { get; set; }
+
+    /// <summary>Show the Arna Technosoft wordmark logo (defaults to true for overlay variant).</summary>
+    [Parameter] public bool? ShowLogo { get; set; }
+
+    /// <summary>Show an indeterminate shimmer progress bar (defaults to true for overlay, lg, and xl).</summary>
+    [Parameter] public bool? ShowProgressBar { get; set; }
+
+    /// <summary>Optional extra CSS classes applied to the root element.</summary>
+    [Parameter] public string? CssClass { get; set; }
+
+    /// <summary>Additional HTML attributes forwarded to the root element.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public Dictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private bool IsOverlay => string.Equals(Variant, "overlay", StringComparison.OrdinalIgnoreCase);
+    private bool IsInline => string.Equals(Variant, "inline", StringComparison.OrdinalIgnoreCase);
+    private bool IsIconOnly => string.Equals(Variant, "icon", StringComparison.OrdinalIgnoreCase);
+
+    private bool EffectiveShowLogo => ShowLogo ?? IsOverlay;
+    private bool EffectiveShowProgressBar => ShowProgressBar ?? (IsOverlay || string.Equals(Size, "lg", StringComparison.OrdinalIgnoreCase) || string.Equals(Size, "xl", StringComparison.OrdinalIgnoreCase));
+
+    private string SizeClass => (Size ?? "md").ToLowerInvariant() switch
+    {
+        "xs" => "arna-size-xs",
+        "sm" => "arna-size-sm",
+        "lg" => "arna-size-lg",
+        "xl" => "arna-size-xl",
+        _ => "arna-size-md"
+    };
+
+    private string ColorClass => (Color ?? "brand").ToLowerInvariant() switch
+    {
+        "white" => "arna-color-white",
+        "current" => "arna-color-current",
+        _ => "arna-color-brand"
+    };
+
+    private string EffectiveSizeClass => string.Equals(Size, "md", StringComparison.OrdinalIgnoreCase) && IsOverlay
+        ? "arna-size-lg"
+        : SizeClass;
+
+    private string ShapeFill => (Color ?? "brand").ToLowerInvariant() switch
+    {
+        "white" => "#ffffff",
+        "current" => "currentColor",
+        _ => $"url(#{_gradientId})"
+    };
+
+    private string AriaLabel => string.IsNullOrWhiteSpace(Text) ? "Loading" : Text!;
+
+    private RenderFragment RenderIconSvg() => @<svg class="arna-mark" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        @if (string.Equals(Color, "brand", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(Color))
+        {
+            <defs>
+                <linearGradient id="@_gradientId" x1="0%" y1="100%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="#00d2ff" />
+                    <stop offset="55%" stop-color="#00a2e8" />
+                    <stop offset="100%" stop-color="#0369a1" />
+                </linearGradient>
+            </defs>
+        }
+        <circle class="arna-wave arna-wave-1" cx="22" cy="77" r="10.5" fill="@ShapeFill" />
+        <path class="arna-wave arna-wave-2"
+              d="M 13,31 L 67,31 L 67,88 A 9,9 0 0 1 49,88 L 49,49 L 13,49 A 9,9 0 0 1 13,31 Z"
+              fill="@ShapeFill" />
+        <path class="arna-wave arna-wave-3"
+              d="M 42,2 L 96,2 L 96,59 A 9,9 0 0 1 78,59 L 78,20 L 42,20 A 9,9 0 0 1 42,2 Z"
+              fill="@ShapeFill" />
+    </svg>;
+}

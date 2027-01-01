@@ -22,8 +22,8 @@ public class GetAllStatusMastersQueryHandler : IRequestHandler<GetAllStatusMaste
                     select new StatusMasterDto
                     {
                         Id = s.Id,
-                        BranchId = s.BranchId,
-                        BranchName = c != null ? c.Name : string.Empty,
+                        BranchId = s.BranchId ?? 0,
+                        BranchName = c != null ? c.Name : "Global",
                         StatusCode = s.StatusCode,
                         StatusName = s.StatusName,
                         StatusGroup = s.StatusGroup,
@@ -41,6 +41,10 @@ public class GetAllStatusMastersQueryHandler : IRequestHandler<GetAllStatusMaste
             if (hasBranchSpecific)
             {
                 query = query.Where(s => s.BranchId == request.BranchId);
+            }
+            else
+            {
+                query = query.Where(s => s.BranchId == 0);
             }
         }
 

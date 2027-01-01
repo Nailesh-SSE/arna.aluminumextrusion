@@ -43,10 +43,12 @@ public class CreateUsersInRoleCommandHandler : IRequestHandler<CreateUsersInRole
             plantIdsJson = JsonSerializer.Serialize(validPlantIds);
         }
 
+        int? targetBranchId = request.Dto.BranchId > 0 ? request.Dto.BranchId : null;
+
         // Check if mapping exists for this user and branch
         var existing = await _context.UsersInRole.FirstOrDefaultAsync(ur =>
             ur.UserId == request.Dto.UserId &&
-            ur.BranchId == request.Dto.BranchId &&
+            ur.BranchId == targetBranchId &&
             !ur.IsDelete, cancellationToken);
 
         if (existing != null)
@@ -67,7 +69,7 @@ public class CreateUsersInRoleCommandHandler : IRequestHandler<CreateUsersInRole
             UserId = request.Dto.UserId,
             RoleId = request.Dto.RoleId,
             CompanyId = request.Dto.CompanyId > 0 ? request.Dto.CompanyId : null,
-            BranchId = request.Dto.BranchId,
+            BranchId = targetBranchId,
             AccessScope = scope,
             PlantIds = plantIdsJson,
             IsActive = request.Dto.IsActive,

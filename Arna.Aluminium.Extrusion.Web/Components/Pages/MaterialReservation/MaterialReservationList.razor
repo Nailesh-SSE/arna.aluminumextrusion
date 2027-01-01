@@ -17,9 +17,7 @@
 @if (IsCheckingAuth)
 {
     <div class="d-flex justify-content-center align-items-center" style="min-height: 50vh;">
-        <div class="spinner-border text-primary" role="status">
-            <span class="visually-hidden">Loading...</span>
-        </div>
+        <ArnaLoader Variant="page" Size="md" Text="Loading..." />
     </div>
 }
 else if (!HasAccess)
@@ -349,7 +347,7 @@ else
                     <button type="button" class="btn btn-primary" @onclick="SubmitReservation" disabled="@isSavingModal">
                         @if (isSavingModal)
                         {
-                            <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                            <ArnaLoader Variant="icon" Size="xs" Color="white" CssClass="me-1" Text="Loading..." />
                         }
                         Confirm Reservation
                     </button>

@@ -43,10 +43,32 @@ public class RolesController : ControllerBase
         var result = await _sender.Send(new GetAllRoleQuery(roleId, effBranchId));
         if (!isCallerGlobal)
         {
-            // Non-global users can never see SuperAdmin (Id == 1) or global scope roles (BranchId == null)
-            result = result.Where(r => r.Id != 1 && r.BranchId.HasValue && (effBranchId <= 0 || r.BranchId.Value == effBranchId)).ToList();
+            // Non-global users can never see SuperAdmin (Id == 1) or pure global roles (no Company/Branch/Plant)
+            int effCompanyId = Request.ResolveCompanyId(companyId);
+            result = result.Where(r =>
+                r.Id != 1 &&
+                (
+                    (r.BranchId.HasValue && (effBranchId <= 0 || r.BranchId.Value == effBranchId)) ||
+                    (effCompanyId > 0 && r.CompanyId == effCompanyId && (!r.BranchId.HasValue || r.BranchId.Value <= 0))
+                )).ToList();
+
+            if (allowedBranchIds != null)
+            {
+                var set = allowedBranchIds.ToHashSet();
+                result = result.Where(r =>
+                    (effCompanyId > 0 && r.CompanyId == effCompanyId && (!r.BranchId.HasValue || r.BranchId.Value <= 0)) ||
+                    (r.BranchId.HasValue && set.Contains(r.BranchId.Value))).ToList();
+            }
         }
-        result = result.FilterByCompanyBranches(allowedBranchIds, r => r.BranchId);
+        else if (allowedBranchIds != null)
+        {
+            int effCompanyId = Request.ResolveCompanyId(companyId);
+            var set = allowedBranchIds.ToHashSet();
+            result = result.Where(r =>
+                r.IsGlobalRole ||
+                (effCompanyId > 0 && r.CompanyId == effCompanyId) ||
+                (r.BranchId.HasValue && set.Contains(r.BranchId.Value))).ToList();
+        }
         return Ok(result);
     }
 
@@ -57,7 +79,7 @@ public class RolesController : ControllerBase
         var result = await _sender.Send(new GetRolesByLevelQuery(sessionRoleId));
         if (!isCallerGlobal)
         {
-            result = result.Where(r => r.Id != 1 && r.BranchId.HasValue && r.BranchId.Value > 0).ToList();
+            result = result.Where(r => r.Id != 1 && !r.IsGlobalRole).ToList();
         }
         return Ok(result);
     }
@@ -73,7 +95,7 @@ public class RolesController : ControllerBase
         var result = await _sender.Send(new GetRoleByIdQuery(id));
         if (result == null) return NotFound();
 
-        if ((result.BranchId == null || result.BranchId <= 0) && !await IsCallerGlobalAsync())
+        if (result.IsGlobalRole && !await IsCallerGlobalAsync())
         {
             return NotFound();
         }
@@ -84,7 +106,10 @@ public class RolesController : ControllerBase
     [HttpPost("create")]
     public async Task<ActionResult<Result<int>>> Create([FromBody] CreateRoleDto dto)
     {
-        if ((!dto.BranchId.HasValue || dto.BranchId <= 0) && !await IsCallerGlobalAsync())
+        bool hasAnyScope = (dto.CompanyId.HasValue && dto.CompanyId.Value > 0)
+                        || (dto.BranchId.HasValue && dto.BranchId.Value > 0)
+                        || (dto.PlantId.HasValue && dto.PlantId.Value > 0);
+        if (!hasAnyScope && !await IsCallerGlobalAsync())
         {
             return BadRequest(Result<int>.Failure("Only Global Administrators can configure global scope."));
         }

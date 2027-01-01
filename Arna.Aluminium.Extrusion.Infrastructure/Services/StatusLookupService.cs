@@ -34,11 +34,12 @@ public sealed class StatusLookupService : IStatusLookupService
                         && s.IsActive
                         && s.StatusGroup == normalizedGroup
                         && s.StatusCode == normalizedCode
-                        && (s.BranchId == branchId || s.BranchId == 1))
+                        && (s.BranchId == branchId || s.BranchId == null || s.BranchId == 1))
             .Select(s => new { s.Id, s.BranchId })
             .ToListAsync(cancellationToken);
 
         var resolvedId = matches.FirstOrDefault(s => s.BranchId == branchId)?.Id
+                      ?? matches.FirstOrDefault(s => s.BranchId == null)?.Id
                       ?? matches.FirstOrDefault(s => s.BranchId == 1)?.Id;
 
         if (resolvedId.HasValue)
@@ -55,7 +56,7 @@ public sealed class StatusLookupService : IStatusLookupService
         if (!id.HasValue || id.Value <= 0)
         {
             throw new InvalidOperationException(
-                $"Required status '{statusGroup}/{statusCode}' is missing from StatusMaster for BranchId={branchId} (or default BranchId=1). Run database seeding.");
+                $"Required status '{statusGroup}/{statusCode}' is missing from StatusMaster for BranchId={branchId} (or global default). Run database seeding.");
         }
 
         return id.Value;

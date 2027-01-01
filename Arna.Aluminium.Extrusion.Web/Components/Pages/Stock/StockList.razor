@@ -243,7 +243,7 @@ else
                     <button type="button" class="btn btn-sm btn-primary" @onclick="SaveAdjustment" disabled="@isSubmittingAdjustment">
                         @if (isSubmittingAdjustment)
                         {
-                            <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                            <ArnaLoader Variant="icon" Size="xs" Color="white" CssClass="me-1" Text="Loading..." />
                             <span>Saving...</span>
                         }
                         else
